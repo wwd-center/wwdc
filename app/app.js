@@ -1,8 +1,9 @@
-// WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств. Шаг 2: стена.
+// WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств. Шаг 2: стена. Шаг 3: процедуры (proc.js).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
+import { loadProcedures, showProcList, showProcCard, showProcAll } from './proc.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -70,7 +71,10 @@ async function enter() {
   st.me = me;
   $me.textContent = `${me.display_name} · ${me.role}`;
   $top.hidden = false;
-  try { st.db = await loadCatalog(); } catch (e) { return showError(e); }
+  try {
+    st.db = await loadCatalog();
+    st.db.proc = await loadProcedures(all);
+  } catch (e) { return showError(e); }
   route();
 }
 
@@ -185,10 +189,16 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = h.startsWith('/wall') ? 'wall' : 'catalog';
+  const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : 'catalog';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
   if (sect === 'wall') return showWall();
+  if (sect === 'proc') {
+    const pc = h.match(/^\/proc\/([A-Za-z0-9]+)/);
+    if (pc && pc[1] === 'all') return showProcAll($view, st.db.proc);
+    if (pc) return showProcCard($view, st.db.proc, pc[1].toUpperCase());
+    return showProcList($view, st.db.proc);
+  }
   if (m) return showCard(m[1]);
   showList();
 }
