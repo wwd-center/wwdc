@@ -1,0 +1,317 @@
+// WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств.
+// Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
+import { createClient } from './vendor/supabase.js';
+import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
+
+const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
+const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
+
+const $view = document.getElementById('view');
+const $top = document.getElementById('top');
+const $me = document.getElementById('me');
+
+const st = { sb: null, user: null, me: null, db: null, filter: loadFilter() };
+
+// ---------------------------------------------------------------- утилиты
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
+const byFn = (a, b) => idx(FN_ORDER, a) - idx(FN_ORDER, b) || String(a).localeCompare(String(b));
+const idx = (arr, v) => { const i = arr.indexOf(v); return i < 0 ? 999 : i; };
+const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
+
+function ratioText(a) {
+  if (a.ratio_note) return a.ratio_note;
+  if (a.is_rtu) return 'RTU';
+  const w = a.ratio_weak, s = a.ratio_strong;
+  if (w == null && s == null) return '—';
+  if (w == null || s == null || w === s) return r1(w ?? s);
+  return r1(w) + ' … ' + r1(s);               // от слабой к крепкой
+}
+
+function loadFilter() {
+  try { const f = JSON.parse(sessionStorage.getItem('wwdc.filter')); if (f) return f; } catch {}
+  return { q: '', codes: [], shelf: false };
+}
+function saveFilter() { try { sessionStorage.setItem('wwdc.filter', JSON.stringify(st.filter)); } catch {} }
+
+// ---------------------------------------------------------------- запуск
+boot();
+
+async function boot() {
+  if (!SUPABASE_KEY || SUPABASE_KEY.startsWith('ВСТАВИТЬ')) {
+    $view.innerHTML = `<div class="notice"><h2>Нет ключа</h2><p>В <code>config.js</code> не вписан publishable key Supabase.</p></div>`;
+    return;
+  }
+  st.sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+  document.getElementById('logout').onclick = logout;
+  window.addEventListener('hashchange', route);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  const { data } = await st.sb.auth.getSession();
+  if (!data.session) return showLogin();
+  st.user = data.session.user;
+  await enter();
+}
+
+async function enter() {
+  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  const { data: me, error } = await st.sb.from('members').select('user_id, role, display_name').eq('user_id', st.user.id).maybeSingle();
+  if (error) return showError(error);
+  if (!me) {
+    $top.hidden = true;
+    $view.innerHTML = `<div class="notice"><h2>Нет доступа</h2>
+      <p>Вход выполнен (${esc(st.user.email)}), но этого адреса нет среди участников WWDC. Нужно приглашение владельца.</p>
+      <button class="btn ghost" id="out">Выйти</button></div>`;
+    document.getElementById('out').onclick = logout;
+    return;
+  }
+  st.me = me;
+  $me.textContent = `${me.display_name} · ${me.role}`;
+  $top.hidden = false;
+  try { st.db = await loadCatalog(); } catch (e) { return showError(e); }
+  route();
+}
+
+// ---------------------------------------------------------------- вход / выход
+function showLogin(msg = '') {
+  $top.hidden = true;
+  $view.innerHTML = `
+    <form class="login" id="f" autocomplete="on">
+      <h1>WWDC</h1>
+      <p class="sub">Weekend Warrior<br>Data Center</p>
+      <label for="e">Почта</label>
+      <input type="email" id="e" name="email" autocomplete="username" required>
+      <label for="p">Пароль</label>
+      <input type="password" id="p" name="password" autocomplete="current-password" required>
+      <button class="btn" type="submit">Войти</button>
+      <div class="err" id="err">${esc(msg)}</div>
+      <p class="muted" style="font-size:12px;margin-top:32px">${esc(APP_VERSION)}</p>
+    </form>`;
+  const f = document.getElementById('f');
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Вход…';
+    const { data, error } = await st.sb.auth.signInWithPassword({ email: f.e.value.trim(), password: f.p.value });
+    if (error) {
+      btn.disabled = false; btn.textContent = 'Войти';
+      document.getElementById('err').textContent =
+        /invalid login/i.test(error.message) ? 'Неверная почта или пароль.' :
+        /email not confirmed/i.test(error.message) ? 'Почта не подтверждена.' :
+        'Не вышло: ' + error.message;
+      return;
+    }
+    st.user = data.user;
+    await enter();
+  };
+}
+
+async function logout() {
+  await st.sb.auth.signOut();
+  st.user = st.me = st.db = null;
+  location.hash = '#/';
+  showLogin();
+}
+
+function showError(e) {
+  const m = e?.message || String(e);
+  const paused = /fetch|network|failed/i.test(m);
+  $view.innerHTML = `<div class="notice"><h2>База не ответила</h2>
+    <p class="muted">${esc(m)}</p>
+    ${paused ? '<p>Если так долго — проект Supabase мог уснуть: панель › Resume project.</p>' : ''}
+    <button class="btn ghost" id="again">Повторить</button></div>`;
+  document.getElementById('again').onclick = enter;
+}
+
+// ---------------------------------------------------------------- данные
+async function all(table, cols = '*', tweak = q => q) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await tweak(st.sb.from(table).select(cols)).range(from, from + 999);
+    if (error) throw new Error(`${table}: ${error.message}`);
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+
+async function loadCatalog() {
+  const [products, apps, restr, fns, zones, mats, surfs, shelf, reviews, members] = await Promise.all([
+    all('products'), all('applications'), all('restrictions'), all('functions', 'code, name, note'),
+    all('zones', 'id, name'), all('materials', 'id, name'), all('surfaces', 'id, zone_id, material_id'),
+    all('shelf'), all('reviews'), all('members', 'user_id, display_name')
+  ]);
+  const zone = new Map(zones.map(z => [z.id, z]));
+  const mat = new Map(mats.map(m => [m.id, m]));
+  const surf = new Map(surfs.map(s => [s.id, { id: s.id, zone: zone.get(s.zone_id), material: mat.get(s.material_id) }]));
+  const fn = new Map(fns.map(f => [f.code, f]));
+  const who = new Map(members.map(m => [m.user_id, m.display_name]));
+  const prod = new Map(products.map(p => [p.id, Object.assign(p, { apps: [], restr: [], mine: [], group: [], reviews: [] })]));
+
+  for (const a of apps) {
+    const p = prod.get(a.product_id); if (!p) continue;
+    a.surface = surf.get(a.surface_id); a.replaces = prod.get(a.replaces_id);
+    p.apps.push(a);
+  }
+  for (const r of restr) {
+    const p = prod.get(r.product_id); if (!p) continue;
+    r.surface = surf.get(r.surface_id); r.material = mat.get(r.material_id);
+    p.restr.push(r);
+  }
+  for (const s of shelf) {
+    const p = prod.get(s.product_id); if (!p) continue;
+    if (s.owner_id === st.user.id) p.mine.push(s);
+    else if (s.show_to_group) p.group.push({ ...s, who: who.get(s.owner_id) || '—' });
+  }
+  for (const r of reviews) {
+    const p = prod.get(r.product_id); if (!p) continue;
+    p.reviews.push({ ...r, who: who.get(r.author_id) || '—', own: r.author_id === st.user.id });
+  }
+  for (const p of prod.values()) {
+    p.codes = [...new Set(p.apps.map(a => a.function_code))].sort(byFn);
+    p.onShelf = p.mine.some(s => s.status === 'в наличии' && s.qty > 0);
+    const words = [p.name, p.maker, p.code, ...p.codes,
+      ...p.apps.flatMap(a => [a.surface?.zone?.name, a.surface?.material?.name])];
+    p.hay = norm(words.filter(Boolean).join(' '));
+  }
+  const list = [...prod.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const usedCodes = [...new Set(list.flatMap(p => p.codes))].sort(byFn);
+  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, loadedAt: new Date() };
+}
+
+// ---------------------------------------------------------------- маршруты
+function route() {
+  if (!st.db) return;
+  const h = location.hash.replace(/^#/, '') || '/';
+  const m = h.match(/^\/p\/([a-z0-9-]+)/);
+  document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === 'catalog'));
+  if (m) return showCard(m[1]);
+  showList();
+}
+
+// ---------------------------------------------------------------- список
+function showList() {
+  const f = st.filter, db = st.db;
+  $view.innerHTML = `
+    <div class="tools">
+      <input type="search" id="q" placeholder="Название, бренд, зона, материал" value="${esc(f.q)}" autocomplete="off">
+      <div class="codes" id="codes">
+        ${db.usedCodes.map(c => `<button type="button" class="code${f.codes.includes(c) ? ' on' : ''}" data-c="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)}</button>`).join('')}
+        <button type="button" class="code toggle${f.shelf ? ' on' : ''}" id="shelf">моя полка</button>
+      </div>
+      <div class="count"><span id="n"></span><button type="button" class="link" id="reset">сбросить</button></div>
+    </div>
+    <ul class="list" id="list"></ul>`;
+  const q = document.getElementById('q');
+  q.oninput = () => { f.q = q.value; saveFilter(); draw(); };
+  document.getElementById('codes').onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.id === 'shelf') f.shelf = !f.shelf;
+    else { const c = b.dataset.c; f.codes = f.codes.includes(c) ? f.codes.filter(x => x !== c) : [...f.codes, c]; }
+    b.classList.toggle('on'); saveFilter(); draw();
+  };
+  document.getElementById('reset').onclick = () => { st.filter = { q: '', codes: [], shelf: false }; saveFilter(); showList(); };
+  draw();
+
+  function draw() {
+    const words = norm(f.q).split(/\s+/).filter(Boolean);
+    const rows = db.list.filter(p =>
+      words.every(w => p.hay.includes(w)) &&
+      f.codes.every(c => p.codes.includes(c)) &&           // все выбранные коды сразу
+      (!f.shelf || p.onShelf));
+    document.getElementById('n').textContent = `${rows.length} из ${db.list.length}`;
+    document.getElementById('list').innerHTML = rows.length ? rows.map(p => `
+      <li><a href="#/p/${esc(p.code)}">
+        <div class="name">${esc(p.name)}${p.onShelf ? '<span class="tag mine">на полке</span>' : ''}${p.discontinued ? '<span class="tag">снято</span>' : ''}${p.archived_at ? '<span class="tag">в архиве</span>' : ''}</div>
+        <div class="meta">${esc([p.form === 'Концентрат' ? 'концентрат' : 'RTU', p.ph != null ? 'pH ' + fmtPh(p.ph) : '', p.maker_ratio].filter(Boolean).join(' · '))}</div>
+        <div class="codes" style="margin:0">${p.codes.map(c => `<span class="code">${esc(c)}</span>`).join('')}</div>
+      </a></li>`).join('') : '<li class="empty">Ничего не нашлось.</li>';
+  }
+}
+
+const fmtPh = v => String(v).replace('.', ',');
+
+// ---------------------------------------------------------------- карточка
+function targetText(r) {
+  const t = r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : r.material ? r.material.name : '';
+  const bits = [];
+  if (r.note) bits.push(r.note);
+  if (r.max_strength) bits.push('не крепче 1:' + r.max_strength);
+  return t ? (bits.length ? `${t} — ${bits.join(', ')}` : t) : bits.join(', ');
+}
+
+function showCard(code) {
+  const p = st.db.byCode.get(code);
+  if (!p) { $view.innerHTML = `<a class="back" href="#/">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
+  const fn = st.db.fn;
+  const no = p.restr.filter(r => r.kind === 'нельзя');
+  const careful = p.restr.filter(r => r.kind === 'осторожно');
+
+  // применение: по зонам; одинаковые строки разных материалов — в одну
+  const zones = new Map();
+  for (const a of p.apps) {
+    const z = a.surface?.zone; const zk = z ? z.id : 0;
+    if (!zones.has(zk)) zones.set(zk, { name: z?.name || '—', id: zk, rows: new Map() });
+    const key = [a.function_code, a.role, a.replaces_id, ratioText(a), a.start_hint, a.comment].join('|');
+    const rows = zones.get(zk).rows;
+    if (!rows.has(key)) rows.set(key, { ...a, mats: [] });
+    const m = a.surface?.material?.name; if (m && !rows.get(key).mats.includes(m)) rows.get(key).mats.push(m);
+  }
+  const zoneHtml = [...zones.values()].sort((a, b) => a.id - b.id).map(z => {
+    const rows = [...z.rows.values()].sort((a, b) =>
+      ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || byFn(a.function_code, b.function_code));
+    return `<div class="zone">${esc(z.name)}</div>
+      <table class="apps"><thead><tr><th>Функция</th><th>Материал</th><th>Роль</th><th>Пропорция</th><th class="c-start">Начинать с</th><th class="c-comment">Комментарий</th></tr></thead><tbody>
+      ${rows.map(a => `<tr class="role-${esc(a.role)}">
+        <td><span class="code">${esc(a.function_code)}</span></td>
+        <td>${esc(a.mats.join(', '))}</td>
+        <td>${esc(a.role)}${a.replaces ? ` <span class="muted">(вместо ${esc(a.replaces.name)})</span>` : ''}</td>
+        <td class="r">${esc(ratioText(a))}${a.start_hint ? `<span class="sub">начинать с ${esc(a.start_hint)}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
+        <td class="c-start">${esc(a.start_hint || '')}</td>
+        <td class="c-comment">${esc(a.comment || '')}</td></tr>`).join('')}
+      </tbody></table>`;
+  }).join('');
+
+  const facts = [
+    ['Форма', p.form],
+    ['Пропорция производителя', p.maker_ratio],
+    ['pH', p.ph != null ? fmtPh(p.ph) : null],
+    ['Код', p.code],
+  ].filter(([, v]) => v);
+
+  const shelfHtml = p.mine.length
+    ? p.mine.map(s => `<div>${esc([s.volume, s.qty > 1 ? '× ' + s.qty : '', s.status, s.running_low ? 'заканчивается' : '', s.note].filter(Boolean).join(' · '))}</div>`).join('')
+    : '<div class="muted">Нет на моей полке.</div>';
+  const groupHtml = p.group.length
+    ? `<div class="muted" style="margin-top:6px">Есть у: ${p.group.map(s => esc(s.who + (s.volume ? ` (${s.volume})` : ''))).join(', ')}</div>` : '';
+
+  const revs = p.reviews.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+  const revHtml = revs.length ? revs.map(r => `<div class="review">
+      <div class="who">${esc(r.who)}${r.rating ? ' · ' + '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating) : ''}${r.private ? ' · только себе' : ''}</div>
+      ${r.body ? `<div class="text">${esc(r.body)}</div>` : ''}</div>`).join('') : '<div class="muted">Отзывов пока нет.</div>';
+
+  $view.innerHTML = `
+    <a class="back" href="#/">← Средства</a>
+    <article class="card">
+      <div>${p.discontinued ? '<span class="badge">снято с производства</span>' : ''}${p.archived_at ? '<span class="badge">в архиве</span>' : ''}</div>
+      <h1>${esc(p.name)}</h1>
+      ${p.maker ? `<p class="maker">${esc(p.maker)}</p>` : ''}
+      <div class="fn">${p.codes.map(c => `<span class="code">${esc(c)}</span><span>${esc(fn.get(c)?.name || '')}</span>`).join('')}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${no.length ? `<div class="no"><b>Не на:</b> ${no.map(r => esc(targetText(r))).join('; ')}</div>` : ''}
+      ${careful.map(r => `<div class="careful">Осторожно: ${esc(targetText(r))}</div>`).join('')}
+      ${p.note ? `<p class="text">${esc(p.note)}</p>` : ''}
+      <div class="actions"><button class="btn ghost" onclick="window.print()">Печать A4</button></div>
+
+      ${p.apps.length ? `<h2>Применение</h2>${zoneHtml}` : ''}
+      ${p.description ? `<h2>Описание</h2><div class="text">${esc(p.description)}</div>` : ''}
+      ${p.usage ? `<h2>Способ применения</h2><div class="text">${esc(p.usage)}</div>` : ''}
+      ${p.safety ? `<h2>Меры безопасности</h2><div class="text">${esc(p.safety)}</div>` : ''}
+
+      <div class="no-print">
+        <h2>Моя полка</h2>${shelfHtml}${groupHtml}
+        <h2>Отзывы</h2>${revHtml}
+      </div>
+      <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
+    </article>`;
+  window.scrollTo(0, 0);
+}
