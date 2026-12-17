@@ -2,12 +2,14 @@
 // 0.5: правка процедур (владелец и модераторы) — proc.js, функция базы save_procedure.
 // 0.6: в редакторе — привязка функция × поверхность (save_procedure из 09).
 // 0.7: машины (cars.js) — свои у каждого: список, карточка, правка, новая со «стартом графика», удалить.
+// 0.8: регламент (sched.js) — мой регламент по машине, только чтение: неделя цикла, уровни, весна/осень, печать.
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
 import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, setProcCtx, procCanLeave } from './proc.js';
 import { showCarList, showCarCard, showCarEdit, setCarsCtx, carsCanLeave, carsReset } from './cars.js';
+import { showSched, setSchedCtx, schedReset } from './sched.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -94,8 +96,9 @@ async function enter() {
     db.proc = await loadProcedures(all, db);
     st.db = db;
   } catch (e) { return showError(e); }
-  carsReset();
+  carsReset(); schedReset();
   setCarsCtx({ sb: st.sb, db: st.db, go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setSchedCtx({ sb: st.sb, all, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
 }
 
@@ -135,7 +138,7 @@ function showLogin(msg = '') {
 async function logout() {
   await st.sb.auth.signOut();
   st.user = st.me = st.db = null;
-  carsReset();
+  carsReset(); schedReset();
   location.hash = '#/';
   showLogin();
 }
@@ -217,10 +220,15 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars' : 'catalog';
+  const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+    : h.startsWith('/sched') ? 'sched' : 'catalog';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
   if (sect === 'wall') return showWall();
+  if (sect === 'sched') {
+    const sm = h.match(/^\/sched(?:\/(\d+))?(?:\/(spring|autumn))?\/?$/);
+    return showSched($view, sm?.[1] ? +sm[1] : null, sm?.[2] || '');
+  }
   if (sect === 'cars') {
     const cm = h.match(/^\/cars\/(new|\d+)(\/edit)?$/);
     if (cm && cm[1] === 'new') return showCarEdit($view, null);

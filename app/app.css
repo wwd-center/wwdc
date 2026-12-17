@@ -276,3 +276,67 @@ details.arch summary { cursor: pointer; padding: 8px 0; }
   header nav::-webkit-scrollbar { display: none; }
 }
 .pedit select.full { width: 100%; max-width: 100%; text-overflow: ellipsis; }
+
+/* ---------------------------------------------------------------- регламент (0.8) */
+.sched-tools { display: flex; flex-direction: column; gap: 10px; position: static; }
+i.mk-m, i.mk-o { display: inline-block; width: .8em; height: .8em; border: 1.5px solid currentColor; vertical-align: -.05em; }
+i.mk-o { border-radius: 50%; }
+.legend i { margin: 0 2px; }
+.carpick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.carpick a.code { text-decoration: none; color: var(--muted); font-size: 14px; padding: 3px 10px; }
+.carpick a.code.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.carpick .carname { color: var(--muted); font-size: 14px; margin-left: 6px; }
+.kinds { display: flex; gap: 18px; }
+.kinds a { text-decoration: none; color: var(--muted); padding-bottom: 2px; border-bottom: 2px solid transparent; }
+.kinds a.on { color: var(--fg); border-bottom-color: var(--fg); }
+.levels { margin-top: 0; }
+.cycle { margin: 14px 0 4px; font-size: 15px; }
+.cycle a { color: inherit; }
+.weeks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.wk { border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.wk.now { border-color: var(--fg); color: var(--fg); }
+.wk .wn { font-weight: 700; }
+.legend { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+.stage { margin: 22px 0 6px; font-weight: 700; }
+table.sched { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.sched th { text-align: left; font-weight: 400; color: var(--muted); font-size: 13px; padding: 4px 6px 4px 0; border-bottom: 1px solid var(--line); }
+table.sched td { padding: 7px 6px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.sched .lv { width: 3.6em; text-align: center; font-size: 17px; }
+table.sched th.lv { font-size: 13px; }
+table.sched .lv.now { background: #1a1a1a; }
+table.sched th.lv.now { color: var(--fg); font-weight: 600; }
+table.sched td.mk { width: 1.8em; font-size: 17px; text-align: center; padding-right: 6px; }
+table.sched .nm .z { color: var(--muted); }
+table.sched .meta { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; }
+table.sched .meta .tag { margin-left: 0; }
+table.sched .icodes { color: var(--muted); }
+table.sched .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+table.sched .sub.mine { color: var(--fg); font-style: italic; }
+table.sched tr.off td { opacity: .45; }
+.schedmore { margin-top: 20px; }
+.schedmore .check { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; }
+.schedmore .check input { width: 18px; height: 18px; accent-color: #F2F2F2; }
+.schedmore h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 24px 0 8px; font-weight: 600; }
+.small { font-size: 13px; }
+.print-only { display: none; }
+@media (max-width: 560px) {
+  table.sched { font-size: 14px; }
+  table.sched .lv { width: 2.6em; font-size: 16px; }
+  .carpick .carname { flex-basis: 100%; margin-left: 0; }
+}
+@media print {
+  .sched-tools, .cycle .weeks { display: none !important; }
+  .print-only { display: block; }
+  .schedhead h1 { font-size: 16pt; margin: 0 0 2pt; }
+  .schedhead div { font-size: 10pt; color: #555; }
+  .cycle { font-size: 10pt; }
+  .legend { font-size: 9pt; }
+  .stage { margin: 10pt 0 2pt; font-size: 11pt; break-after: avoid; }
+  table.sched { font-size: 10pt; }
+  table.sched td { padding: 3pt 4pt 3pt 0; }
+  table.sched .lv.now { background: none; }
+  table.sched .lv { font-size: 12pt; }
+  table.sched tr { break-inside: avoid; }
+  table.sched .meta, table.sched .sub { font-size: 8.5pt; }
+  table.sched .code { font-size: 8pt; padding: 0 3pt; }
+}
