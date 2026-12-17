@@ -63,7 +63,7 @@ input:focus { border-color: #666; }
 .notice { max-width: 520px; margin: 12vh auto 0; }
 
 /* список */
-.tools { position: sticky; top: 49px; z-index: 4; background: var(--bg); padding: 14px 0 10px; border-bottom: 1px solid var(--line); }
+.tools { position: sticky; top: var(--hdr, 49px); z-index: 4; background: var(--bg); padding: 14px 0 10px; border-bottom: 1px solid var(--line); }
 .codes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .code {
   display: inline-block; min-width: 2.6em; text-align: center; padding: 2px 6px; border: 1px solid #666;
@@ -259,3 +259,20 @@ details.arch summary { cursor: pointer; padding: 8px 0; }
 .covmats .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .covmats .check input { width: 18px; height: 18px; accent-color: #F2F2F2; }
 .pedit .covmats .check { margin: 0; color: var(--fg); font-size: 15px; }
+
+/* ---------------------------------------------------------------- машины (0.7) */
+.pedit input[type=date] {
+  width: 100%; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; outline: none; font: inherit; color: inherit; color-scheme: dark;
+}
+.pedit details.more { margin-top: 10px; }
+.pedit details.more summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.pedit .covmats .check { min-height: 32px; }
+@media (max-width: 560px) {
+  /* разделы — второй строкой: WWDC и «Выйти» сверху, ниже вкладки (не влезут — листаются вбок) */
+  header#top { flex-wrap: wrap; row-gap: 6px; padding-bottom: 6px; }
+  header#top .brand { flex: 1; }
+  header nav { order: 3; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; white-space: nowrap; gap: 16px; padding-bottom: 2px; }
+  header nav::-webkit-scrollbar { display: none; }
+}
+.pedit select.full { width: 100%; max-width: 100%; text-overflow: ellipsis; }

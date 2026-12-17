@@ -1,11 +1,13 @@
 // WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств. Шаг 2: стена. Шаг 3: процедуры (proc.js) и связи с ними.
 // 0.5: правка процедур (владелец и модераторы) — proc.js, функция базы save_procedure.
 // 0.6: в редакторе — привязка функция × поверхность (save_procedure из 09).
+// 0.7: машины (cars.js) — свои у каждого: список, карточка, правка, новая со «стартом графика», удалить.
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
 import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, setProcCtx, procCanLeave } from './proc.js';
+import { showCarList, showCarCard, showCarEdit, setCarsCtx, carsCanLeave, carsReset } from './cars.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -46,7 +48,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -59,6 +61,9 @@ async function boot() {
   st.sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
   document.getElementById('logout').onclick = logout;
   window.addEventListener('hashchange', onHash);
+  // высота шапки — для липких панелей (на телефоне шапка в две строки)
+  if ('ResizeObserver' in window) new ResizeObserver(() =>
+    document.documentElement.style.setProperty('--hdr', $top.offsetHeight + 'px')).observe($top);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   const { data } = await st.sb.auth.getSession();
@@ -89,6 +94,8 @@ async function enter() {
     db.proc = await loadProcedures(all, db);
     st.db = db;
   } catch (e) { return showError(e); }
+  carsReset();
+  setCarsCtx({ sb: st.sb, db: st.db, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
 }
 
@@ -128,6 +135,7 @@ function showLogin(msg = '') {
 async function logout() {
   await st.sb.auth.signOut();
   st.user = st.me = st.db = null;
+  carsReset();
   location.hash = '#/';
   showLogin();
 }
@@ -209,10 +217,17 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : 'catalog';
+  const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars' : 'catalog';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
   if (sect === 'wall') return showWall();
+  if (sect === 'cars') {
+    const cm = h.match(/^\/cars\/(new|\d+)(\/edit)?$/);
+    if (cm && cm[1] === 'new') return showCarEdit($view, null);
+    if (cm && cm[2]) return showCarEdit($view, cm[1]);
+    if (cm) return showCarCard($view, cm[1]);
+    return showCarList($view);
+  }
   if (sect === 'proc') {
     const pc = h.match(/^\/proc\/([A-Za-z0-9]+)/);
     if (pc && pc[1] === 'all') return showProcAll($view, st.db.proc);
