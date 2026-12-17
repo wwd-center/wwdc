@@ -235,7 +235,7 @@ function targetText(r) {
   const t = r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : r.material ? r.material.name : '';
   const bits = [];
   if (r.note) bits.push(r.note);
-  if (r.max_strength) bits.push('не крепче 1:' + r.max_strength);
+  if (r.max_strength && !new RegExp('1:' + r.max_strength + '(?!\\d)').test(r.note || '')) bits.push('не крепче 1:' + r.max_strength);
   return t ? (bits.length ? `${t} — ${bits.join(', ')}` : t) : bits.join(', ');
 }
 
