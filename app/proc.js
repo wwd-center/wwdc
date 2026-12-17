@@ -1,4 +1,6 @@
-// WWDC · процедуры (proc.js): список, карточка, печать. Только чтение.
+// WWDC · процедуры (proc.js): список, карточка, печать; правка — владелец и модераторы (0.5).
+// Сохранение — одной функцией базы save_procedure (08_procedures_edit.sql): поля, шаги, оборудование
+// разом; привязку функция × поверхность не трогает. В архив / вернуть — редакторы, удалить — владелец.
 // Данные: procedures, procedure_steps, equipment + equipment_procedures, howtos, procedure_coverage.
 // Привязка — функция × поверхность (не бутылка): «Чем» в карточке процедуры — средства, у которых
 // в «Применении» есть та же функция на той же поверхности (не замена); сначала с моей полки.
@@ -40,6 +42,8 @@ export async function loadProcedures(all, cat) {
   for (const l of eqp) { const p = byId.get(l.procedure_id), e = eqById.get(l.equipment_id); if (p && e) p.equipment.push(e); }
   for (const h of howtos) byId.get(h.procedure_id)?.howtos.push(h);
   const list = [...byId.values()].filter(p => !p.archived_at).sort((a, b) => num(a.code) - num(b.code));
+  const archived = [...byId.values()].filter(p => p.archived_at).sort((a, b) => num(a.code) - num(b.code));
+  for (const p of archived) { p.steps.sort((a, b) => a.step_no - b.step_no); p.fns = []; p.using = []; }
   for (const p of list) {
     p.steps.sort((a, b) => a.step_no - b.step_no);
     p.equipment.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
@@ -75,7 +79,9 @@ export async function loadProcedures(all, cat) {
     for (const u of p.using) u.items.sort((a, b) => a.role - b.role || a.prod.name.localeCompare(b.prod.name, 'ru'));
   }
   for (const prod of cat?.list || []) prod.procs?.sort((a, b) => num(a.code) - num(b.code));
-  return { list, byCode: new Map(list.map(p => [p.code, p])), fnName: f => cat?.fn?.get(f)?.name || '' };
+  const eqNames = eq.filter(e => !e.archived_at).map(e => e.name).sort((a, b) => a.localeCompare(b, 'ru'));
+  return { list, archived, eqNames, byCode: new Map([...list, ...archived].map(p => [p.code, p])),
+    fnName: f => cat?.fn?.get(f)?.name || '' };
 }
 
 // Строка средства в «Чем»: одна пропорция — просто она; разные — по зонам:
@@ -115,13 +121,15 @@ let q = '';
 try { q = sessionStorage.getItem('wwdc.procq') || ''; } catch {}
 
 export function showProcList($view, db) {
-  const n = db.list.length, tba = db.list.filter(isTBA).length;
+  const n = db.list.length, tba = db.list.filter(isTBA).length, ed = isEditor();
   $view.innerHTML = `
     <div class="tools">
       <input type="search" id="pq" placeholder="Код, название, шаг, оборудование" value="${esc(q)}" autocomplete="off">
-      <div class="count"><span id="pn"></span><a class="link" href="#/proc/all">печать всех</a></div>
+      <div class="count"><span id="pn"></span><span class="links">${ed ? '<a class="link" href="#/proc/new">новая процедура</a>' : ''}<a class="link" href="#/proc/all">печать всех</a></span></div>
     </div>
-    <ul class="list" id="pl"></ul>`;
+    <ul class="list" id="pl"></ul>
+    ${ed && db.archived.length ? `<details class="arch"><summary>В архиве: ${db.archived.length}</summary><ul class="list">${db.archived.map(p => `
+      <li><a href="#/proc/${esc(p.code)}"><div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}<span class="tag">в архиве</span></div></a></li>`).join('')}</ul></details>` : ''}`;
   const $q = document.getElementById('pq');
   $q.oninput = () => { q = $q.value; try { sessionStorage.setItem('wwdc.procq', q); } catch {} draw(); };
   draw();
@@ -144,7 +152,7 @@ function cardHtml(p, db) {
   const facts = [['Покрывает', p.covers], ['Нужно', p.needs], ['Время', p.duration]].filter(([, v]) => v);
   const tba = isTBA(p);
   return `<article class="card proc">
-      <div class="pcodebig">${esc(p.code)}${tba ? ' <span class="badge">TBA — текста пока нет</span>' : ''}${p.status === 'черновик' ? ' <span class="badge muted-b no-print">черновик</span>' : ''}</div>
+      <div class="pcodebig">${esc(p.code)}${p.archived_at ? ' <span class="badge no-print">в архиве</span>' : ''}${tba ? ' <span class="badge">TBA — текста пока нет</span>' : ''}${p.status === 'черновик' ? ' <span class="badge muted-b no-print">черновик</span>' : ''}</div>
       <h1>${esc(p.name)}</h1>
       ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${linkify(v, known)}</dd>`).join('')}</dl>` : ''}
       ${p.attention ? (tba
@@ -162,15 +170,38 @@ function cardHtml(p, db) {
 export function showProcCard($view, db, code) {
   const p = db.byCode.get(code);
   if (!p) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Процедуры «${esc(code)}» нет.</p>`; return; }
-  const i = db.list.indexOf(p), prev = db.list[i - 1], next = db.list[i + 1];
+  const i = db.list.indexOf(p), prev = i < 0 ? null : db.list[i - 1], next = i < 0 ? null : db.list[i + 1];
+  const ed = isEditor();
   $view.innerHTML = `
     <a class="back" href="#/proc">← Процедуры</a>
     ${cardHtml(p, db)}
-    <div class="actions"><button class="btn ghost" type="button" onclick="window.print()">Печать A4</button></div>
+    <div class="actions no-print">
+      <button class="btn ghost" type="button" onclick="window.print()">Печать A4</button>
+      ${ed && !p.archived_at ? `<a class="btn ghost" href="#/proc/${esc(p.code)}/edit">Править</a>` : ''}
+      ${ed && p.archived_at ? '<button class="btn ghost" type="button" id="unarch">Вернуть из архива</button>' : ''}
+      ${p.archived_at && isOwner() ? '<button class="btn ghost danger" type="button" id="del">Удалить навсегда</button>' : ''}
+    </div>
+    <div class="err" id="perr"></div>
     <nav class="pnav no-print">
       ${prev ? `<a href="#/proc/${prev.code}">← ${esc(prev.code)} ${esc(prev.name)}</a>` : '<span></span>'}
       ${next ? `<a href="#/proc/${next.code}">${esc(next.code)} ${esc(next.name)} →</a>` : '<span></span>'}
     </nav>`;
+  const $err = document.getElementById('perr');
+  const un = document.getElementById('unarch');
+  if (un) un.onclick = async () => {
+    un.disabled = true;
+    const { error } = await ctx.sb.from('procedures').update({ archived_at: null }).eq('id', p.id);
+    if (error) { un.disabled = false; $err.textContent = 'Не вышло: ' + error.message; return; }
+    await ctx.reload(); ctx.go('#/proc/' + p.code);
+  };
+  const del = document.getElementById('del');
+  if (del) del.onclick = async () => {
+    if (prompt(`Удалить ${p.code} «${p.name}» навсегда — вместе с шагами и привязкой? Код ${p.code} больше не займётся. Для подтверждения впишите код:`) !== p.code) return;
+    del.disabled = true;
+    const { data, error } = await ctx.sb.from('procedures').delete().eq('id', p.id).select('id');
+    if (error || !data?.length) { del.disabled = false; $err.textContent = 'Не вышло: ' + (error?.message || 'нет права'); return; }
+    await ctx.reload(); ctx.go('#/proc');
+  };
   window.scrollTo(0, 0);
 }
 
@@ -192,5 +223,186 @@ export function showProcAll($view, db) {
   document.getElementById('pprint').onclick = () => window.print();
   const t = document.getElementById('ptba');
   if (t) t.onchange = () => { withTBA = t.checked; showProcAll($view, db); };
+  window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------- правка (владелец и модераторы)
+// Права решает база (save_procedure проверяет роль сама); здесь — только что показывать.
+const ctx = { sb: null, role: '', reload: async () => {}, go: h => { location.hash = h; } };
+export function setProcCtx(c) { Object.assign(ctx, c); }
+const isEditor = () => ctx.role === 'владелец' || ctx.role === 'модератор';
+const isOwner = () => ctx.role === 'владелец';
+
+// несохранённое: app.js спрашивает перед уходом со страницы
+let dirty = () => false;
+export function procCanLeave() {
+  if (!dirty()) return true;
+  if (!confirm('Правка не сохранена. Уйти и потерять её?')) return false;
+  dirty = () => false;
+  return true;
+}
+window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+const STATUSES = ['TBA', 'черновик', 'проверено'];
+
+export function showProcEdit($view, db, code) {
+  const isNew = !code;
+  const p = isNew ? null : db.byCode.get(code);
+  if (!isEditor()) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Править процедуры могут владелец и модераторы.</p>`; return; }
+  if (!isNew && !p) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Процедуры «${esc(code)}» нет.</p>`; return; }
+  if (p?.archived_at) { location.hash = '#/proc/' + p.code; return; }
+
+  const f = {
+    name: p?.name || '', status: p?.status || 'TBA', covers: p?.covers || '', needs: p?.needs || '',
+    duration: p?.duration || '', attention: p?.attention || '',
+    steps: p ? p.steps.map(s => s.body) : [], equipment: p ? p.equipment.map(e => e.name) : [],
+    substantive: false
+  };
+  const snap = () => JSON.stringify({ ...f, steps: f.steps.map(s => s.trim()).filter(Boolean) });
+  const start = snap();
+  dirty = () => snap() !== start;
+  const back = isNew ? '#/proc' : '#/proc/' + p.code;
+
+  $view.innerHTML = `
+    <a class="back" href="${back}">← ${isNew ? 'Процедуры' : esc(p.code) + ' ' + esc(p.name)}</a>
+    <form class="pedit" id="pf" autocomplete="off">
+      <div class="pcodebig">${isNew ? 'Новая процедура <span class="muted">· код — следующий свободный</span>' : esc(p.code)}</div>
+      <label for="f-name">Название</label>
+      <input type="text" id="f-name" value="${esc(f.name)}" required>
+      <label for="f-status">Статус</label>
+      <select id="f-status">${STATUSES.map(s => `<option${s === f.status ? ' selected' : ''}>${s}</option>`).join('')}</select>
+      <label for="f-covers">Покрывает <span class="muted">— словами, для человека; «Чем» считается по привязке функция × поверхность</span></label>
+      <textarea id="f-covers" rows="2">${esc(f.covers)}</textarea>
+      <div class="two">
+        <div><label for="f-needs">Нужно</label><textarea id="f-needs" rows="2">${esc(f.needs)}</textarea></div>
+        <div><label for="f-duration">Время</label><input type="text" id="f-duration" value="${esc(f.duration)}" placeholder="40–60 мин"></div>
+      </div>
+      <label for="f-att" id="f-att-l"></label>
+      <textarea id="f-att" rows="2">${esc(f.attention)}</textarea>
+      <div class="hint" id="f-att-h"></div>
+
+      <h2>Шаги</h2>
+      <ol class="esteps" id="f-steps"></ol>
+      <button class="btn ghost small" type="button" id="f-add">+ шаг</button>
+      <div class="hint">Пустой шаг при сохранении выбрасывается. P07, P33 в тексте станут ссылками.</div>
+
+      <h2>Оборудование</h2>
+      <div class="chips" id="f-eq"></div>
+      <div class="eqadd">
+        <input type="text" id="f-eqin" list="f-eqlist" placeholder="Название из списка или новое">
+        <button class="btn ghost small" type="button" id="f-eqbtn">добавить</button>
+      </div>
+      <datalist id="f-eqlist">${db.eqNames.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="hint">Нового названия нет в списке — заведётся в «Оборудовании» при сохранении.</div>
+
+      ${isNew ? '' : `<label class="check sub"><input type="checkbox" id="f-subst"><span>Правка по существу — дата «ред.» станет сегодняшней, процедуру перепечатать
+        <span class="muted">(сейчас: ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'без даты'})</span></span></label>`}
+
+      <div class="actions">
+        <button class="btn" type="submit" id="f-save">Сохранить</button>
+        <a class="btn ghost" href="${back}">Отмена</a>
+        ${isNew ? '' : '<button class="btn ghost right" type="button" id="f-arch">В архив</button>'}
+      </div>
+      <div class="err" id="f-err"></div>
+      ${isNew ? '' : `<p class="hint">Привязка функция × поверхность (из неё «Чем») — пока через SQL; в редактор — следующим шагом.</p>`}
+    </form>`;
+
+  const $ = id => document.getElementById(id);
+  const fit = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
+  ['f-covers', 'f-needs', 'f-att'].forEach(id => { const t = $(id); fit(t); t.addEventListener('input', () => fit(t)); });
+  $('f-name').oninput = e => { f.name = e.target.value; };
+  $('f-covers').oninput = e => { f.covers = e.target.value; fit(e.target); };
+  $('f-needs').oninput = e => { f.needs = e.target.value; fit(e.target); };
+  $('f-duration').oninput = e => { f.duration = e.target.value; };
+  $('f-att').oninput = e => { f.attention = e.target.value; fit(e.target); };
+  const subst = $('f-subst');
+  if (subst) subst.onchange = () => { f.substantive = subst.checked; };
+
+  const wasTBA = p?.status === 'TBA';
+  function att() {
+    const tba = f.status === 'TBA';
+    $('f-att-l').textContent = tba ? 'Что заполнить' : 'Внимание';
+    $('f-att-h').textContent = tba ? 'У TBA это поле — список того, чего не хватает (на карточке — в пунктирной рамке).'
+      : wasTBA ? 'Было «Что заполнить» — теперь это «Внимание» (жирным на карточке). Список недостающего уберите или замените предупреждением.'
+      : 'Жирным на карточке и на бумаге.';
+  }
+  $('f-status').onchange = e => {
+    f.status = e.target.value; att();
+    if (wasTBA && f.status !== 'TBA' && subst && !subst.checked) { subst.checked = true; f.substantive = true; }
+  };
+  att();
+
+  // шаги
+  function drawSteps(focus) {
+    $('f-steps').innerHTML = f.steps.map((s, i) => `
+      <li data-i="${i}"><span class="sn">${i + 1}</span>
+        <textarea rows="1" data-i="${i}">${esc(s)}</textarea>
+        <span class="sbtn">
+          <button type="button" data-a="up" data-i="${i}" title="выше"${i ? '' : ' disabled'}>↑</button>
+          <button type="button" data-a="down" data-i="${i}" title="ниже"${i < f.steps.length - 1 ? '' : ' disabled'}>↓</button>
+          <button type="button" data-a="del" data-i="${i}" title="убрать шаг">✕</button>
+        </span></li>`).join('') || '<li class="muted none">Шагов пока нет.</li>';
+    $('f-steps').querySelectorAll('textarea').forEach(t => {
+      fit(t);
+      t.oninput = () => { f.steps[+t.dataset.i] = t.value; fit(t); };
+    });
+    if (focus != null) $('f-steps').querySelector(`textarea[data-i="${focus}"]`)?.focus();
+  }
+  $('f-steps').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const i = +b.dataset.i, a = b.dataset.a, st = f.steps;
+    if (a === 'up' && i > 0) { [st[i - 1], st[i]] = [st[i], st[i - 1]]; drawSteps(i - 1); }
+    if (a === 'down' && i < st.length - 1) { [st[i + 1], st[i]] = [st[i], st[i + 1]]; drawSteps(i + 1); }
+    if (a === 'del' && (!st[i].trim() || confirm(`Убрать шаг ${i + 1}?`))) { st.splice(i, 1); drawSteps(); }
+  };
+  $('f-add').onclick = () => { f.steps.push(''); drawSteps(f.steps.length - 1); };
+  drawSteps();
+
+  // оборудование
+  function drawEq() {
+    $('f-eq').innerHTML = f.equipment.map((n, i) => `<span class="chip${db.eqNames.includes(n) ? '' : ' new'}">${esc(n)}${db.eqNames.includes(n) ? '' : ' <i>новое</i>'}<button type="button" data-i="${i}" title="убрать">✕</button></span>`).join('')
+      || '<span class="muted">Нет.</span>';
+  }
+  $('f-eq').onclick = e => { const b = e.target.closest('button'); if (!b) return; f.equipment.splice(+b.dataset.i, 1); drawEq(); };
+  function addEq() {
+    const v = $('f-eqin').value.trim(); if (!v) return;
+    const known = db.eqNames.find(n => n.toLowerCase() === v.toLowerCase()) || v;   // регистр — как в списке
+    if (!f.equipment.some(n => n.toLowerCase() === known.toLowerCase())) f.equipment.push(known);
+    $('f-eqin').value = ''; drawEq();
+  }
+  $('f-eqbtn').onclick = addEq;
+  $('f-eqin').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addEq(); } };
+  drawEq();
+
+  // сохранить
+  $('pf').onsubmit = async ev => {
+    ev.preventDefault();
+    const $err = $('f-err'), $b = $('f-save');
+    if ($('f-eqin').value.trim()) addEq();                     // вписал, но не нажал «добавить»
+    if (!f.name.trim()) { $err.textContent = 'Нет названия.'; return; }
+    if (!isNew && !dirty()) { location.hash = back; return; }  // ничего не менялось
+    $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+    const payload = { ...f, steps: f.steps.map(s => s.trim()).filter(Boolean) };
+    if (!isNew) { payload.id = p.id; payload.updated_at = p.updated_at; }
+    const { data, error } = await ctx.sb.rpc('save_procedure', { p: payload });
+    if (error) {
+      $b.disabled = false; $b.textContent = 'Сохранить';
+      $err.textContent = /save_procedure|function .* does not exist|schema cache/i.test(error.message)
+        ? 'В базе нет функции сохранения — запустить 08_procedures_edit.sql.' : error.message;
+      return;
+    }
+    dirty = () => false;
+    await ctx.reload(); ctx.go('#/proc/' + data);
+  };
+
+  const arch = $('f-arch');
+  if (arch) arch.onclick = async () => {
+    if (!confirm(`${p.code} — в архив? Друзья перестанут её видеть; вернуть можно из списка «В архиве».`)) return;
+    arch.disabled = true;
+    const { error } = await ctx.sb.from('procedures').update({ archived_at: new Date().toISOString() }).eq('id', p.id);
+    if (error) { arch.disabled = false; $('f-err').textContent = 'Не вышло: ' + error.message; return; }
+    dirty = () => false;
+    await ctx.reload(); ctx.go('#/proc');
+  };
   window.scrollTo(0, 0);
 }

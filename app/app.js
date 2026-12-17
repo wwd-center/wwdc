@@ -1,9 +1,10 @@
 // WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств. Шаг 2: стена. Шаг 3: процедуры (proc.js) и связи с ними.
+// 0.5: правка процедур (владелец и модераторы) — proc.js, функция базы save_procedure.
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
-import { loadProcedures, showProcList, showProcCard, showProcAll } from './proc.js';
+import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, setProcCtx, procCanLeave } from './proc.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -40,6 +41,15 @@ function saveFilter() { try { sessionStorage.setItem('wwdc.filter', JSON.stringi
 // ---------------------------------------------------------------- запуск
 boot();
 
+// уход со страницы правки с несохранённым — спросить; «нет» — вернуть адрес, страницу не трогать
+let lastHash = location.hash, skipHash = false;
+function onHash() {
+  if (skipHash) { skipHash = false; lastHash = location.hash; return; }
+  if (!procCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  lastHash = location.hash;
+  route();
+}
+
 async function boot() {
   if (!SUPABASE_KEY || SUPABASE_KEY.startsWith('ВСТАВИТЬ')) {
     $view.innerHTML = `<div class="notice"><h2>Нет ключа</h2><p>В <code>config.js</code> не вписан publishable key Supabase.</p></div>`;
@@ -47,7 +57,7 @@ async function boot() {
   }
   st.sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
   document.getElementById('logout').onclick = logout;
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', onHash);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   const { data } = await st.sb.auth.getSession();
@@ -71,6 +81,8 @@ async function enter() {
   st.me = me;
   $me.textContent = `${me.display_name} · ${me.role}`;
   $top.hidden = false;
+  setProcCtx({ sb: st.sb, role: me.role, reload: reloadProcedures,
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
   try {
     st.db = await loadCatalog();
     st.db.proc = await loadProcedures(all, st.db);
@@ -126,6 +138,11 @@ function showError(e) {
     ${paused ? '<p>Если так долго — проект Supabase мог уснуть: панель › Resume project.</p>' : ''}
     <button class="btn ghost" id="again">Повторить</button></div>`;
   document.getElementById('again').onclick = enter;
+}
+
+// после сохранения процедуры: перечитать процедуры (и связи «Процедуры» в карточках средств)
+async function reloadProcedures() {
+  try { st.db.proc = await loadProcedures(all, st.db); } catch (e) { showError(e); }
 }
 
 // ---------------------------------------------------------------- данные
@@ -196,6 +213,8 @@ function route() {
   if (sect === 'proc') {
     const pc = h.match(/^\/proc\/([A-Za-z0-9]+)/);
     if (pc && pc[1] === 'all') return showProcAll($view, st.db.proc);
+    if (pc && pc[1] === 'new') return showProcEdit($view, st.db.proc, null);
+    if (pc && /\/edit$/.test(h)) return showProcEdit($view, st.db.proc, pc[1].toUpperCase());
     if (pc) return showProcCard($view, st.db.proc, pc[1].toUpperCase());
     return showProcList($view, st.db.proc);
   }
