@@ -78,16 +78,23 @@ export async function loadProcedures(all, cat) {
   return { list, byCode: new Map(list.map(p => [p.code, p])), fnName: f => cat?.fn?.get(f)?.name || '' };
 }
 
-// Строка средства в «Чем»: пропорция; если у поверхностей разные — по материалам.
+// Строка средства в «Чем»: одна пропорция — просто она; разные — по зонам:
+// «моторный отсек, проёмы дверей 1:20; колёса 1:10». Зона делится на материалы, только если
+// у её материалов пропорции разные: «колёса (резина) 1:5; колёса (ЛКП, металл) 1:10».
 function usingLine(it) {
-  const by = new Map();
+  const by = new Map(), zoneRatios = new Map();
   for (const a of it.apps) {
-    const r = ratioText(a), m = a.surface ? (a.surface.zone?.name + ': ' + a.surface.material?.name) : '';
-    if (!by.has(r)) by.set(r, []);
-    if (m && !by.get(r).includes(m)) by.get(r).push(m);
+    const r = ratioText(a), z = a.surface?.zone?.name || '', m = a.surface?.material?.name || '';
+    if (!by.has(r)) by.set(r, new Map());
+    const zm = by.get(r);
+    if (!zm.has(z)) zm.set(z, []);
+    if (m && !zm.get(z).includes(m)) zm.get(z).push(m);
+    if (!zoneRatios.has(z)) zoneRatios.set(z, new Set());
+    zoneRatios.get(z).add(r);
   }
   const ratio = by.size === 1 ? [...by.keys()][0]
-    : [...by].map(([r, ms]) => `${ms.map(x => x.split(': ')[1]).join(', ')} ${r}`).join('; ');
+    : [...by].map(([r, zm]) => [...zm].map(([z, ms]) =>
+        zoneRatios.get(z).size > 1 ? `${z.toLowerCase()} (${ms.join(', ')})` : z.toLowerCase()).join(', ') + ' ' + r).join('; ');
   return `<a href="#/p/${esc(it.prod.code)}">${esc(it.prod.name)}</a> — <b>${esc(ratio)}</b>${it.role ? ' <span class="muted">· допустимый</span>' : ''}`;
 }
 
