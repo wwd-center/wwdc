@@ -1,7 +1,8 @@
-// WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств.
+// WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств. Шаг 2: стена.
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
+import { buildWall, FN_COLOR } from './wall.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -10,7 +11,7 @@ const $view = document.getElementById('view');
 const $top = document.getElementById('top');
 const $me = document.getElementById('me');
 
-const st = { sb: null, user: null, me: null, db: null, filter: loadFilter() };
+const st = { sb: null, user: null, me: null, db: null, filter: loadFilter(), wallAll: false };
 
 // ---------------------------------------------------------------- утилиты
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -175,7 +176,8 @@ async function loadCatalog() {
   }
   const list = [...prod.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const usedCodes = [...new Set(list.flatMap(p => p.codes))].sort(byFn);
-  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, loadedAt: new Date() };
+  const zoneOrder = [...zones].sort((a, b) => a.id - b.id).map(z => z.name);
+  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, loadedAt: new Date() };
 }
 
 // ---------------------------------------------------------------- маршруты
@@ -183,7 +185,10 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === 'catalog'));
+  const sect = h.startsWith('/wall') ? 'wall' : 'catalog';
+  document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
+  leaveWall();
+  if (sect === 'wall') return showWall();
   if (m) return showCard(m[1]);
   showList();
 }
@@ -235,7 +240,7 @@ function targetText(r) {
   const t = r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : r.material ? r.material.name : '';
   const bits = [];
   if (r.note) bits.push(r.note);
-  if (r.max_strength && !new RegExp('1:' + r.max_strength + '(?!\\d)').test(r.note || '')) bits.push('не крепче 1:' + r.max_strength);
+  if (r.max_strength && !(r.note || '').includes('1:' + r.max_strength)) bits.push('не крепче 1:' + r.max_strength);
   return t ? (bits.length ? `${t} — ${bits.join(', ')}` : t) : bits.join(', ');
 }
 
@@ -314,4 +319,111 @@ function showCard(code) {
       <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
     </article>`;
   window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------- стена
+// Те же 4 листа A4, что на холсте 09.12, но собранные из базы: средства — с моей полки,
+// пропорции — из «Применения», «Нельзя» — из ограничений. Правила сборки — wall.js.
+const SHEET_W = 794;
+let wallResize = null;
+
+function leaveWall() {
+  document.body.classList.remove('wallmode');
+  $view.classList.remove('wide');
+  document.getElementById('wallpage')?.remove();
+  if (wallResize) { window.removeEventListener('resize', wallResize); wallResize = null; }
+}
+
+async function showWall() {
+  document.body.classList.add('wallmode');
+  $view.classList.add('wide');
+  if (!document.getElementById('wallpage')) {
+    const s = document.createElement('style'); s.id = 'wallpage';
+    s.textContent = '@page { size: A4; margin: 0; }';      // лист сам держит поля
+    document.head.appendChild(s);
+  }
+  const sheets = buildWall(st.db, { shelfOnly: !st.wallAll });
+  const prodCount = sheets.reduce((n, s) => n + (s.items?.length || 0), 0);
+  $view.innerHTML = `
+    <div class="walltools no-print">
+      <button class="btn" id="wprint" type="button">Печать</button>
+      <label class="check"><input type="checkbox" id="wall-all"${st.wallAll ? ' checked' : ''}> вся база, не только моя полка</label>
+      <div class="hint">${prodCount ? `${prodCount} средств с разбавлением · «Нельзя» — со всех средств ${st.wallAll ? 'базы' : 'полки'}. ` : ''}Печать — 100 %, без полей; один лист — «Страницы» в окне печати.</div>
+    </div>
+    <div class="sheets" id="sheets"></div>`;
+  document.getElementById('wprint').onclick = () => window.print();
+  document.getElementById('wall-all').onchange = ev => { st.wallAll = ev.target.checked; showWall(); };
+
+  const $s = document.getElementById('sheets');
+  if (!prodCount && !sheets.at(-1).no.length) {
+    $s.innerHTML = `<p class="empty">На полке нет средств с разбавлением. Отметить «в наличии» — в карточке средства (пока — в базе), или включить «вся база».</p>`;
+    return;
+  }
+  try { await document.fonts.ready; } catch {}
+  layoutWall($s, sheets);
+  wallResize = () => fitSheets($s);
+  window.addEventListener('resize', wallResize);
+  fitSheets($s);
+}
+
+function fitSheets($s) {
+  const k = Math.min(1, ($s.clientWidth || SHEET_W) / SHEET_W);
+  $s.querySelectorAll('.sheet').forEach(el => { el.style.zoom = k; });
+}
+
+// Раскладка: блоки кладутся в лист, пока влезают; не влез — новый лист «(продолжение)».
+function layoutWall($s, sheets) {
+  const pages = [];
+  const newPage = (title, changed, cls = '') => {
+    const box = document.createElement('div'); box.className = 'sheetbox';
+    box.innerHTML = `<div class="sheet"><h1>${esc(title)}</h1><div class="body ${cls}"></div>
+      <div class="foot"><span>1:20 = 1 часть средства + 20 частей воды · объёмы — калькулятор</span><span class="pg"></span></div></div>`;
+    $s.appendChild(box);
+    const page = { body: box.querySelector('.body'), pg: box.querySelector('.pg'), changed };
+    pages.push(page);
+    return page;
+  };
+  const over = b => b.scrollHeight > b.clientHeight + 1;
+  const place = (sheet, blocks, cls) => {
+    // 1) всё на один лист; не влезло — шрифт мельче, но не меньше 20 px (85 %)
+    let page = newPage(sheet.title, sheet.changed, cls);
+    page.body.innerHTML = blocks.join('');
+    for (const k of [1, 0.95, 0.9, 0.85]) {
+      page.body.parentElement.style.setProperty('--k', k);
+      if (!over(page.body)) return;
+    }
+    // 2) и так не влезло — обычный кегль и продолжение на следующем листе
+    page.body.parentElement.style.setProperty('--k', 1);
+    page.body.innerHTML = '';
+    let first = true;
+    for (const html of blocks) {
+      page.body.insertAdjacentHTML('beforeend', html);
+      if (over(page.body) && !first) {
+        page.body.lastElementChild.remove();
+        page = newPage(sheet.title + ' (продолжение)', sheet.changed, cls);
+        page.body.insertAdjacentHTML('beforeend', html);
+      }
+      first = false;
+    }
+  };
+  for (const s of sheets) {
+    if (s.items) place(s, s.items.map(prodBlock));
+    else place(s, [
+      ...s.no.map(x => `<div class="ln"><span class="t">${esc(x.target)}</span> — ${esc(x.prods)}</div>`),
+      ...s.careful.map(x => `<div class="ln"><span class="tc">Осторожно · ${esc(x.target)}</span> — ${esc(x.text)}</div>`),
+      `<div class="ln"><span class="t">${esc(s.always.split(' — ')[0])}</span> — ${esc(s.always.split(' — ')[1])}</div>`
+    ], 'nolist');
+  }
+  const today = ruDate(new Date());
+  pages.forEach((p, i) => {
+    p.pg.textContent = `WWDC · стена ${i + 1}/${pages.length} · ${p.changed ? 'ред. ' + ruDate(p.changed) : 'печать ' + today}`;
+  });
+}
+
+function prodBlock(it) {
+  return `<div class="prod">
+    <div class="head"><span class="nm">${esc(it.name)}</span>
+      <span class="fns">${it.codes.map(c => `<span class="fc" style="background:${FN_COLOR[c] || '#E2E2E2'}">${esc(c)}</span>`).join('')}</span></div>
+    ${it.lines.map(l => `<div class="ln">${esc(l.label)}: <b>${esc(l.ratio)}</b></div>`).join('')}
+  </div>`;
 }
