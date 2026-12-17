@@ -167,6 +167,11 @@ ul.eq li { margin: 0 0 4px; }
 a.pref { font-weight: 600; }
 .pnav { display: flex; justify-content: space-between; gap: 16px; margin: 32px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; }
 .pnav a { color: var(--muted); text-decoration: none; }
+.using { margin: 0 0 12px; }
+.using .ufn { margin: 0 0 4px; }
+.using .ufn .code { margin-right: 6px; }
+.using a, ul.eq a { text-decoration: none; border-bottom: 1px solid #555; }
+.urest { font-size: 14px; margin-top: 2px; }
 .procall .card + .card { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); }
 
 /* печать A4 — белая бумага */
@@ -185,6 +190,8 @@ a.pref { font-weight: 600; }
   .zone, .card h2 { break-after: avoid; }
   .pnav, .walltools { display: none !important; }
   a.pref { text-decoration: none; font-weight: 400; }
+  .using a, ul.eq a { border-bottom: 0; }
+  .using, .using .ufn { break-inside: avoid; }
   .todo { border-color: #999; }
   ol.steps li { break-inside: avoid; }
   .procall .card + .card { break-before: page; margin-top: 0; padding-top: 0; border-top: 0; }

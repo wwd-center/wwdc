@@ -1,4 +1,4 @@
-// WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств. Шаг 2: стена. Шаг 3: процедуры (proc.js).
+// WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств. Шаг 2: стена. Шаг 3: процедуры (proc.js) и связи с ними.
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
@@ -73,7 +73,7 @@ async function enter() {
   $top.hidden = false;
   try {
     st.db = await loadCatalog();
-    st.db.proc = await loadProcedures(all);
+    st.db.proc = await loadProcedures(all, st.db);
   } catch (e) { return showError(e); }
   route();
 }
@@ -318,6 +318,8 @@ function showCard(code) {
       <div class="actions"><button class="btn ghost" onclick="window.print()">Печать A4</button></div>
 
       ${p.apps.length ? `<h2>Применение</h2>${zoneHtml}` : ''}
+      ${p.procs?.length ? `<h2>Процедуры</h2><ul class="eq">${p.procs.map(x =>
+        `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${esc(x.name)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}
       ${p.description ? `<h2>Описание</h2><div class="text">${esc(p.description)}</div>` : ''}
       ${p.usage ? `<h2>Способ применения</h2><div class="text">${esc(p.usage)}</div>` : ''}
       ${p.safety ? `<h2>Меры безопасности</h2><div class="text">${esc(p.safety)}</div>` : ''}
