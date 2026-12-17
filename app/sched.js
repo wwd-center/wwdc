@@ -4,7 +4,10 @@
 // Неделя цикла и уровень наряда — как в AppSheet: от последнего отсчёта машины (старт / весна / осень / вручную);
 // неделя 2 → «Раз в 2 недели», последняя неделя цикла → «Раз в месяц», остальные → «Еженедельно»;
 // не ниже мин. уровня машины. Уровни накопительные: пункт «обязательно с 2 недель» есть и в месячном наряде.
-// Поправки (вкл/выкл, свои уровни) и новые отсчёты — следующие шаги; правка общих пунктов — потом.
+// 0.9: «Править набор» — у каждой машины свой набор поверх эталона (уровни по умолчанию общих пунктов):
+// галочка «в наборе», ☐ с / ◯ с уровня (◯ раньше ☐), весна/осень — ☐ или ◯. Хранится поправкой машины
+// (schedule_overrides с car_id); совпало с эталоном — поправка удаляется. 0 в поправке — «нет» (10_schedule_none.sql).
+// Новые отсчёты — следующий шаг; правка общих пунктов — потом.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -56,13 +59,13 @@ async function loadMine(carId) {
   const [cars, counters, settings, mine] = await Promise.all([
     sb.from('cars').select('id, code, name, min_level').order('code'),
     sb.from('counters').select('car_id, date, reason').order('date', { ascending: false }).order('id', { ascending: false }),
-    sb.from('member_settings').select('cycle_weeks').maybeSingle(),
+    sb.from('member_settings').select('cycle_weeks, schedule_since').maybeSingle(),
     carId ? sb.from('my_schedule').select('*').eq('car_id', carId) : Promise.resolve({ data: [] }),
   ]);
   for (const r of [cars, counters, settings, mine]) if (r.error) throw new Error(r.error.message);
   const list = cars.data.sort((a, b) => a.code.localeCompare(b.code, 'ru', { numeric: true }));
   for (const c of list) c.counter = counters.data.find(n => n.car_id === c.id) || null;   // последний
-  return { cars: list, cycle: settings.data?.cycle_weeks || 4, mine: mine.data };
+  return { cars: list, cycle: settings.data?.cycle_weeks || 4, since: settings.data?.schedule_since || null, mine: mine.data };
 }
 
 // ---------------------------------------------------------------- цикл
@@ -161,7 +164,7 @@ function render($view, carId, kindKey, data) {
     <div class="tools sched-tools">
       <div class="carpick">${data.cars.map(c => `<a class="code${c.id === carId ? ' on' : ''}" href="#/sched/${c.id}${kind[0] ? '/' + kind[0] : ''}" title="${esc(c.name)}">${esc(c.code)}</a>`).join('')}
         <span class="carname">${esc(car.name)}</span></div>
-      <div class="kinds">${KINDS.map(k => `<a class="kind${k === kind ? ' on' : ''}" href="#/sched/${carId}${k[0] ? '/' + k[0] : ''}">${k[2]}</a>`).join('')}</div>
+      <div class="kinds">${KINDS.map(k => `<a class="kind${k === kind ? ' on' : ''}" href="#/sched/${carId}${k[0] ? '/' + k[0] : ''}">${k[2]} · ${rows.filter(r => r.kind === k[1] && r.enabled).length}</a>`).join('')}</div>
       ${isReg ? `<div class="codes levels" id="lv">
         <button type="button" class="code toggle${!L ? ' on' : ''}" data-l="0">все</button>
         ${[1, 2, 3].map(l => `<button type="button" class="code toggle${L === l ? ' on' : ''}" data-l="${l}">${LEVEL_SHORT[l]} · ${counts[l - 1]}${l === nowLv ? ' ←' : ''}</button>`).join('')}
@@ -185,8 +188,9 @@ function render($view, carId, kindKey, data) {
       ${off.length ? `<label class="check"><input type="checkbox" id="showoff"${view.off ? ' checked' : ''}> показать выключенные у меня (${off.length})</label>` : ''}
       ${fresh.length ? `<h2>Новое в общем перечне — можно добавить (${fresh.length})</h2>
         <ul class="eq">${fresh.map(r => { const lb = label(r.i); return `<li><span class="pcode">${esc(r.code)}</span>${esc(lb.zone + lb.text)}${r.i.fns.length ? ' · ' + r.i.fns.map(esc).join(', ') : ''}${r.i.note ? ` <span class="muted">— ${esc(r.i.note)}</span>` : ''}</li>`; }).join('')}</ul>
-        <div class="muted small">Новые пункты сами не включаются. Добавить к себе — следующим шагом.</div>` : ''}
-      <div class="actions"><button class="btn ghost" type="button" id="sprint">Печать A4</button></div>
+        <div class="muted small">Новые пункты сами не включаются. Добавить — в «Править набор».</div>` : ''}
+      <div class="actions"><button class="btn ghost" type="button" id="sprint">Печать A4</button>
+        <a class="btn ghost" href="#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}/edit">Править набор</a></div>
     </div>
     <div class="printfoot">WWDC · регламент ${esc(car.code)} · ${isReg ? (L ? LEVEL_NAME[L] : 'регулярный') : kind[2].toLowerCase()} · напечатано ${ruDate(new Date())}</div>`;
 
@@ -216,7 +220,7 @@ function rowHtml(r, isReg, L, nowLv) {
     i.only ? `<span class="tag">только ${esc(i.only)}</span>` : '',
     i.codes.length ? `<span class="icodes" title="${esc(i.codes.map(c => c.code + ' — ' + c.meaning).join('; '))}">← ${i.codes.map(c => esc(c.code)).join(', ')}</span>` : '',
     !r.enabled ? '<span class="tag">выключен у меня</span>' : '',
-    r.own ? '<span class="tag mine">свои уровни</span>' : '',
+    r.own ? '<span class="tag mine">не как в эталоне</span>' : '',
   ].filter(Boolean).join(' ');
   const sub = [
     i.methods.length ? 'способ: ' + i.methods.join(', ') : '',
@@ -231,4 +235,202 @@ function rowHtml(r, isReg, L, nowLv) {
   if (!isReg) return `<tr class="${r.enabled ? '' : 'off'}"><td class="mk">${MARK[r.seasonal_mandatory ? 'о' : 'н']}</td>${cell}</tr>`;
   if (L) return `<tr class="${r.enabled ? '' : 'off'}"><td class="mk">${MARK[at(r, L)] || '·'}</td>${cell}</tr>`;
   return `<tr class="${r.enabled ? '' : 'off'}">${cell}${[1, 2, 3].map(l => `<td class="lv${l === nowLv ? ' now' : ''}">${MARK[at(r, l)]}</td>`).join('')}</tr>`;
+}
+
+// ---------------------------------------------------------------- правка набора машины (0.9)
+// Состояние пункта: регулярный — { in, m, o } (уровни 1–3, 0 — нет), сезонный — { in, s } (☐ / ◯).
+// База (без поправки машины) = поправка человека, если есть, иначе эталон; «новое» в базе не входит.
+// Сохраняются только изменённые пункты: поправка машины удаляется и, если итог ≠ базе, пишется заново.
+let dirty = () => false;
+export function schedCanLeave() {
+  if (!dirty()) return true;
+  if (!confirm('Набор не сохранён. Уйти и потерять правку?')) return false;
+  dirty = () => false;
+  return true;
+}
+window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+const LV3 = [[0, '—'], [1, 'Нед'], [2, '2 нед'], [3, 'Мес']];
+const isReg = i => i.kind === 'регулярный';
+const same = (a, b, reg) => a.in === b.in && (!a.in || (reg ? a.m === b.m && a.o === b.o : a.s === b.s));
+const lvTxt = l => ({ 1: 'нед', 2: '2 нед', 3: 'мес' }[l]);
+function stdText(st, reg) {
+  if (reg) return [st.m ? '☐ с ' + lvTxt(st.m) : '', st.o ? '◯ с ' + lvTxt(st.o) : ''].filter(Boolean).join(' · ') || 'без уровня';
+  return st.s ? '☐' : '◯';
+}
+
+export async function showSchedEdit($view, carId, kindKey = '') {
+  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  let data, own;
+  try {
+    if (!common) await loadCommon();
+    data = await loadMine(carId);
+    const r = await ctx.sb.from('schedule_overrides').select('item_id, car_id, enabled, mandatory_from, optional_from, seasonal_mandatory');
+    if (r.error) throw new Error(r.error.message);
+    own = r.data;
+  } catch (e) {
+    $view.innerHTML = `<div class="notice"><h2>Набор не загрузился</h2><p class="muted">${esc(e.message)}</p></div>`;
+    return;
+  }
+  const car = data.cars.find(c => c.id === carId);
+  if (!car) { $view.innerHTML = `<a class="back" href="#/sched">← Регламент</a><p>Такой машины нет (удалена?).</p>`; return; }
+  const since = data.since ? new Date(data.since) : null;
+  const person = new Map(own.filter(o => o.car_id == null).map(o => [o.item_id, o]));
+  const lv = v => v == null ? null : +v;
+
+  // пункты: эталон, база, как сейчас, правка
+  const items = [];
+  for (const r of data.mine) {
+    const i = common.get(r.item_id); if (!i) continue;
+    const reg = isReg(i), op = person.get(i.id);
+    const std = { in: !(since && new Date(i.added_at) > since), m: i.mandatory_from || 0, o: i.optional_from || 0, s: !!i.seasonal_mandatory };
+    const base = {
+      in: op?.enabled ?? std.in,
+      m: lv(op?.mandatory_from) ?? std.m, o: lv(op?.optional_from) ?? std.o, s: op?.seasonal_mandatory ?? std.s };
+    const now = { in: !!r.enabled, m: r.mandatory_from || 0, o: r.optional_from || 0, s: !!r.seasonal_mandatory };
+    items.push({ i, reg, isNew: r.is_new, std, base, now, f: { ...now } });
+  }
+  const byId = new Map(items.map(x => [x.i.id, x]));
+  const changed = () => items.filter(x => !same(x.f, x.now, x.reg));
+  dirty = () => changed().length > 0;
+
+  let kind = KINDS.find(k => k[0] === kindKey) || KINDS[0];
+  let show = 'all';
+  const FILTERS = [['all', 'все'], ['in', 'в наборе'], ['out', 'не в наборе'], ['diff', 'не как в эталоне'], ['new', 'новое']];
+  const back = `#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}`;
+
+  $view.innerHTML = `
+    <a class="back" href="${back}">← Регламент ${esc(car.code)}</a>
+    <div class="sedit">
+      <h1 class="setitle">Набор пунктов · ${esc(car.code)} <span class="muted">${esc(car.name)}</span></h1>
+      <div class="hint">Отметь, что входит в регламент этой машины, и с какого уровня: ${MARK['о']} — обязательно, ${MARK['н']} — по состоянию, загрязнению.
+        Уровни накопительные: месяц включает 2 недели и неделю. ${MARK['н']} может стоять раньше ${MARK['о']} — что не понадобилось или не сделано по необходимости, дальше становится обязательным.
+        <b class="stdmark">Жирным с чертой</b> — эталон (общий стандарт); выбирать можно всё.${car.min_level > 1 ? ` У машины регулярность «${LEVEL_NAME[car.min_level]}» — пункты более частых уровней войдут в её наряды.` : ''}</div>
+      <div class="kinds" id="se-k"></div>
+      <div class="codes" id="se-f"></div>
+      <div id="se-list"></div>
+      <div class="sebar">
+        <button class="btn" type="button" id="se-save">Сохранить</button>
+        <a class="btn ghost" href="${back}">Отмена</a>
+        <span class="muted small" id="se-n"></span>
+        <button class="link right" type="button" id="se-std">весь набор — к эталону</button>
+      </div>
+      <div class="err" id="se-err"></div>
+    </div>`;
+  const $ = id => document.getElementById(id);
+
+  function vis(x) {
+    if (x.i.kind !== kind[1]) return false;
+    if (show === 'in') return x.f.in;
+    if (show === 'out') return !x.f.in;
+    if (show === 'diff') return !same(x.f, x.std, x.reg) || (x.isNew && x.f.in);
+    if (show === 'new') return x.isNew;
+    return true;
+  }
+  const seg = (x, key) => `<span class="seg" data-k="${key}">${LV3.map(([v, t]) => {
+      const off = key === 'o' && v && x.f.m && v >= x.f.m;           // ◯ не позже ☐
+      return `<button type="button" data-v="${v}" class="${x.f[key] === v ? 'on' : ''}${x.std[key] === v ? ' std' : ''}"${off ? ' disabled' : ''}>${t}</button>`;
+    }).join('')}</span>`;
+
+  function rowHtml(x) {
+    const i = x.i, lb = label(i), f = x.f;
+    const diff = f.in && !same(f, x.std, x.reg);
+    const empty = x.reg && f.in && !f.m && !f.o;
+    const tags = [
+      i.fns.map(c => `<span class="code">${esc(c)}</span>`).join(''),
+      i.only ? `<span class="tag">только ${esc(i.only)}</span>` : '',
+      x.isNew ? '<span class="tag mine">новое</span>' : '',
+      diff ? '<span class="tag mine">не как в эталоне</span>' : '',
+    ].filter(Boolean).join(' ');
+    return `<div class="erow${f.in ? ' on' : ''}${empty ? ' bad' : ''}" data-id="${i.id}">
+      <label class="echk"><input type="checkbox"${f.in ? ' checked' : ''}>
+        <span class="nm">${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}</span></label>
+      ${tags ? `<div class="meta">${tags}</div>` : ''}
+      ${f.in ? (x.reg
+        ? `<div class="lvls"><span class="lvl">${MARK['о']} с ${seg(x, 'm')}</span><span class="lvl">${MARK['н']} с ${seg(x, 'o')}</span>
+            ${diff ? '<button type="button" class="link" data-reset>к эталону</button>' : ''}</div>
+            ${empty ? '<div class="err small">Нужен хотя бы один уровень — или сними галочку.</div>' : ''}`
+        : `<div class="lvls"><span class="seg" data-k="s"><button type="button" data-v="1" class="${f.s ? 'on' : ''}${x.std.s ? ' std' : ''}">${MARK['о']} обязательно</button><button type="button" data-v="0" class="${!f.s ? 'on' : ''}${!x.std.s ? ' std' : ''}">${MARK['н']} по состоянию</button></span>
+            ${diff ? '<button type="button" class="link" data-reset>к эталону</button>' : ''}</div>`)
+        : `<div class="sub">эталон: ${esc(stdText(x.std, x.reg))}${x.isNew ? ' · в общем перечне новый, сам не включается' : ''}</div>`}
+    </div>`;
+  }
+
+  function draw() {
+    $('se-k').innerHTML = KINDS.map(k => `<a href="#" class="kind${k === kind ? ' on' : ''}" data-k="${k[0]}">${k[2]} · ${items.filter(x => x.i.kind === k[1] && x.f.in).length}</a>`).join('');
+    $('se-f').innerHTML = FILTERS.map(([k, t]) => {
+      const n = items.filter(x => { const s0 = show; show = k; const v = vis(x); show = s0; return v; }).length;
+      return `<button type="button" class="code toggle${show === k ? ' on' : ''}" data-f="${k}">${t} · ${n}</button>`;
+    }).join('');
+    const list = items.filter(vis).sort((a, b) => a.i.stage.localeCompare(b.i.stage, 'ru', { numeric: true }) || a.i.sort - b.i.sort || a.i.code.localeCompare(b.i.code));
+    const stages = new Map();
+    for (const x of list) { if (!stages.has(x.i.stage)) stages.set(x.i.stage, []); stages.get(x.i.stage).push(x); }
+    $('se-list').innerHTML = stages.size ? [...stages].map(([st, xs]) => `<div class="stage">${esc(st)}</div>${xs.map(rowHtml).join('')}`).join('')
+      : '<p class="empty">Здесь пусто.</p>';
+    const n = changed().length;
+    $('se-n').textContent = n ? `изменено пунктов: ${n}` : '';
+  }
+
+  $('se-k').onclick = e => { const a = e.target.closest('a[data-k]'); if (!a) return; e.preventDefault(); kind = KINDS.find(k => k[0] === a.dataset.k); draw(); };
+  $('se-f').onclick = e => { const b = e.target.closest('button[data-f]'); if (!b) return; show = b.dataset.f; draw(); };
+  $('se-list').onclick = e => {
+    const row = e.target.closest('.erow'); if (!row) return;
+    const x = byId.get(+row.dataset.id), f = x.f;
+    if (e.target.matches('input[type=checkbox]')) {
+      f.in = e.target.checked;
+      if (f.in && x.reg && !f.m && !f.o) { f.m = x.std.m; f.o = x.std.o; if (!f.m && !f.o) f.m = Math.max(1, car.min_level); }
+      return draw();
+    }
+    if (e.target.closest('[data-reset]')) { Object.assign(f, x.std, { in: true }); return draw(); }
+    const b = e.target.closest('.seg button'); if (!b || b.disabled) return;
+    const k = b.closest('.seg').dataset.k, v = +b.dataset.v;
+    if (k === 's') f.s = v === 1;
+    else { f[k] = v; if (k === 'm' && v && f.o >= v) f.o = 0; }
+    draw();
+  };
+  $('se-std').onclick = () => {
+    if (!confirm('Вернуть весь набор этой машины к эталону? Все отличия (и добавленные новые пункты) пропадут после «Сохранить».')) return;
+    for (const x of items) x.f = { ...x.base };
+    draw();
+  };
+
+  $('se-save').onclick = async () => {
+    const $err = $('se-err'), $b = $('se-save');
+    const bad = items.filter(x => x.reg && x.f.in && !x.f.m && !x.f.o);
+    if (bad.length) { $err.textContent = 'Без уровня: ' + bad.map(x => x.i.code).join(', ') + ' — поставь ☐ или ◯, или сними галочку.'; return; }
+    const ch = changed();
+    if (!ch.length) { location.hash = back; return; }
+    $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+    const rows = ch.filter(x => !same(x.f, x.base, x.reg)).map(x => x.f.in
+      ? (x.reg ? { car_id: carId, item_id: x.i.id, enabled: true, mandatory_from: x.f.m, optional_from: x.f.m && x.f.o >= x.f.m ? 0 : x.f.o }
+               : { car_id: carId, item_id: x.i.id, enabled: true, seasonal_mandatory: x.f.s })
+      : { car_id: carId, item_id: x.i.id, enabled: false });
+    // удалить старые поправки изменённых пунктов → записать новые; запись не прошла — вернуть старые
+    const ids = ch.map(x => x.i.id);
+    const prev = own.filter(o => o.car_id === carId && ids.includes(o.item_id));
+    let deleted = false;
+    try {
+      const d = await ctx.sb.from('schedule_overrides').delete().eq('car_id', carId).in('item_id', ids);
+      if (d.error) throw d.error;
+      deleted = true;
+      if (rows.length) {
+        const ins = await ctx.sb.from('schedule_overrides').insert(rows);
+        if (ins.error) throw ins.error;
+      }
+    } catch (e) {
+      let back_ok = !deleted || !prev.length;
+      if (deleted && prev.length) back_ok = !(await ctx.sb.from('schedule_overrides').insert(prev)).error;
+      $b.disabled = false; $b.textContent = 'Сохранить';
+      const m = e?.message || String(e);
+      $err.textContent = (/check constraint|mandatory_from_check|optional_from_check/i.test(m)
+        ? 'База не принимает «—» у уровня: запустить 10_schedule_none.sql.' : 'Не сохранилось: ' + m + '.')
+        + (back_ok ? ' В базе ничего не изменилось, правка — на экране.' : ' Часть могла лечь — откройте набор заново и проверьте.');
+      return;
+    }
+    dirty = () => false;
+    last = null;
+    ctx.go(back);
+  };
+  draw();
+  window.scrollTo(0, 0);
 }

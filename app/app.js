@@ -3,13 +3,14 @@
 // 0.6: в редакторе — привязка функция × поверхность (save_procedure из 09).
 // 0.7: машины (cars.js) — свои у каждого: список, карточка, правка, новая со «стартом графика», удалить.
 // 0.8: регламент (sched.js) — мой регламент по машине, только чтение: неделя цикла, уровни, весна/осень, печать.
+// 0.9: «Править набор» — свой набор пунктов у каждой машины поверх эталона (нужен 10_schedule_none.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
 import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, setProcCtx, procCanLeave } from './proc.js';
 import { showCarList, showCarCard, showCarEdit, setCarsCtx, carsCanLeave, carsReset } from './cars.js';
-import { showSched, setSchedCtx, schedReset } from './sched.js';
+import { showSched, showSchedEdit, setSchedCtx, schedReset, schedCanLeave } from './sched.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -50,7 +51,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -226,7 +227,8 @@ function route() {
   leaveWall();
   if (sect === 'wall') return showWall();
   if (sect === 'sched') {
-    const sm = h.match(/^\/sched(?:\/(\d+))?(?:\/(spring|autumn))?\/?$/);
+    const sm = h.match(/^\/sched(?:\/(\d+))?(?:\/(spring|autumn))?(\/edit)?\/?$/);
+    if (sm?.[1] && sm[3]) return showSchedEdit($view, +sm[1], sm[2] || '');
     return showSched($view, sm?.[1] ? +sm[1] : null, sm?.[2] || '');
   }
   if (sect === 'cars') {

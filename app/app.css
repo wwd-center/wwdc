@@ -340,3 +340,38 @@ table.sched tr.off td { opacity: .45; }
   table.sched .meta, table.sched .sub { font-size: 8.5pt; }
   table.sched .code { font-size: 8pt; padding: 0 3pt; }
 }
+
+/* ---------------------------------------------------------------- набор пунктов машины (0.9) */
+.sedit .setitle { font-size: 22px; margin: 6px 0 8px; }
+.sedit .setitle .muted { font-weight: 400; font-size: 16px; }
+.sedit .hint { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+.sedit .hint b { color: var(--fg); }
+.sedit .kinds { margin: 6px 0 4px; }
+.sedit .codes { margin: 10px 0 4px; }
+.erow { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.erow:not(.on) .nm { color: var(--muted); }
+.erow.bad { border-left: 3px solid var(--no); padding-left: 8px; }
+.echk { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.echk input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: #F2F2F2; flex: none; }
+.echk .z { color: var(--muted); }
+.erow .meta { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; margin: 4px 0 0 30px; }
+.erow .meta .tag { margin-left: 0; }
+.erow .sub { color: var(--muted); font-size: 13px; margin: 3px 0 0 30px; }
+.erow .err { margin: 4px 0 0 30px; min-height: 0; }
+.lvls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0 0 30px; }
+.lvl { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+.seg { display: inline-flex; border: 1px solid #555; border-radius: 6px; overflow: hidden; }
+.seg button { background: none; border: 0; border-left: 1px solid #555; color: var(--muted); padding: 4px 9px; font-size: 13px; cursor: pointer; min-width: 2.6em; }
+.seg button:first-child { border-left: 0; }
+.seg button.std, .stdmark { font-weight: 700; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.seg button.on { background: var(--fg); color: var(--bg); }
+.seg button:disabled { opacity: .25; cursor: default; }
+.seg button i.mk-m, .seg button i.mk-o { margin-right: 4px; }
+.lvls .link { font-size: 13px; }
+.sebar .link.right { margin-left: auto; }
+.sebar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 0; margin-top: 16px; background: var(--bg); border-top: 1px solid var(--line); }
+@media (max-width: 560px) {
+  .lvls, .erow .meta, .erow .sub, .erow .err { margin-left: 0; }
+  .seg button { padding: 5px 7px; min-width: 2.3em; }
+}
+@media print { .sedit { display: none; } }
