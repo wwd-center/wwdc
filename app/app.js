@@ -1,5 +1,6 @@
 // WWDC · приложение для группы. Шаг 1: каркас, вход, каталог средств. Шаг 2: стена. Шаг 3: процедуры (proc.js) и связи с ними.
 // 0.5: правка процедур (владелец и модераторы) — proc.js, функция базы save_procedure.
+// 0.6: в редакторе — привязка функция × поверхность (save_procedure из 09).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
@@ -84,8 +85,9 @@ async function enter() {
   setProcCtx({ sb: st.sb, role: me.role, reload: reloadProcedures,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   try {
-    st.db = await loadCatalog();
-    st.db.proc = await loadProcedures(all, st.db);
+    const db = await loadCatalog();                  // st.db — только целиком: смена адреса во время загрузки не видит полу-базу
+    db.proc = await loadProcedures(all, db);
+    st.db = db;
   } catch (e) { return showError(e); }
   route();
 }
@@ -143,6 +145,7 @@ function showError(e) {
 // после сохранения процедуры: перечитать процедуры (и связи «Процедуры» в карточках средств)
 async function reloadProcedures() {
   try { st.db.proc = await loadProcedures(all, st.db); } catch (e) { showError(e); }
+  return st.db.proc;
 }
 
 // ---------------------------------------------------------------- данные
@@ -159,12 +162,12 @@ async function all(table, cols = '*', tweak = q => q) {
 async function loadCatalog() {
   const [products, apps, restr, fns, zones, mats, surfs, shelf, reviews, members] = await Promise.all([
     all('products'), all('applications'), all('restrictions'), all('functions', 'code, name, note'),
-    all('zones', 'id, name'), all('materials', 'id, name'), all('surfaces', 'id, zone_id, material_id'),
+    all('zones', 'id, name'), all('materials', 'id, name'), all('surfaces', 'id, zone_id, material_id, archived_at'),
     all('shelf'), all('reviews'), all('members', 'user_id, display_name')
   ]);
   const zone = new Map(zones.map(z => [z.id, z]));
   const mat = new Map(mats.map(m => [m.id, m]));
-  const surf = new Map(surfs.map(s => [s.id, { id: s.id, zone: zone.get(s.zone_id), material: mat.get(s.material_id) }]));
+  const surf = new Map(surfs.map(s => [s.id, { id: s.id, zone: zone.get(s.zone_id), material: mat.get(s.material_id), archived: !!s.archived_at }]));
   const fn = new Map(fns.map(f => [f.code, f]));
   const who = new Map(members.map(m => [m.user_id, m.display_name]));
   const prod = new Map(products.map(p => [p.id, Object.assign(p, { apps: [], restr: [], mine: [], group: [], reviews: [] })]));
@@ -198,7 +201,7 @@ async function loadCatalog() {
   const list = [...prod.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const usedCodes = [...new Set(list.flatMap(p => p.codes))].sort(byFn);
   const zoneOrder = [...zones].sort((a, b) => a.id - b.id).map(z => z.name);
-  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, loadedAt: new Date() };
+  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, surfaces: [...surf.values()], loadedAt: new Date() };
 }
 
 // ---------------------------------------------------------------- маршруты

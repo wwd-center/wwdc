@@ -246,3 +246,16 @@ details.arch summary { cursor: pointer; padding: 8px 0; }
   .esteps .sbtn { grid-column: 2; padding-top: 0; }
 }
 @media print { .pedit { display: none; } }
+
+/* ---------------------------------------------------------------- привязка в редакторе (0.6) */
+.cov { margin-bottom: 12px; }
+.covfn { display: grid; grid-template-columns: 3.4em 1fr; gap: 8px; align-items: start; margin-bottom: 6px; }
+.covfn > .code { margin-top: 4px; }
+.covfn .chips { margin: 0; }
+.chip button.pick { color: var(--fg); padding: 0; font: inherit; text-align: left; }
+.covadd { display: flex; flex-wrap: wrap; gap: 8px; }
+.pedit .covadd select { min-width: 0; flex: 1 1 200px; }
+.covmats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; }
+.covmats .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.covmats .check input { width: 18px; height: 18px; accent-color: #F2F2F2; }
+.pedit .covmats .check { margin: 0; color: var(--fg); font-size: 15px; }

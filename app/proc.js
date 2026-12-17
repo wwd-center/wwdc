@@ -1,6 +1,6 @@
 // WWDC · процедуры (proc.js): список, карточка, печать; правка — владелец и модераторы (0.5).
-// Сохранение — одной функцией базы save_procedure (08_procedures_edit.sql): поля, шаги, оборудование
-// разом; привязку функция × поверхность не трогает. В архив / вернуть — редакторы, удалить — владелец.
+// Сохранение — одной функцией базы save_procedure (09_procedures_coverage_edit.sql): поля, шаги,
+// оборудование и привязка функция × поверхность — разом (0.6; до 0.6 привязка правилась только SQL). В архив / вернуть — редакторы, удалить — владелец.
 // Данные: procedures, procedure_steps, equipment + equipment_procedures, howtos, procedure_coverage.
 // Привязка — функция × поверхность (не бутылка): «Чем» в карточке процедуры — средства, у которых
 // в «Применении» есть та же функция на той же поверхности (не замена); сначала с моей полки.
@@ -80,8 +80,12 @@ export async function loadProcedures(all, cat) {
   }
   for (const prod of cat?.list || []) prod.procs?.sort((a, b) => num(a.code) - num(b.code));
   const eqNames = eq.filter(e => !e.archived_at).map(e => e.name).sort((a, b) => a.localeCompare(b, 'ru'));
+  // для редактора привязки: сколько средств базы даёт пара функция × поверхность (без замен)
+  const pairCount = k => new Set((appsByKey.get(k) || []).map(x => x.prod)).size;
   return { list, archived, eqNames, byCode: new Map([...list, ...archived].map(p => [p.code, p])),
-    fnName: f => cat?.fn?.get(f)?.name || '' };
+    fnName: f => cat?.fn?.get(f)?.name || '', pairCount,
+    fnCodes: [...(cat?.fn?.keys() || [])].sort((a, b) => fnIdx(a) - fnIdx(b)),
+    surfaces: cat?.surfaces || [], zoneOrder: cat?.zoneOrder || [] };
 }
 
 // Строка средства в «Чем»: одна пропорция — просто она; разные — по зонам:
@@ -256,9 +260,10 @@ export function showProcEdit($view, db, code) {
     name: p?.name || '', status: p?.status || 'TBA', covers: p?.covers || '', needs: p?.needs || '',
     duration: p?.duration || '', attention: p?.attention || '',
     steps: p ? p.steps.map(s => s.body) : [], equipment: p ? p.equipment.map(e => e.name) : [],
+    cov: p ? p.cov.map(c => c.function_code + '|' + c.surface_id) : [],     // «APC|12»
     substantive: false
   };
-  const snap = () => JSON.stringify({ ...f, steps: f.steps.map(s => s.trim()).filter(Boolean) });
+  const snap = () => JSON.stringify({ ...f, steps: f.steps.map(s => s.trim()).filter(Boolean), cov: [...f.cov].sort() });
   const start = snap();
   dirty = () => snap() !== start;
   const back = isNew ? '#/proc' : '#/proc/' + p.code;
@@ -295,6 +300,15 @@ export function showProcEdit($view, db, code) {
       <datalist id="f-eqlist">${db.eqNames.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       <div class="hint">Нового названия нет в списке — заведётся в «Оборудовании» при сохранении.</div>
 
+      <h2>Привязка — функция × поверхность</h2>
+      <div class="hint" style="margin:0 0 10px">Из неё считается «Чем»: средства, у которых в «Применении» та же функция на той же поверхности. Число — сколько таких средств в базе; 0 — пунктиром.</div>
+      <div class="cov" id="f-cov"></div>
+      <div class="covadd">
+        <select id="f-cf" aria-label="Функция">${db.fnCodes.map(c => `<option value="${esc(c)}">${esc(c)} — ${esc(db.fnName(c))}</option>`).join('')}</select>
+        <select id="f-cz" aria-label="Зона"></select>
+      </div>
+      <div class="covmats" id="f-cm"></div>
+
       ${isNew ? '' : `<label class="check sub"><input type="checkbox" id="f-subst"><span>Правка по существу — дата «ред.» станет сегодняшней, процедуру перепечатать
         <span class="muted">(сейчас: ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'без даты'})</span></span></label>`}
 
@@ -304,7 +318,6 @@ export function showProcEdit($view, db, code) {
         ${isNew ? '' : '<button class="btn ghost right" type="button" id="f-arch">В архив</button>'}
       </div>
       <div class="err" id="f-err"></div>
-      ${isNew ? '' : `<p class="hint">Привязка функция × поверхность (из неё «Чем») — пока через SQL; в редактор — следующим шагом.</p>`}
     </form>`;
 
   const $ = id => document.getElementById(id);
@@ -374,6 +387,56 @@ export function showProcEdit($view, db, code) {
   $('f-eqin').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addEq(); } };
   drawEq();
 
+  // привязка функция × поверхность: выше — что есть (по функциям), ниже — функция, зона и галочки материалов
+  const surfById = new Map(db.surfaces.map(s => [s.id, s]));
+  const zoneIdx = z => { const i = db.zoneOrder.indexOf(z); return i < 0 ? 999 : i; };
+  const byMat = (a, b) => String(a?.material?.name).localeCompare(String(b?.material?.name), 'ru');
+  const sName = s => s ? `${s.zone?.name}: ${s.material?.name}` : 'поверхность удалена';
+  const zones = [...new Set(db.surfaces.filter(s => !s.archived).map(s => s.zone?.name).filter(Boolean))]
+    .sort((a, b) => zoneIdx(a) - zoneIdx(b));
+  $('f-cz').innerHTML = zones.map(z => `<option>${esc(z)}</option>`).join('');
+  function pick(k) {                                 // поставить функцию и зону пары в выбор ниже
+    const [fn, sid] = k.split('|'), s = surfById.get(+sid);
+    $('f-cf').value = fn; if (s?.zone) $('f-cz').value = s.zone.name;
+  }
+  if (f.cov.length) pick(f.cov[0]); else if (db.fnCodes.includes('APC')) $('f-cf').value = 'APC';
+
+  function drawCov() {
+    const by = new Map();
+    for (const k of f.cov) { const [fn, sid] = k.split('|'); if (!by.has(fn)) by.set(fn, []); by.get(fn).push(+sid); }
+    $('f-cov').innerHTML = by.size ? [...by.keys()].sort((a, b) => fnIdx(a) - fnIdx(b)).map(fn => {
+      const ids = by.get(fn).sort((a, b) => {
+        const A = surfById.get(a), B = surfById.get(b);
+        return zoneIdx(A?.zone?.name) - zoneIdx(B?.zone?.name) || byMat(A, B);
+      });
+      return `<div class="covfn"><span class="code" title="${esc(db.fnName(fn))}">${esc(fn)}</span><span class="chips">${ids.map(id => {
+        const k = fn + '|' + id, n = db.pairCount(k);
+        return `<span class="chip${n ? '' : ' new'}"><button type="button" class="pick" data-pick="${esc(k)}" title="выбрать ниже">${esc(sName(surfById.get(id)))}</button><i>${n}</i><button type="button" data-k="${esc(k)}" title="убрать">✕</button></span>`;
+      }).join('')}</span></div>`;
+    }).join('') : '<div class="muted">Привязки нет — «Чем» в карточке не будет.</div>';
+
+    const fn = $('f-cf').value, z = $('f-cz').value;
+    const ss = db.surfaces.filter(s => s.zone?.name === z && (!s.archived || f.cov.includes(fn + '|' + s.id))).sort(byMat);
+    $('f-cm').innerHTML = ss.map(s => {
+      const k = fn + '|' + s.id, n = db.pairCount(k);
+      return `<label class="check"><input type="checkbox" data-k="${esc(k)}"${f.cov.includes(k) ? ' checked' : ''}> ${esc(s.material?.name)} <span class="muted">· ${n}</span></label>`;
+    }).join('') || '<span class="muted">В этой зоне поверхностей нет.</span>';
+  }
+  $('f-cov').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.pick) pick(b.dataset.pick);
+    else f.cov = f.cov.filter(k => k !== b.dataset.k);
+    drawCov();
+  };
+  $('f-cm').onchange = e => {
+    const k = e.target.dataset.k; if (!k) return;
+    f.cov = e.target.checked ? [...f.cov.filter(x => x !== k), k] : f.cov.filter(x => x !== k);
+    drawCov();
+  };
+  $('f-cf').onchange = drawCov;
+  $('f-cz').onchange = drawCov;
+  drawCov();
+
   // сохранить
   $('pf').onsubmit = async ev => {
     ev.preventDefault();
@@ -382,7 +445,9 @@ export function showProcEdit($view, db, code) {
     if (!f.name.trim()) { $err.textContent = 'Нет названия.'; return; }
     if (!isNew && !dirty()) { location.hash = back; return; }  // ничего не менялось
     $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
-    const payload = { ...f, steps: f.steps.map(s => s.trim()).filter(Boolean) };
+    const payload = { ...f, steps: f.steps.map(s => s.trim()).filter(Boolean),
+      coverage: f.cov.map(k => { const [fn, s] = k.split('|'); return { f: fn, s: +s }; }) };
+    delete payload.cov;
     if (!isNew) { payload.id = p.id; payload.updated_at = p.updated_at; }
     const { data, error } = await ctx.sb.rpc('save_procedure', { p: payload });
     if (error) {
@@ -392,7 +457,12 @@ export function showProcEdit($view, db, code) {
       return;
     }
     dirty = () => false;
-    await ctx.reload(); ctx.go('#/proc/' + data);
+    const fresh = await ctx.reload();
+    // старая функция (08) молча пропускает привязку — сверить, что легло
+    const got = fresh?.byCode?.get(data)?.cov.map(c => c.function_code + '|' + c.surface_id).sort().join();
+    if (got != null && got !== [...f.cov].sort().join())
+      alert('Процедура сохранена, а привязка — нет: в базе ещё старая функция сохранения. Запустить 09_procedures_coverage_edit.sql и поправить привязку заново.');
+    ctx.go('#/proc/' + data);
   };
 
   const arch = $('f-arch');
