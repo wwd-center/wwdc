@@ -6,7 +6,8 @@
 // хвост пункта, который и так есть, прицепляется к нему). Текст пунктов — снимком. Пересобрать — пока нет отметок.
 // 0.14: отметки на телефоне и закрытие (13_jobs_close.sql): перенос сразу уходит хвостом в следующий собранный
 // наряд; «остальные — сделано» и «Завершить» — с пятницы выходных; сезонный при закрытии ставит отсчёт
-// «весна» / «осень»; «Вернуть в работу» его снимает. Печать — шаг 3.
+// «весна» / «осень»; «Вернуть в работу» его снимает.
+// 0.15: печать — jobprint.js (#/jobs/N/print): кнопка «Печать» в карточке; «схемы осмотра» — внизу списка.
 import { cycleNow, LEVEL_NAME, wkend, label } from './sched.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -123,7 +124,7 @@ export function showJobList($view) {
       ${!cars.length ? `<p>Наряд собирается по машине — сначала машина.</p><a class="btn" href="#/cars/new">Добавить машину</a>`
         : !jobs.length ? `<p class="muted">Наряд — что делать на эти выходные: пункты регламента машины на уровень недели цикла, сезонные, перенесённое с прошлого раза.</p>
           <a class="btn" href="#/jobs/new">Новый наряд</a>` : ''}
-      <p class="muted" style="font-size:13px;margin-top:24px">Наряды видите только вы.</p>`;
+      <p class="muted" style="font-size:13px;margin-top:24px">Наряды видите только вы. · <a class="link" href="#/jobs/vif">схемы осмотра</a></p>`;
   });
 }
 
@@ -205,6 +206,7 @@ export function showJobCard($view, id, note = '') {
         <div class="actions">
           ${open ? `<button class="btn${j.built_at && !stale ? ' ghost' : ''}" type="button" id="j-build"${canBuild() ? '' : ' hidden'}>${j.built_at ? 'Пересобрать' : 'Собрать'}</button>` : ''}
           ${j.status === 'завершён' ? '<button class="btn ghost" type="button" id="j-reopen">Вернуть в работу</button>' : ''}
+          <a class="btn ghost" href="#/jobs/${j.id}/print">Печать</a>
           <a class="btn ghost" href="#/jobs/${j.id}/edit">Править</a>
           <a class="btn ghost" href="#/sched/${c.id}">Регламент</a>
         </div>

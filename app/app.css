@@ -463,3 +463,64 @@ table.jitems tr.marked .nm { color: var(--muted); }
   .jbtns { margin-left: 0; width: 100%; }
 }
 @media print { .jm, .jbar, textarea.jcm { display: none !important; } }
+
+/* печать наряда (0.15): лист осмотра + чек-лист. На экране — белые листы, в печати — A4 */
+.jp-tools { padding: 4px 0 14px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.jp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 10px 0 8px; }
+.jp-row .check { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; }
+.jp-row .check input { width: 18px; height: 18px; accent-color: #F2F2F2; }
+.jp { display: flex; flex-direction: column; align-items: center; gap: 24px; }
+.jp > section { width: 100%; max-width: 794px; box-sizing: border-box; background: #fff; color: #111; padding: 28px 34px;
+  font-family: Inter, Arial, sans-serif; font-size: 14px; line-height: 1.35; }
+.jp.novif .jp-vif { display: none; }
+.jp-h { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap;
+  font-size: 15px; font-weight: 700; border-bottom: 2px solid #111; padding-bottom: 5px; }
+.jp-h span:last-child { font-weight: 400; }
+.jp-h b { font-weight: 700; }
+.jp-img { margin-top: 10px; text-align: center; }
+.jp-img img { display: block; width: 100%; height: auto; max-height: 1000px; object-fit: contain; margin: 0 auto; }
+.jp-img .muted { color: #777; }
+.jp-miss { border: 1px dashed #999; padding: 18px; color: #555; font-size: 14px; text-align: left; }
+.jp-miss a { color: #111; }
+.jp-sub { font-size: 11px; color: #666; margin-top: 2px; }
+.jp-facts { margin-top: 8px; font-size: 13px; }
+.jp-note { margin-top: 4px; padding-left: 8px; border-left: 2px solid #111; white-space: pre-wrap; }
+.jp-leg { margin-top: 6px; font-size: 11.5px; color: #444; }
+.jp-st { margin: 12px 0 2px; font-weight: 700; font-size: 14px; }
+.jp-t { width: 100%; border-collapse: collapse; }
+.jp-t td { border-bottom: 1px solid #bbb; padding: 4px 6px 4px 0; vertical-align: top; }
+.jp-t td.mk { width: 1.5em; font-size: 15px; text-align: center; }
+.jp-t td.box { width: 2.2em; border: 1px solid #555; text-align: center; font-weight: 700; padding: 3px 0; }
+.jp-t .z { color: #555; }
+.jp-t .pm { font-size: 11.5px; white-space: nowrap; }
+.jp-t .pc { display: inline-block; border: 1px solid #111; border-radius: 3px; padding: 0 3px; font-weight: 700; font-size: 10.5px; line-height: 1.3; }
+.jp-t .pic, .jp-t .ptl { color: #444; }
+.jp-t .pcm { font-size: 11.5px; font-style: italic; color: #444; }
+.jp-codes { margin-top: 10px; font-size: 11px; color: #333; }
+.jp-lines { margin-top: 14px; }
+.jp-lt { font-weight: 700; font-size: 13px; }
+.jp-lines .ln { border-bottom: 1px solid #999; height: 26px; }
+.jp-foot { margin-top: 14px; font-size: 10.5px; color: #555; border-top: 1px solid #bbb; padding-top: 4px; }
+@media (max-width: 560px) {
+  .jp > section { padding: 16px 14px; font-size: 13px; }
+  .jp-t .pm { white-space: normal; }
+}
+@media print {
+  body.jpmode main { max-width: none; margin: 0; padding: 0; }
+  .jp-tools { display: none !important; }
+  .jp { display: block; }
+  .jp > section { max-width: none; padding: 0; font-size: 10pt; }
+  .jp-vif { break-after: page; }
+  .jp-img img { max-height: 248mm; width: auto; max-width: 100%; }
+  .jp-h { font-size: 11pt; }
+  .jp-st { font-size: 10.5pt; margin-top: 8pt; break-after: avoid; }
+  .jp-t tr { break-inside: avoid; }
+  .jp-t td { padding: 2.5pt 4pt 2.5pt 0; }
+  .jp-t td.box { padding: 2pt 0; }
+  .jp-t .pm, .jp-t .pcm, .jp-leg { font-size: 8.5pt; }
+  .jp-t .pc { font-size: 7.5pt; }
+  .jp-codes, .jp-foot { font-size: 8pt; }
+  .jp-lines .ln { height: 20pt; }
+  .jp-lines { break-inside: avoid; }
+  .jp-miss { min-height: 200mm; }
+}

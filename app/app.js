@@ -9,6 +9,7 @@
 // 0.11: общий перечень пунктов регламента (items.js) — правят владелец и модераторы (нужен 11_schedule_items_edit.sql).
 // 0.12: правка своей полки (shelf.js) — в карточке средства и экран «Полка» (#/shelf).
 // 0.13: наряды (jobs.js, #/jobs) — список, карточка, новый, правка, удалить; сборка пунктов (нужен 12_jobs.sql).
+// 0.15: печать наряда (jobprint.js, #/jobs/N/print) — лист осмотра + чек-лист «только функции»; схемы — #/jobs/vif (нужен 15_vif_storage.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -20,6 +21,7 @@ import { showSched, showSchedEdit, setSchedCtx, schedReset, schedCanLeave } from
 import { showItems, showItemEdit, setItemsCtx, itemsReset, itemsCanLeave } from './items.js';
 import { mountShelfEditor, showShelf, setShelfCtx, shelfCanLeave } from './shelf.js';
 import { showJobList, showJobCard, showJobEdit, setJobsCtx, jobsReset, jobsCanLeave } from './jobs.js';
+import { showJobPrint, showVif, setPrintCtx, printReset } from './jobprint.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -111,7 +113,8 @@ async function enter() {
   setSchedCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setItemsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setShelfCtx({ sb: st.sb, db: st.db, reload: reloadShelf });
-  setJobsCtx({ sb: st.sb, all, go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setJobsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  printReset(); setPrintCtx({ sb: st.sb, all, role: me.role });
   route();
 }
 
@@ -151,7 +154,7 @@ function showLogin(msg = '') {
 async function logout() {
   await st.sb.auth.signOut();
   st.user = st.me = st.db = null;
-  carsReset(); schedReset(); itemsReset(); jobsReset();
+  carsReset(); schedReset(); itemsReset(); jobsReset(); printReset();
   location.hash = '#/';
   showLogin();
 }
@@ -250,9 +253,13 @@ function route() {
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched' : 'catalog';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
+  document.body.classList.remove('jpmode');
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') return showShelf($view);
   if (sect === 'jobs') {
+    if (/^\/jobs\/vif\/?$/.test(h)) return showVif($view);
+    const pm = h.match(/^\/jobs\/(\d+)\/print\/?$/);
+    if (pm) { document.body.classList.add('jpmode'); $view.classList.add('wide'); return showJobPrint($view, pm[1]); }
     const jm = h.match(/^\/jobs\/(?:new(?:\/(\d+))?|(\d+)(\/edit)?)\/?$/);
     if (jm && /^\/jobs\/new/.test(h)) return showJobEdit($view, null, jm[1] ? +jm[1] : null);
     if (jm && jm[3]) return showJobEdit($view, jm[2]);
