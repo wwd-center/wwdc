@@ -431,6 +431,9 @@ ul.shl .sp { font-weight: 600; text-decoration: none; flex-basis: 100%; }
 .jplan { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; line-height: 1.5; }
 .jplan div + div { margin-top: 4px; }
 .jnote { margin-top: 16px; padding: 8px 12px; border-left: 3px solid var(--fg); font-size: 14px; }
+.jask { margin-top: 16px; padding: 8px 12px; border-left: 3px solid var(--fg); font-size: 14px; }
+.jask p { margin: 0 0 8px; }
+.jask .actions { margin-top: 0; }
 .jwarn { margin-top: 16px; padding: 8px 12px; border-left: 3px solid var(--no); font-size: 14px; }
 .card.job .legend { margin-top: 6px; }
 table.jitems .tag { margin-left: 0; }

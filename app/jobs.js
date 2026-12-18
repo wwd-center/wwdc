@@ -130,6 +130,8 @@ export function showJobList($view) {
 // ---------------------------------------------------------------- карточка
 // 0.14: отметки (✓ — → ✗, снять — нажать ещё раз), комментарий, «остальные — сделано» и «Завершить» —
 // с пятницы выходных; «Вернуть в работу». Всё — функциями базы (13_jobs_close.sql).
+// 0.14.1: «Снять все отметки» на панели; «Вернуть в работу» спрашивает — с отметками или снять все
+// (clear_job_marks, 14_jobs_clear.sql). Комментарии остаются, ушедшие хвосты снимаются.
 const MARKS = [['выполнено', '✓', 'сделано'], ['не требовалось', '—', 'не нужно'], ['перенесено', '→', 'перенос'], ['не выполнено', '✗', 'не сделано']];
 const friday = date => iso(new Date(weekOf(date).getTime() + 3 * DAY));          // пятница выходных наряда
 const need13 = m => /mark_job_item|mark_rest_done|close_job|reopen_job|function .* does not exist|schema cache|base_mandatory/i.test(m);
@@ -137,6 +139,8 @@ async function rpc(fn, args) {
   const { data, error } = await ctx.sb.rpc(fn, args);
   if (!error) return { data };
   const m = error.message || String(error);
+  if (fn === 'clear_job_marks' && /clear_job_marks|function .* does not exist|schema cache/i.test(m))
+    return { error: 'В базе нет функции снятия отметок — запустите 14_jobs_clear.sql в SQL Editor.' };
   return { error: need13(m) ? 'В базе нет функций отметок — запустите 13_jobs_close.sql в SQL Editor.' : m };
 }
 let flash = '';                       // строка «Собран: …» / «Завершён: …» — показать в карточке один раз
@@ -191,6 +195,13 @@ export function showJobCard($view, id, note = '') {
           <span id="j-stale-t">${canBuild() ? 'Пересоберите.' : 'Пересобрать нельзя: есть отметки.'}</span></div>` : ''}
         ${!j.built_at && open ? `<div class="jwarn">Пункты не собраны.${plan.noStart ? ` График ${esc(c.code)} на эту дату не начат — поставьте «старт» в <a href="#/cars/${c.id}">карточке машины</a>.` : ''}</div>` : ''}
         <div class="err" id="j-err"></div>
+        ${j.status === 'завершён' ? `<div class="jask" id="j-ask" hidden>
+          <p>Вернуть наряд в работу?${counter ? ` Отсчёт «${esc(counter.reason)}» ${esc(ruDate(counter.date))} этого наряда удалится — цикл пойдёт от прежнего отсчёта; наряды, собранные после, покажут «Пересобрать».` : ''}</p>
+          <div class="actions">
+            <button class="btn ghost" type="button" id="j-ro-keep">С отметками</button>
+            <button class="btn ghost" type="button" id="j-ro-clear">Снять все отметки</button>
+            <button class="link" type="button" id="j-ro-no">отмена</button></div>
+          <p class="muted small">С отметками — поправить пару пунктов. Снять все — пройти наряд заново; комментарии останутся.</p></div>` : ''}
         <div class="actions">
           ${open ? `<button class="btn${j.built_at && !stale ? ' ghost' : ''}" type="button" id="j-build"${canBuild() ? '' : ' hidden'}>${j.built_at ? 'Пересобрать' : 'Собрать'}</button>` : ''}
           ${j.status === 'завершён' ? '<button class="btn ghost" type="button" id="j-reopen">Вернуть в работу</button>' : ''}
@@ -209,6 +220,7 @@ export function showJobCard($view, id, note = '') {
           <span class="jprog" id="j-prog"></span>
           ${items.length ? `<label class="check"><input type="checkbox" id="j-hide"${hideMarked ? ' checked' : ''}> скрыть отмеченные</label>` : ''}
           <span class="jbtns">
+            ${items.length ? `<button class="btn ghost small" type="button" id="j-clear" hidden>Снять все отметки</button>` : ''}
             ${items.length ? `<button class="btn ghost small" type="button" id="j-rest" hidden>Остальные — сделано</button>` : ''}
             <button class="btn small" type="button" id="j-close">Завершить</button></span>
           <div class="jmsg small" id="j-msg"></div>
@@ -223,6 +235,7 @@ export function showJobCard($view, id, note = '') {
     const bar = () => {
       const n = marked(), left = items.length - n;
       if ($('j-prog')) $('j-prog').textContent = items.length ? `Отмечено ${n} из ${items.length}` : 'Пунктов нет';
+      if ($('j-clear')) $('j-clear').hidden = !n;
       if ($('j-rest')) { $('j-rest').hidden = !left || !fromFri; $('j-rest').textContent = `Остальные — ✓ (${left})`; }
       const $c = $('j-close');
       if ($c) {
@@ -286,6 +299,19 @@ export function showJobCard($view, id, note = '') {
       if (res.error) { $('j-rest').disabled = false; say(res.error, true); return; }
       showJobCard($view, j.id, `Отмечено «сделано»: ${res.data}.`);
     };
+    // снять все отметки (комментарии остаются; ушедшие хвосты снимаются — отказ, если там уже отмечены)
+    const cleared = d => `Отметки сняты: ${d.cleared}.` + (d.tails_released ? ` Хвостов снято из следующих нарядов: ${d.tails_released}.` : '')
+      + (d.counters_removed ? ' Отсчёт наряда удалён.' : '');
+    if ($('j-clear')) $('j-clear').onclick = async () => {
+      const lines = [`Снять отметки у всех пунктов (${marked()})? Комментарии останутся.`];
+      const gone = items.filter(i => i.status === 'перенесено' && i.carried_on).length;
+      if (gone) lines.push(`Переносы, уже ушедшие в следующий наряд (${gone}), оттуда снимутся.`);
+      if (!confirm(lines.join('\n'))) return;
+      $('j-clear').disabled = true;
+      const res = await rpc('clear_job_marks', { p_job: j.id });
+      if (res.error) { $('j-clear').disabled = false; say('Отметки не сняты: ' + res.error, true); return; }
+      showJobCard($view, j.id, cleared(res.data));
+    };
     if ($('j-close')) $('j-close').onclick = async () => {
       const lines = [`Завершить наряд ${c.code} · ${wdDate(j.date)}?`];
       const cd = j.date <= iso(new Date()) ? j.date : iso(new Date());
@@ -300,16 +326,26 @@ export function showJobCard($view, id, note = '') {
       flash = 'Завершён.' + (res.data.reason ? ` Отсчёт «${res.data.reason}» ${ruDate(res.data.counter)} — цикл отсюда.` : '');
       ctx.go('#/jobs/' + j.id);
     };
-    if ($('j-reopen')) $('j-reopen').onclick = async () => {
-      const lines = [`Вернуть наряд ${c.code} · ${wdDate(j.date)} в работу?`];
-      if (counter) lines.push(`Отсчёт «${counter.reason}» ${ruDate(counter.date)} этого наряда удалится — цикл пойдёт от прежнего отсчёта; наряды, собранные после, покажут «Пересобрать».`);
-      if (!confirm(lines.join('\n'))) return;
-      $('j-reopen').disabled = true;
-      const res = await rpc('reopen_job', { p_job: j.id });
-      if (res.error) { $('j-reopen').disabled = false; $err.textContent = res.error; return; }
-      flash = 'Снова в работе.' + (res.data.counters_removed ? ' Отсчёт наряда удалён.' : '');
-      ctx.go('#/jobs/' + j.id);
-    };
+    if ($('j-reopen')) {
+      const $ask = $('j-ask'), btns = ['j-reopen', 'j-ro-keep', 'j-ro-clear'];
+      const lock = v => btns.forEach(x => { $(x).disabled = v; });
+      $('j-reopen').onclick = () => { $ask.hidden = false; $('j-reopen').hidden = true; $err.textContent = ''; };
+      $('j-ro-no').onclick = () => { $ask.hidden = true; $('j-reopen').hidden = false; };
+      $('j-ro-keep').onclick = async () => {
+        lock(true);
+        const res = await rpc('reopen_job', { p_job: j.id });
+        if (res.error) { lock(false); $err.textContent = res.error; return; }
+        flash = 'Снова в работе, отметки на месте.' + (res.data.counters_removed ? ' Отсчёт наряда удалён.' : '');
+        ctx.go('#/jobs/' + j.id);
+      };
+      $('j-ro-clear').onclick = async () => {
+        lock(true);
+        const res = await rpc('clear_job_marks', { p_job: j.id, p_reopen: true });
+        if (res.error) { lock(false); $err.textContent = 'Не вернули: ' + res.error + ' Наряд остался завершённым.'; return; }
+        flash = 'Снова в работе. ' + cleared(res.data);
+        ctx.go('#/jobs/' + j.id);
+      };
+    }
     window.scrollTo(0, 0);
   });
 }
