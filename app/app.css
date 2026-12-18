@@ -434,3 +434,29 @@ ul.shl .sp { font-weight: 600; text-decoration: none; flex-basis: 100%; }
 .jwarn { margin-top: 16px; padding: 8px 12px; border-left: 3px solid var(--no); font-size: 14px; }
 .card.job .legend { margin-top: 6px; }
 table.jitems .tag { margin-left: 0; }
+
+/* наряды — отметки и закрытие (0.14) */
+.jm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 7px; }
+.jm .seg button { font-size: 14px; padding: 6px 10px; min-width: 2.8em; color: var(--fg); }
+.jm .seg button.on { color: var(--bg); }
+.jm.busy { opacity: .45; pointer-events: none; }
+.jm .jc { font-size: 13px; }
+textarea.jcm { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 6px 8px; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 14px; resize: none; outline: none; }
+textarea.jcm[hidden] { display: none; }
+table.jitems tr.marked .nm { color: var(--muted); }
+.hide-marked table.jitems tr.marked, .hide-marked .jst.allmarked { display: none; }
+.jbar { gap: 10px 14px; }
+.jbar .check { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; font-size: 14px; }
+.jbar .check input { width: 18px; height: 18px; accent-color: #F2F2F2; }
+.jbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.jbar { padding: 8px 0; }
+.jmsg { width: 100%; color: var(--muted); min-height: 0; }
+.jmsg:empty { display: none; }
+.jmsg.bad { color: var(--no); }
+.jprog { font-size: 14px; }
+@media (max-width: 560px) {
+  .jl { display: none; }
+  .jm .seg button { font-size: 17px; padding: 7px 0; min-width: 3.1em; }
+  .jbtns { margin-left: 0; width: 100%; }
+}
+@media print { .jm, .jbar, textarea.jcm { display: none !important; } }
