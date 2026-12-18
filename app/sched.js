@@ -9,7 +9,8 @@
 // (schedule_overrides с car_id); совпало с эталоном — поправка удаляется. 0 в поправке — «нет» (10_schedule_none.sql).
 // 0.10: отсчёты (старт / весна / осень / вручную) — в карточке машины (cars.js); здесь ссылка.
 // 0.10.1: неделя цикла — по выходным (пт, сб, вс; решено 18.12): неделя вт–пн, отсчёт с пятницы по понедельник
-// относится к одним выходным, следующая неделя — следующие выходные, как бы ни сдвинулся день. Правка общих пунктов — потом.
+// относится к одним выходным, следующая неделя — следующие выходные, как бы ни сдвинулся день.
+// 0.11: «Общий перечень» (items.js) — правка общих пунктов владельцем и модераторами; ссылка внизу регламента.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -25,7 +26,7 @@ const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','
 const fnIdx = f => { const i = FN_ORDER.indexOf(f); return i < 0 ? 99 : i; };
 const KINDS = [['', 'регулярный', 'Регулярный'], ['spring', 'весна', 'Весна'], ['autumn', 'осень', 'Осень']];
 
-const ctx = { sb: null, all: null, go: h => { location.hash = h; } };
+const ctx = { sb: null, all: null, role: '', go: h => { location.hash = h; } };
 export function setSchedCtx(c) { Object.assign(ctx, c); }
 
 let common = null;                    // общие пункты — один раз за вход
@@ -104,7 +105,7 @@ const at = (r, L) => r.mandatory_from && r.mandatory_from <= L ? 'о' : r.option
 const MARK = { 'о': '<i class="mk-m" title="обязательно"></i>', 'н': '<i class="mk-o" title="по необходимости"></i>', '': '' };
 
 // подпись пункта: «Колёса · диски — очистить»; зону не повторять («кузов», «весь салон», «проёмы»)
-function label(i) {
+export function label(i) {
   const z = norm(i.zone), p = norm(i.part);
   const zone = !i.zone || !i.part || p.includes(z) || z.includes(p) ? '' : i.zone + ' · ';
   return { zone, text: (i.part || i.zone) + ' — ' + i.action };
@@ -199,7 +200,8 @@ function render($view, carId, kindKey, data) {
         <ul class="eq">${fresh.map(r => { const lb = label(r.i); return `<li><span class="pcode">${esc(r.code)}</span>${esc(lb.zone + lb.text)}${r.i.fns.length ? ' · ' + r.i.fns.map(esc).join(', ') : ''}${r.i.note ? ` <span class="muted">— ${esc(r.i.note)}</span>` : ''}</li>`; }).join('')}</ul>
         <div class="muted small">Новые пункты сами не включаются. Добавить — в «Править набор».</div>` : ''}
       <div class="actions"><button class="btn ghost" type="button" id="sprint">Печать A4</button>
-        <a class="btn ghost" href="#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}/edit">Править набор</a></div>
+        <a class="btn ghost" href="#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}/edit">Править набор</a>
+        ${ctx.role === 'владелец' || ctx.role === 'модератор' ? `<a class="btn ghost" href="#/items${kind[0] ? '/' + kind[0] : ''}">Общий перечень</a>` : ''}</div>
     </div>
     <div class="printfoot">WWDC · регламент ${esc(car.code)} · ${isReg ? (L ? LEVEL_NAME[L] : 'регулярный') : kind[2].toLowerCase()} · напечатано ${ruDate(new Date())}</div>`;
 

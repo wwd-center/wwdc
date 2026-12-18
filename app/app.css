@@ -396,3 +396,13 @@ ul.cnt .tag { vertical-align: 1px; }
 .cwarn { color: var(--no); }
 @media (max-width: 560px) { ul.cnt .cn { padding-left: 0; } }
 @media print { .cntadd, ul.cnt .cb, .cnthint { display: none; } }
+
+/* ---------------------------------------------------------------- общий перечень пунктов (0.11) */
+.flash { border: 1px solid var(--fg); border-radius: 8px; padding: 10px 12px; margin: 14px 0 0; font-size: 15px; }
+.ilist li a { padding: 9px 2px; }
+.ilist .z, .iprev .z { color: var(--muted); }
+.ilist .meta { margin-bottom: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.iprev { margin: 14px 0 0; padding: 10px 12px; border: 1px dashed #555; border-radius: 8px; font-size: 17px; }
+.iedit .seg button { padding: 6px 12px; font-size: 14px; }
+.iedit .covmats .check .muted { font-size: 13px; }
+@media print { .iedit { display: none; } }

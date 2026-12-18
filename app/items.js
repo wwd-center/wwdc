@@ -1,0 +1,298 @@
+// WWDC · общий перечень пунктов регламента (items.js, 0.11): список и правка — владелец и модераторы.
+// Сохранение — одной функцией базы save_schedule_item (11_schedule_items_edit.sql): поля, функции, способы
+// мойки, коды осмотра разом. Правила (решено с пользователем 17.12):
+//   * новый пункт ни у кого сам не включается — у всех он в «можно добавить»;
+//   * уровни по умолчанию задним числом не меняются: у кого пункт включён и идёт по эталону, база сама
+//     записывает прежние уровни поправкой машины (чужие поправки видит только функция);
+//   * архива нет — ошибку исправляют правкой; удалить — только владелец, с причиной, если пункт не включён ни у кого;
+//   * вид пункта (регулярный / весна / осень) после создания не меняется.
+import { schedReset, label as itemLabel } from './sched.js';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
+const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
+const fnIdx = f => { const i = FN_ORDER.indexOf(f); return i < 0 ? 99 : i; };
+const KINDS = [['', 'регулярный', 'Регулярный'], ['spring', 'весна', 'Весна'], ['autumn', 'осень', 'Осень']];
+const MARK = { m: '<i class="mk-m" title="обязательно"></i>', o: '<i class="mk-o" title="по необходимости"></i>' };
+const LV3 = [[0, '—'], [1, 'Нед'], [2, '2 нед'], [3, 'Мес']];
+const lvTxt = l => ({ 1: 'нед', 2: '2 нед', 3: 'мес' }[l]);
+
+const ctx = { sb: null, all: null, role: '', go: h => { location.hash = h; } };
+export function setItemsCtx(c) { Object.assign(ctx, c); }
+const isEditor = () => ctx.role === 'владелец' || ctx.role === 'модератор';
+const isOwner = () => ctx.role === 'владелец';
+
+let data = null;                 // справочники и пункты — один раз, после сохранения заново
+let flash = '';                  // сообщение после сохранения / удаления
+export function itemsReset() { data = null; }
+
+async function load() {
+  const all = ctx.all;
+  const [items, fns, meths, codes, zones, parts, acts, mats, funcs, wm, insp] = await Promise.all([
+    all('schedule_items'), all('schedule_item_functions'), all('schedule_item_methods'), all('schedule_item_codes'),
+    all('zones', 'id, name'), all('parts', 'id, zone_id, name'), all('actions', 'id, name'), all('materials', 'id, name'),
+    all('functions', 'code, name'), all('wash_methods', 'id, name'), all('inspection_codes', 'code, meaning'),
+  ]);
+  const Z = new Map(zones.map(r => [r.id, r])), P = new Map(parts.map(r => [r.id, r])),
+        A = new Map(acts.map(r => [r.id, r])), M = new Map(mats.map(r => [r.id, r]));
+  const byId = new Map(items.map(i => [i.id, Object.assign(i, {
+    zone: Z.get(i.zone_id)?.name || '', part: P.get(i.part_id)?.name || '', action: A.get(i.action_id)?.name || '',
+    only: M.get(i.only_material_id)?.name || '', fns: [], methods: [], codes: [] })]));
+  for (const f of fns) byId.get(f.item_id)?.fns.push(f.function_code);
+  for (const m of meths) byId.get(m.item_id)?.methods.push(m.wash_method_id);
+  for (const c of codes) byId.get(c.item_id)?.codes.push(c.code);
+  for (const i of byId.values()) i.fns.sort((a, b) => fnIdx(a) - fnIdx(b));
+  const order = (a, b) => a.stage.localeCompare(b.stage, 'ru', { numeric: true }) || a.sort - b.sort || a.code.localeCompare(b.code);
+  data = {
+    items: [...byId.values()].sort(order), byCode: new Map(items.map(i => [i.code, i])),
+    zones: zones.sort((a, b) => a.id - b.id), parts: parts.sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    actions: acts.map(a => a.name).sort((a, b) => a.localeCompare(b, 'ru')),
+    mats: mats.sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    funcs: funcs.sort((a, b) => fnIdx(a.code) - fnIdx(b.code)), wm: wm.sort((a, b) => a.id - b.id),
+    insp: insp.sort((a, b) => a.code.localeCompare(b.code, 'ru')),
+  };
+  return data;
+}
+
+// fresh — перечитать (список открывается всегда свежим: пункты правят несколько человек)
+async function withData($view, fn, fresh = false) {
+  if (!isEditor()) { $view.innerHTML = `<a class="back" href="#/sched">← Регламент</a><p>Общий перечень правят владелец и модераторы. Свой набор пунктов — «Править набор» в регламенте.</p>`; return; }
+  if (!data || fresh) {
+    $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+    try { await load(); } catch (e) {
+      $view.innerHTML = `<div class="notice"><h2>Перечень не загрузился</h2><p class="muted">${esc(e.message)}</p></div>`; return;
+    }
+  }
+  fn(data);
+}
+
+const levelsText = i => i.kind === 'регулярный'
+  ? [i.mandatory_from ? MARK.m + ' с ' + lvTxt(i.mandatory_from) : '', i.optional_from ? MARK.o + ' с ' + lvTxt(i.optional_from) : ''].filter(Boolean).join(' · ')
+  : (i.seasonal_mandatory ? MARK.m + ' обязательно' : MARK.o + ' по состоянию');
+const labelHtml = i => { const lb = itemLabel(i); return `${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}`; };
+
+// ---------------------------------------------------------------- список
+let q = '';
+export function showItems($view, kindKey = '') {
+  withData($view, d => {
+    const kind = KINDS.find(k => k[0] === kindKey) || KINDS[0];
+    const msg = flash; flash = '';
+    $view.innerHTML = `
+      <a class="back" href="#/sched">← Регламент</a>
+      <div class="tools">
+        <div class="count"><span><b>Общий перечень пунктов</b> — из него каждый собирает набор своей машины</span>
+          <span class="links"><a class="link" href="#/items/new${kind[0] ? '/' + kind[0] : ''}">новый пункт</a></span></div>
+        <div class="kinds" style="margin-top:10px">${KINDS.map(k => `<a class="kind${k === kind ? ' on' : ''}" href="#/items${k[0] ? '/' + k[0] : ''}">${k[2]} · ${d.items.filter(i => i.kind === k[1]).length}</a>`).join('')}</div>
+        <input type="search" id="iq" placeholder="Код, зона, деталь, действие, функция" value="${esc(q)}" autocomplete="off" style="margin-top:10px">
+      </div>
+      ${msg ? `<div class="flash">${msg}</div>` : ''}
+      <div id="il"></div>
+      <p class="muted small" style="margin-top:20px">Новый пункт ни у кого сам не включается — у всех он появится в «можно добавить». Уровни по умолчанию — эталон для тех, кто добавит пункт; у кого пункт уже включён, прежние уровни сохранятся.</p>`;
+    const $q = document.getElementById('iq');
+    $q.oninput = () => { q = $q.value; draw(); };
+    draw();
+    function draw() {
+      const words = norm(q).split(/\s+/).filter(Boolean);
+      const rows = d.items.filter(i => i.kind === kind[1] &&
+        words.every(w => norm([i.code, i.zone, i.part, i.action, i.only, i.note, ...i.fns].join(' ')).includes(w)));
+      const stages = new Map();
+      for (const i of rows) { if (!stages.has(i.stage)) stages.set(i.stage, []); stages.get(i.stage).push(i); }
+      document.getElementById('il').innerHTML = stages.size ? [...stages].map(([st, list]) => `
+        <div class="stage">${esc(st)}</div>
+        <ul class="list ilist">${list.map(i => `<li><a href="#/items/${esc(i.code)}">
+          <div class="name"><span class="pcode">${esc(i.code)}</span>${labelHtml(i)}</div>
+          <div class="meta">${levelsText(i)}${i.fns.length ? ' · ' + i.fns.map(f => `<span class="code">${esc(f)}</span>`).join(' ') : ''}${i.only ? ` · только ${esc(i.only)}` : ''}${i.note ? ` · ${esc(i.note)}` : ''}</div>
+        </a></li>`).join('')}</ul>`).join('') : '<p class="empty">Ничего не нашлось.</p>';
+    }
+  }, true);
+}
+
+// ---------------------------------------------------------------- правка / новый
+let dirty = () => false;
+export function itemsCanLeave() {
+  if (!dirty()) return true;
+  if (!confirm('Пункт не сохранён. Уйти и потерять правку?')) return false;
+  dirty = () => false;
+  return true;
+}
+window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+export function showItemEdit($view, code, kindKey = '', retried = false) {
+  withData($view, d => {
+    if (code && !d.byCode.has(code) && !retried) { data = null; return showItemEdit($view, code, kindKey, true); }   // мог появиться у другого
+    const isNew = !code;
+    const it = isNew ? null : d.byCode.get(code);
+    if (!isNew && !it) { $view.innerHTML = `<a class="back" href="#/items">← Общий перечень</a><p>Пункта «${esc(code)}» нет (удалён?).</p>`; return; }
+    const f = {
+      kind: it?.kind || (KINDS.find(k => k[0] === kindKey) || KINDS[0])[1],
+      stage: it?.stage || '', sort: it ? String(it.sort) : '',
+      zone_id: it?.zone_id || '', part_id: it?.part_id || '', action: it?.action || '', only_material_id: it?.only_material_id || '',
+      m: it?.mandatory_from || 0, o: it?.optional_from || 0, s: it ? !!it.seasonal_mandatory : true,
+      fns: it ? [...it.fns] : [], methods: it ? [...it.methods] : [], codes: it ? [...it.codes] : [], note: it?.note || '',
+    };
+    const snap = () => JSON.stringify({ ...f, fns: [...f.fns].sort(), methods: [...f.methods].sort(), codes: [...f.codes].sort() });
+    const start = snap();
+    dirty = () => snap() !== start;
+    const back = isNew ? '#/items' + ((KINDS.find(k => k[1] === f.kind) || KINDS[0])[0] ? '/' + KINDS.find(k => k[1] === f.kind)[0] : '') : '#/items/' + it.code;
+    const backList = '#/items' + ((KINDS.find(k => k[1] === f.kind) || KINDS[0])[0] ? '/' + KINDS.find(k => k[1] === f.kind)[0] : '');
+
+    $view.innerHTML = `
+      <a class="back" href="${backList}">← Общий перечень</a>
+      <form class="pedit iedit" id="if" autocomplete="off">
+        <div class="pcodebig">${isNew ? 'Новый пункт <span class="muted">· код — следующий свободный</span>' : esc(it.code) + ` <span class="muted">· ${esc(it.kind)}</span>`}</div>
+        ${isNew ? `<label>Вид</label><span class="seg" id="i-kind">${KINDS.map(k => `<button type="button" data-k="${k[1]}" class="${f.kind === k[1] ? 'on' : ''}">${k[2]}</button>`).join('')}</span>
+          <div class="hint">После сохранения вид не меняется.</div>` : ''}
+        <div class="iprev" id="i-prev"></div>
+        <div class="two">
+          <div><label for="i-stage">Этап</label><input type="text" id="i-stage" list="i-stages" value="${esc(f.stage)}" placeholder="2. Мойка" required><datalist id="i-stages"></datalist></div>
+          <div><label for="i-sort">Порядок в этапе</label><input type="text" id="i-sort" inputmode="numeric" value="${esc(f.sort)}" placeholder="в конец"></div>
+        </div>
+        <details class="more" id="i-near"><summary>пункты этапа и их порядок</summary><div class="muted small" id="i-nearl"></div></details>
+        <div class="two">
+          <div><label for="i-zone">Зона</label><select id="i-zone" class="full"><option value="">— без зоны</option>${d.zones.map(z => `<option value="${z.id}"${z.id === f.zone_id ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}</select></div>
+          <div><label for="i-part">Деталь</label><select id="i-part" class="full"></select></div>
+        </div>
+        <div class="two">
+          <div><label for="i-act">Действие</label><input type="text" id="i-act" list="i-acts" value="${esc(f.action)}" placeholder="очистить" required>
+            <datalist id="i-acts">${d.actions.map(a => `<option value="${esc(a)}">`).join('')}</datalist></div>
+          <div><label for="i-only">Только материал</label><select id="i-only" class="full"><option value="">— любой</option>${d.mats.map(m => `<option value="${m.id}"${m.id === f.only_material_id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
+        </div>
+        <div class="hint">Нового действия нет в списке — заведётся при сохранении. Деталей — только из справочника.</div>
+
+        <h2>Уровни по умолчанию <span class="muted" style="text-transform:none;letter-spacing:0">— эталон</span></h2>
+        <div id="i-lv"></div>
+        <div class="hint" id="i-lvh"></div>
+
+        <h2>Функции</h2>
+        <div class="codes" id="i-fns">${d.funcs.map(x => `<button type="button" class="code${f.fns.includes(x.code) ? ' on' : ''}" data-f="${esc(x.code)}" title="${esc(x.name)}">${esc(x.code)}</button>`).join('')}</div>
+
+        <h2>Способы мойки</h2>
+        <div class="covmats" id="i-wm">${d.wm.map(w => `<label class="check"><input type="checkbox" data-w="${w.id}"${f.methods.includes(w.id) ? ' checked' : ''}> ${esc(w.name)}</label>`).join('')}</div>
+        <div class="hint">Для пунктов мойки кузова — какими способами можно. Остальным не нужно.</div>
+
+        <h2>Коды листа осмотра</h2>
+        <div class="covmats" id="i-ic">${d.insp.map(c => `<label class="check" title="${esc(c.meaning)}"><input type="checkbox" data-c="${esc(c.code)}"${f.codes.includes(c.code) ? ' checked' : ''}> ${esc(c.code)} <span class="muted">${esc(c.meaning)}</span></label>`).join('')}</div>
+        <div class="hint">Отметка в листе осмотра, при которой этот пункт нужен.</div>
+
+        <label for="i-note">Примечание</label>
+        <textarea id="i-note" rows="2">${esc(f.note)}</textarea>
+
+        <div class="actions">
+          <button class="btn" type="submit" id="i-save">Сохранить</button>
+          <a class="btn ghost" href="${back}">Отмена</a>
+          ${!isNew && isOwner() ? '<button class="btn ghost right danger" type="button" id="i-del">Удалить</button>' : ''}
+        </div>
+        <div class="err" id="i-err"></div>
+      </form>`;
+
+    const $ = id => document.getElementById(id);
+    const fit = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
+    fit($('i-note'));
+
+    const stagesOf = k => [...new Set(d.items.filter(i => i.kind === k).map(i => i.stage))].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+    function drawStage() {
+      $('i-stages').innerHTML = stagesOf(f.kind).map(s => `<option value="${esc(s)}">`).join('');
+      const same = d.items.filter(i => i.kind === f.kind && i.stage === f.stage.trim() && i !== it);
+      $('i-nearl').innerHTML = same.length ? same.map(i => `${esc(i.code)} · ${esc(i.sort)} — ${labelHtml(i)}`).join('<br>')
+        : (f.stage.trim() ? 'Этап новый — в нём пока ничего.' : 'Сначала этап.');
+    }
+    function drawParts() {
+      const ps = d.parts.filter(p => String(p.zone_id) === String(f.zone_id));
+      if (f.part_id && !ps.some(p => p.id === +f.part_id)) f.part_id = '';
+      $('i-part').innerHTML = `<option value="">— вся зона / без детали</option>` + ps.map(p => `<option value="${p.id}"${p.id === +f.part_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+      $('i-part').disabled = !f.zone_id;
+    }
+    function drawPrev() {
+      const z = d.zones.find(x => x.id === +f.zone_id)?.name || '', p = d.parts.find(x => x.id === +f.part_id)?.name || '';
+      const lb = itemLabel({ zone: z, part: p, action: f.action.trim() || '…' });
+      $('i-prev').innerHTML = `${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}${f.only_material_id ? ` <span class="tag">только ${esc(d.mats.find(m => m.id === +f.only_material_id)?.name)}</span>` : ''}`;
+    }
+    const seg = key => `<span class="seg" data-k="${key}">${LV3.map(([v, t]) => {
+      const off = key === 'o' && v && f.m && v >= f.m;
+      const was = it && it.kind === 'регулярный' && (key === 'm' ? it.mandatory_from || 0 : it.optional_from || 0) === v;
+      return `<button type="button" data-v="${v}" class="${f[key] === v ? 'on' : ''}${was ? ' std' : ''}"${off ? ' disabled' : ''}>${t}</button>`;
+    }).join('')}</span>`;
+    function drawLv() {
+      if (f.kind === 'регулярный') {
+        $('i-lv').innerHTML = `<div class="lvls" style="margin-left:0"><span class="lvl">${MARK.m} с ${seg('m')}</span><span class="lvl">${MARK.o} с ${seg('o')}</span></div>`;
+      } else {
+        $('i-lv').innerHTML = `<div class="lvls" style="margin-left:0"><span class="seg" data-k="s"><button type="button" data-v="1" class="${f.s ? 'on' : ''}${it && it.seasonal_mandatory ? ' std' : ''}">${MARK.m} обязательно</button><button type="button" data-v="0" class="${!f.s ? 'on' : ''}${it && !it.seasonal_mandatory ? ' std' : ''}">${MARK.o} по состоянию</button></span></div>`;
+      }
+      const changed = it && (f.kind === 'регулярный' ? (f.m !== (it.mandatory_from || 0) || f.o !== (it.optional_from || 0)) : f.s !== !!it.seasonal_mandatory);
+      $('i-lvh').innerHTML = f.kind === 'регулярный' && !f.m && !f.o ? '<span class="cwarn">Нужен хотя бы один уровень.</span>'
+        : changed ? '<b>Уровни меняются.</b> У кого пункт уже включён и идёт по эталону, останутся прежние — база запишет их поправкой его машины. Новые уровни — для тех, кто добавит пункт потом. <span class="stdmark">Жирным с чертой</span> — как было.'
+        : isNew ? 'Предложение для тех, кто добавит пункт к себе. ◯ может стоять раньше ☐.' : '<span class="stdmark">Жирным с чертой</span> — как сейчас.';
+    }
+
+    const kindBox = $('i-kind');
+    if (kindBox) kindBox.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      f.kind = b.dataset.k; kindBox.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+      drawStage(); drawLv();
+    };
+    $('i-stage').oninput = e => { f.stage = e.target.value; drawStage(); };
+    $('i-sort').oninput = e => { f.sort = e.target.value; };
+    $('i-zone').onchange = e => { f.zone_id = e.target.value ? +e.target.value : ''; drawParts(); drawPrev(); };
+    $('i-part').onchange = e => { f.part_id = e.target.value ? +e.target.value : ''; drawPrev(); };
+    $('i-act').oninput = e => { f.action = e.target.value; drawPrev(); };
+    $('i-only').onchange = e => { f.only_material_id = e.target.value ? +e.target.value : ''; drawPrev(); };
+    $('i-note').oninput = e => { f.note = e.target.value; fit(e.target); };
+    $('i-lv').onclick = e => {
+      const b = e.target.closest('.seg button'); if (!b || b.disabled) return;
+      const k = b.closest('.seg').dataset.k, v = +b.dataset.v;
+      if (k === 's') f.s = v === 1; else { f[k] = v; if (k === 'm' && v && f.o >= v) f.o = 0; }
+      drawLv();
+    };
+    $('i-fns').onclick = e => {
+      const b = e.target.closest('button[data-f]'); if (!b) return;
+      const c = b.dataset.f; f.fns = f.fns.includes(c) ? f.fns.filter(x => x !== c) : [...f.fns, c]; b.classList.toggle('on');
+    };
+    $('i-wm').onchange = e => { const w = +e.target.dataset.w; f.methods = e.target.checked ? [...f.methods, w] : f.methods.filter(x => x !== w); };
+    $('i-ic').onchange = e => { const c = e.target.dataset.c; f.codes = e.target.checked ? [...f.codes, c] : f.codes.filter(x => x !== c); };
+    drawStage(); drawParts(); drawPrev(); drawLv();
+
+    $('if').onsubmit = async ev => {
+      ev.preventDefault();
+      const $err = $('i-err'), $b = $('i-save');
+      if (!f.stage.trim()) { $err.textContent = 'Нет этапа.'; return; }
+      if (!f.action.trim()) { $err.textContent = 'Нет действия.'; return; }
+      if (f.sort.trim() && !/^\d+$/.test(f.sort.trim())) { $err.textContent = 'Порядок — целое число (или пусто — в конец этапа).'; return; }
+      if (f.kind === 'регулярный' && !f.m && !f.o) { $err.textContent = 'Нужен хотя бы один уровень: ☐ или ◯.'; return; }
+      if (!isNew && !dirty()) { location.hash = back; return; }
+      $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+      const p = { kind: f.kind, stage: f.stage.trim(), sort: f.sort.trim(), zone_id: f.zone_id || null, part_id: f.part_id || null,
+        action: f.action.trim(), only_material_id: f.only_material_id || null, note: f.note,
+        functions: f.fns, methods: f.methods, codes: f.codes };
+      if (f.kind === 'регулярный') { p.mandatory_from = f.m; p.optional_from = f.o; } else p.seasonal_mandatory = f.s;
+      if (!isNew) { p.id = it.id; p.updated_at = it.updated_at; }
+      const { data: res, error } = await ctx.sb.rpc('save_schedule_item', { p });
+      if (error) {
+        $b.disabled = false; $b.textContent = 'Сохранить';
+        $err.textContent = /save_schedule_item|function .* does not exist|schema cache/i.test(error.message)
+          ? 'В базе нет функции сохранения — запустить 11_schedule_items_edit.sql.' : error.message;
+        return;
+      }
+      dirty = () => false;
+      data = null; schedReset();
+      flash = `${esc(res.code)} — ${isNew ? 'добавлен; у всех он в «можно добавить»' : 'сохранён'}.` +
+        (res.frozen ? ` У ${res.frozen} ${plural(res.frozen, 'машины', 'машин', 'машин')} пункт уже был включён — прежние уровни сохранены поправкой.` : '');
+      ctx.go(backList);
+    };
+
+    const del = $('i-del');
+    if (del) del.onclick = async () => {
+      const why = prompt(`Удалить ${it.code} насовсем? Можно, только если пункт ни у кого не включён (тестовая строка, точный дубль). Код ${it.code} больше не займётся.\nПричина (пойдёт в журнал):`);
+      if (why == null) return;
+      if (!why.trim()) { $('i-err').textContent = 'Без причины не удаляется.'; return; }
+      del.disabled = true;
+      const { error } = await ctx.sb.rpc('delete_schedule_item', { p_code: it.code, p_reason: why.trim() });
+      if (error) { del.disabled = false; $('i-err').textContent = error.message; return; }
+      dirty = () => false;
+      data = null; schedReset();
+      flash = `${esc(it.code)} удалён.`;
+      ctx.go(backList);
+    };
+    window.scrollTo(0, 0);
+  });
+}
+const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many;

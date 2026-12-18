@@ -6,6 +6,7 @@
 // 0.9: «Править набор» — свой набор пунктов у каждой машины поверх эталона (нужен 10_schedule_none.sql).
 // 0.10: отсчёты графика в карточке машины — новый (весна / осень / вручную), правка, удаление.
 // 0.10.1: неделя цикла — по выходным (пт–вс; неделя вт–пн); отсчёт — только по факту.
+// 0.11: общий перечень пунктов регламента (items.js) — правят владелец и модераторы (нужен 11_schedule_items_edit.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
@@ -13,6 +14,7 @@ import { buildWall, FN_COLOR } from './wall.js';
 import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, setProcCtx, procCanLeave } from './proc.js';
 import { showCarList, showCarCard, showCarEdit, setCarsCtx, carsCanLeave, carsReset } from './cars.js';
 import { showSched, showSchedEdit, setSchedCtx, schedReset, schedCanLeave } from './sched.js';
+import { showItems, showItemEdit, setItemsCtx, itemsReset, itemsCanLeave } from './items.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -53,7 +55,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -99,9 +101,10 @@ async function enter() {
     db.proc = await loadProcedures(all, db);
     st.db = db;
   } catch (e) { return showError(e); }
-  carsReset(); schedReset();
+  carsReset(); schedReset(); itemsReset();
   setCarsCtx({ sb: st.sb, db: st.db, go: h => { if (location.hash === h) route(); else location.hash = h; } });
-  setSchedCtx({ sb: st.sb, all, go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setSchedCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setItemsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
 }
 
@@ -141,7 +144,7 @@ function showLogin(msg = '') {
 async function logout() {
   await st.sb.auth.signOut();
   st.user = st.me = st.db = null;
-  carsReset(); schedReset();
+  carsReset(); schedReset(); itemsReset();
   location.hash = '#/';
   showLogin();
 }
@@ -224,10 +227,16 @@ function route() {
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
   const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
-    : h.startsWith('/sched') ? 'sched' : 'catalog';
+    : h.startsWith('/sched') || h.startsWith('/items') ? 'sched' : 'catalog';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
   if (sect === 'wall') return showWall();
+  if (sect === 'sched' && h.startsWith('/items')) {
+    const im = h.match(/^\/items(?:\/(new|[A-Za-z]{1,2}\d+))?(?:\/(spring|autumn))?\/?$/);
+    if (im?.[1] === 'new') return showItemEdit($view, null, im[2] || '');
+    if (im?.[1] && !['spring', 'autumn'].includes(im[1])) return showItemEdit($view, im[1].toUpperCase());
+    return showItems($view, im?.[2] || (h.match(/^\/items\/(spring|autumn)/)?.[1]) || '');
+  }
   if (sect === 'sched') {
     const sm = h.match(/^\/sched(?:\/(\d+))?(?:\/(spring|autumn))?(\/edit)?\/?$/);
     if (sm?.[1] && sm[3]) return showSchedEdit($view, +sm[1], sm[2] || '');
