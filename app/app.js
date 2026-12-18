@@ -10,6 +10,7 @@
 // 0.12: правка своей полки (shelf.js) — в карточке средства и экран «Полка» (#/shelf).
 // 0.13: наряды (jobs.js, #/jobs) — список, карточка, новый, правка, удалить; сборка пунктов (нужен 12_jobs.sql).
 // 0.15: печать наряда (jobprint.js, #/jobs/N/print) — лист осмотра + чек-лист «только функции»; схемы — #/jobs/vif (нужен 15_vif_storage.sql).
+// 0.16: чек-лист «функции + средства» (jobtools.js) — средства с полки по функции и материалу пункта, лестницы, «нельзя».
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -114,7 +115,7 @@ async function enter() {
   setItemsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setShelfCtx({ sb: st.sb, db: st.db, reload: reloadShelf });
   setJobsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
-  printReset(); setPrintCtx({ sb: st.sb, all, role: me.role });
+  printReset(); setPrintCtx({ sb: st.sb, all, role: me.role, db: () => st.db });
   route();
 }
 

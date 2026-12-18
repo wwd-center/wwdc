@@ -497,6 +497,13 @@ table.jitems tr.marked .nm { color: var(--muted); }
 .jp-t .pic, .jp-t .ptl { color: #444; }
 .jp-t .pon { font-style: italic; }
 .jp-t .pcm { font-size: 11.5px; font-style: italic; color: #444; }
+.jp-t .ptools { display: none; font-size: 11px; line-height: 1.35; color: #222; margin-top: 1px; }
+.jp.tools .jp-t .ptools { display: block; }
+.jp-t .ptools > div { padding-left: 1.1em; text-indent: -1.1em; }
+.jp-t .pno { font-weight: 700; background: #FFC9C9; padding: 0 2px; }
+.jp-legt { display: none; }
+.jp.tools .jp-legt { display: inline; }
+.jp-mode { color: var(--muted); }
 .jp-codes { margin-top: 10px; font-size: 11px; color: #333; }
 .jp-lines { margin-top: 14px; }
 .jp-lt { font-weight: 700; font-size: 13px; }
@@ -519,6 +526,8 @@ table.jitems tr.marked .nm { color: var(--muted); }
   .jp-t td { padding: 2.5pt 4pt 2.5pt 0; }
   .jp-t td.box { padding: 2pt 0; }
   .jp-t .pm, .jp-t .pcm, .jp-leg { font-size: 8.5pt; }
+  .jp-t .ptools { font-size: 8pt; }
+  .jp-t .pno { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .jp-t .pc { font-size: 7.5pt; }
   .jp-codes, .jp-foot { font-size: 8pt; }
   .jp-lines .ln { height: 20pt; }

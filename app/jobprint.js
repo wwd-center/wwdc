@@ -3,8 +3,11 @@
 // Схемы осмотра — картинки Autogeek без шапки (wwdc_vif_<схема>_body.png / _interior.png, 1500×1967) в закрытом
 // хранилище Supabase «vif» (15_vif_storage.sql): читают участники, загружает владелец — #/jobs/vif.
 // 0.15.1: «только <материал>» у пункта (R027 резина / R028 ткань), как в регламенте.
-// Чек-лист 0.15 — режим «только функции»; «функции + средство и пропорция» — шаг 3б.
+// 0.16: режим чек-листа «функции + средства» (jobtools.js) — средства с полки по функции и материалу пункта,
+// лестницы, «нельзя». Режим наряда — jobs.print_mode (выбор на странице печати сохраняется в наряд),
+// пусто — личный по умолчанию member_settings.print_mode.
 import { LEVEL_NAME, wkend, label } from './sched.js';
+import { makeTools } from './jobtools.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const DAY = 86400000;
@@ -24,7 +27,8 @@ export const VIF_FILES = Object.entries(SCHEME).flatMap(([bt, s]) =>
   [{ name: `wwdc_vif_${s}_body.png`, bt, part: 'кузов' }, ...(s === 'motorcycle' ? [] : [{ name: `wwdc_vif_${s}_interior.png`, bt, part: 'салон' }])]);
 const vifFor = bt => { const s = SCHEME[bt] || 'car'; return { body: `wwdc_vif_${s}_body.png`, interior: s === 'motorcycle' ? null : `wwdc_vif_${s}_interior.png` }; };
 
-const ctx = { sb: null, all: null, role: '' };
+const ctx = { sb: null, all: null, role: '', db: () => null };
+const MODES = ['функции', 'функции + средства'];
 export function setPrintCtx(c) { Object.assign(ctx, c); }
 
 const BUCKET = 'vif';
@@ -50,18 +54,38 @@ export async function showJobPrint($view, id) {
   if (jr.error) { $view.innerHTML = `<div class="notice"><h2>Наряд не загрузился</h2><p class="muted">${esc(jr.error.message)}</p></div>`; return; }
   const j = jr.data;
   if (!j) { $view.innerHTML = `<a class="back" href="#/jobs">← Наряды</a><p>Такого наряда нет (удалён?).</p>`; return; }
-  const [cr, ir, wr, codes, insp, onlyRows, mats] = await Promise.all([
-    sb.from('cars').select('id, code, name, body_type').eq('id', j.car_id).maybeSingle(),
-    sb.from('job_items').select('*').eq('job_id', j.id),
-    j.wash_method_id ? sb.from('wash_methods').select('name').eq('id', j.wash_method_id).maybeSingle() : Promise.resolve({ data: null }),
-    ctx.all('schedule_item_codes', 'item_id, code'), ctx.all('inspection_codes', 'code, meaning'),
-    ctx.all('schedule_items', 'id, only_material_id', q => q.not('only_material_id', 'is', null)), ctx.all('materials', 'id, name'),
-  ]);
+  let cr, ir, wr, codes, insp, siRows, mats, zones, pmRows, lads, ladMats, ladSteps, subs, carMats, ms;
+  try {
+    [cr, ir, wr, codes, insp, siRows, mats, zones, pmRows, lads, ladMats, ladSteps, subs, carMats, ms] = await Promise.all([
+      sb.from('cars').select('id, code, name, body_type').eq('id', j.car_id).maybeSingle(),
+      sb.from('job_items').select('*').eq('job_id', j.id),
+      j.wash_method_id ? sb.from('wash_methods').select('name').eq('id', j.wash_method_id).maybeSingle() : Promise.resolve({ data: null }),
+      ctx.all('schedule_item_codes', 'item_id, code'), ctx.all('inspection_codes', 'code, meaning'),
+      ctx.all('schedule_items', 'id, zone_id, part_id, only_material_id'), ctx.all('materials', 'id, name'), ctx.all('zones', 'id, name'),
+      ctx.all('part_materials', 'part_id, material_id'), ctx.all('ladders', 'id, name'), ctx.all('ladder_materials', 'ladder_id, material_id'),
+      ctx.all('ladder_steps', 'ladder_id, step_no, product_id, ratio, condition'), ctx.all('substitutions', 'product_id, substitute_id, kind'),
+      ctx.all('car_interior_materials', 'material_id', q => q.eq('car_id', j.car_id)),
+      sb.from('member_settings').select('print_mode').maybeSingle(),
+    ]);
+  } catch (e) { $view.innerHTML = `<div class="notice"><h2>Не загрузилось</h2><p class="muted">${esc(e.message || e)}</p></div>`; return; }
   for (const r of [cr, ir]) if (r.error) { $view.innerHTML = `<div class="notice"><h2>Не загрузилось</h2><p class="muted">${esc(r.error.message)}</p></div>`; return; }
   const c = cr.data, items = ir.data;
   const I = new Map(insp.map(x => [x.code, x.meaning]));
   const M = new Map(mats.map(x => [x.id, x.name]));
-  const only = new Map(onlyRows.map(x => [x.id, M.get(x.only_material_id)]).filter(x => x[1]));   // «только резина» — как в регламенте
+  const only = new Map(siRows.filter(x => x.only_material_id).map(x => [x.id, M.get(x.only_material_id)]).filter(x => x[1]));   // «только резина» — как в регламенте
+  // «чем»: средства с полки по функции и материалу пункта (режим «функции + средства»)
+  const partMats = new Map();
+  for (const x of pmRows) { if (!partMats.has(x.part_id)) partMats.set(x.part_id, []); partMats.get(x.part_id).push(x.material_id); }
+  for (const l of partMats.values()) l.sort((a, b) => a - b);
+  const db = ctx.db();
+  const toolsFor = db ? makeTools({
+    db, subs, partMats, matName: M, zoneName: new Map(zones.map(z => [z.id, z.name])),
+    items: new Map(siRows.map(x => [x.id, x])),
+    ladders: lads.map(l => ({ id: l.id, mats: new Set(ladMats.filter(m => m.ladder_id === l.id).map(m => m.material_id)),
+      steps: ladSteps.filter(s => s.ladder_id === l.id) })),
+    carMats: carMats.length ? new Set(carMats.map(x => x.material_id)) : null,
+  }) : () => [];
+  let mode = MODES.includes(j.print_mode) ? j.print_mode : MODES.includes(ms.data?.print_mode) ? ms.data.print_mode : 'функции';
   const codesOf = new Map();
   for (const x of codes) { if (!codesOf.has(x.item_id)) codesOf.set(x.item_id, []); codesOf.get(x.item_id).push(x.code); }
   for (const l of codesOf.values()) l.sort((a, b) => a.localeCompare(b, 'ru'));
@@ -86,6 +110,11 @@ export async function showJobPrint($view, id) {
     stages.get(i.stage).push(i);
   }
   const nM = items.filter(i => i.mandatory === 'обязательно').length;
+  const toolsHtml = i => {
+    const t = toolsFor(i);
+    return t.length ? `<div class="ptools">${t.map(x => `<div><b>${esc(x.mat)}</b> — ${esc(x.text)}${x.no?.length
+      ? `${x.text ? ' · ' : ''}<span class="pno">нельзя: ${x.no.map(esc).join(', ')}</span>` : ''}</div>`).join('')}</div>` : '';
+  };
   const row = i => {
     const lb = label(i);
     const ic = i.mandatory === 'по необходимости' && i.schedule_item_id ? codesOf.get(i.schedule_item_id) || [] : [];
@@ -97,6 +126,7 @@ export async function showJobPrint($view, id) {
     ].filter(Boolean).join(' ');
     return `<tr><td class="mk">${MARK[i.mandatory]}</td>
       <td class="it"><span class="nm">${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}</span>${meta ? ` <span class="pm">${meta}</span>` : ''}
+        ${toolsHtml(i)}
         ${i.comment ? `<div class="pcm">${esc(i.comment)}</div>` : ''}</td>
       <td class="box">${i.status ? ST_SYM[i.status] : ''}</td></tr>`;
   };
@@ -116,10 +146,15 @@ export async function showJobPrint($view, id) {
         <label class="check"><input type="checkbox" id="jp-vif"${opts.vif ? ' checked' : ''}> лист осмотра (${v.interior ? 'кузов и салон' : 'кузов'})</label>
         <span class="muted small" id="jp-state"></span>
       </div>
-      <div class="muted small">Чек-лист — только функции. Печать — A4, 100 %; PDF — «Сохранить как PDF» в окне печати (имя предложится WWDC_${esc(j.date)}_${esc(c.code)}).</div>
+      <div class="jp-row jp-mode">Чек-лист:
+        ${MODES.map(m => `<label class="check"><input type="radio" name="jp-mode" value="${esc(m)}"${m === mode ? ' checked' : ''}> ${m === 'функции' ? 'только функции' : 'функции + средства с полки'}</label>`).join('')}
+        <span class="muted small" id="jp-msave"></span>
+      </div>
+      <div class="muted small">Печать — A4, 100 %; PDF — «Сохранить как PDF» в окне печати (имя предложится WWDC_${esc(j.date)}_${esc(c.code)}).
+        Средства — с вашей полки (в наличии); режим запоминается в наряде.</div>
       ${!j.built_at ? '<div class="jwarn">Пункты не собраны — чек-лист будет пустым.</div>' : ''}
     </div>
-    <div class="jp${opts.vif ? '' : ' novif'}" id="jp">
+    <div class="jp${opts.vif ? '' : ' novif'}${mode === 'функции' ? '' : ' tools'}" id="jp">
       ${vifPage('кузов', v.body)}
       ${v.interior ? vifPage('салон', v.interior) : ''}
       <section class="jp-list">
@@ -130,7 +165,8 @@ export async function showJobPrint($view, id) {
           ${j.note ? `<div class="jp-note">${esc(j.note)}</div>` : ''}
         </div>
         <div class="jp-leg">${MARK['обязательно']} обязательно ${nM} · ${MARK['по необходимости']} по необходимости ${items.length - nM} (← коды с листа осмотра)
-          · отметки: ✓ сделано · — не нужно · → перенос · ✗ не сделано</div>
+          · отметки: ✓ сделано · — не нужно · → перенос · ✗ не сделано
+          <span class="jp-legt"><br>Средства — с полки на ${today()}; пропорции от слабой к крепкой; (доп.) — допустимый, не основной.</span></div>
         ${[...stages].map(([st, list]) => `<div class="jp-st">${esc(st)}</div>
           <table class="jp-t"><tbody>${list.map(row).join('')}</tbody></table>`).join('')}
         ${used.length ? `<div class="jp-codes"><b>Коды:</b> ${used.map(k => `${esc(k)} — ${esc(I.get(k) || '')}`).join(' · ')}</div>` : ''}
@@ -142,6 +178,14 @@ export async function showJobPrint($view, id) {
   const $ = x => document.getElementById(x);
   const $state = $('jp-state');
   $('jp-vif').onchange = e => { opts.vif = e.target.checked; $('jp').classList.toggle('novif', !opts.vif); };
+  // режим чек-листа: сразу на экране, в наряд — тихо (ошибка — строкой рядом)
+  document.querySelectorAll('input[name="jp-mode"]').forEach(r => r.onchange = async () => {
+    mode = r.value;
+    $('jp').classList.toggle('tools', mode !== 'функции');
+    const $s = $('jp-msave'); $s.textContent = '';
+    const { error } = await sb.from('jobs').update({ print_mode: mode }).eq('id', j.id);
+    if (document.body.contains($s)) $s.textContent = error ? `Не запомнилось: ${error.message}` : 'запомнено в наряде';
+  });
   // имя PDF — как в AppSheet: WWDC_ГГГГ-ММ-ДД_<код> (окно печати берёт его из заголовка страницы)
   $('jp-print').onclick = () => { const t = document.title; document.title = `WWDC_${j.date}_${c.code}`; window.print(); document.title = t; };
 
