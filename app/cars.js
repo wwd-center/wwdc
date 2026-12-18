@@ -3,10 +3,12 @@
 // Таблицы: cars, car_interior_materials, counters. Как было в AppSheet — «Справочник», «учёт машин».
 // 0.10: отсчёты графика правятся в карточке машины — новый (весна / осень / вручную), правка, удаление.
 // Цикл регламента идёт от последнего отсчёта (по дате, при равной — позже внесённый).
-// Правила: дата не позже сегодня; «старт» — один, самый ранний (ставится у машины без отсчётов;
+// Отсчёт — факт: дата не позже сегодня (планирование — в нарядах, решено 18.12). Неделя цикла — по выходным
+// (пт–вс; неделя вт–пн, sched.js): отсчёт с пятницы по понедельник относится к одним выходным.
+// Правила: «старт» — один, самый ранний (ставится у машины без отсчётов;
 // удалить — только последним); остальные не раньше старта. Сезонный наряд сам ставить «весну» / «осень»
 // будет с нарядами (в AppSheet — бот «Обнуление цикла»); пока — руками.
-import { cycleNow, LEVEL_NAME } from './sched.js';
+import { cycleNow, LEVEL_NAME, wkend } from './sched.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d + (String(d).length === 10 ? 'T00:00:00' : '')).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -73,9 +75,8 @@ async function withCars($view, fn) {
   fn(cache);
 }
 
-const lastCounter = c => c.counters[0];
 const startText = c => {
-  const n = lastCounter(c);
+  const n = latest(c.counters);
   return n ? `${ruDate(n.date)} · ${n.reason}` : 'не начат';
 };
 
@@ -132,11 +133,11 @@ export function showCarCard($view, id, keepScroll) {
 const REASONS = ['весна', 'осень', 'вручную'];
 const newer = (a, b) => a.date > b.date || (a.date === b.date && a.id > b.id);   // a позже b?
 const latest = rows => rows.reduce((m, n) => !m || newer(n, m) ? n : m, null);
-const cycleText = (n, c, cycle) => {
+const cycleText = (rows, c, cycle) => {
+  const n = latest(rows);
   if (!n) return 'график станет «не начат» — без отсчёта регламент не знает, какая неделя.';
   const cyc = cycleNow(n, cycle, c.min_level);
-  return `цикл от <b>${ruDate(n.date)}</b> (${esc(n.reason)})` + (cyc && !cyc.future
-    ? `, сегодня — неделя ${cyc.week}: наряд «${LEVEL_NAME[cyc.now.level]}»` : '') + '.';
+  return `цикл от <b>${ruDate(n.date)}</b> (${esc(n.reason)}), неделя ${cyc.week} (выходные ${wkend(cyc.now)}): наряд «${LEVEL_NAME[cyc.now.level]}».`;
 };
 
 function counters($view, c, cycle) {
@@ -157,8 +158,8 @@ function counters($view, c, cycle) {
     $box.innerHTML = `
       ${c.counters.length ? `<ul class="cnt">${rows}</ul>` : '<div class="muted">Отсчёта нет — график не начат.</div>'}
       ${ed === 'new' ? formHtml(null) : ed ? '' : `<div class="cntadd"><button type="button" class="btn ghost small" id="n-add">${c.counters.length ? 'Новый отсчёт' : 'Поставить «старт»'}</button></div>`}
-      <div class="hint muted cnthint">${c.counters.length ? 'Сейчас ' + cycleText(last, c, cycle)
-        + ' Новый отсчёт начинает цикл заново: «весна» и «осень» — после сезонного наряда, «вручную» — когда график сбился (отпуск, ремонт).' : ''}</div>`;
+      <div class="hint muted cnthint">${c.counters.length ? 'Сейчас ' + cycleText(c.counters, c, cycle)
+        + ' Новый отсчёт ставится по факту и начинает цикл заново с этих выходных (пт–вс; сделано в понедельник — тоже к ним): «весна» и «осень» — после сезонного наряда, «вручную» — когда график сбился (отпуск, ремонт).' : ''}</div>`;
     if (ed) bindForm(); else {
       $box.querySelector('#n-add').onclick = () => { ed = 'new'; draw(); $box.querySelector('#n-date')?.focus(); };
       $box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { ed = +b.dataset.ed; draw(); });
@@ -194,7 +195,7 @@ function counters($view, c, cycle) {
     dirty = () => JSON.stringify(val()) !== first;
     const check = v => {
       if (!v.date) return 'Нет даты.';
-      if (v.date > today()) return 'Дата позже сегодняшней: отсчёт ставится по сделанному, не заранее.';
+      if (v.date > today()) return 'Дата позже сегодняшней: отсчёт ставится по факту. Запланировать — будет в нарядах.';
       const st = start();
       if (v.reason === 'старт') {
         const early = c.counters.filter(n => n !== cur && n.date < v.date);
@@ -207,7 +208,7 @@ function counters($view, c, cycle) {
       $('n-err').textContent = '';
       if (e) { $('n-prev').innerHTML = `<span class="cwarn">${esc(e)}</span>`; return; }
       const after = c.counters.filter(n => n !== cur).concat({ id: cur?.id ?? Infinity, ...v });
-      $('n-prev').innerHTML = 'После сохранения — ' + cycleText(latest(after), c, cycle);
+      $('n-prev').innerHTML = 'После сохранения — ' + cycleText(after, c, cycle);
     };
     ['n-date', 'n-reason', 'n-note'].forEach(i => { $(i).oninput = prev; $(i).onchange = prev; });
     prev();
@@ -236,10 +237,10 @@ function counters($view, c, cycle) {
       return;
     }
     const rest = c.counters.filter(x => x !== n);
-    const isLast = n === latest(c.counters);
-    if (!confirm(`Удалить отсчёт ${ruDate(n.date)} · ${n.reason}?` + (isLast
-      ? '\nЭто последний отсчёт: ' + cycleText(latest(rest), c, cycle).replace(/<[^>]+>/g, '')
-      : '\nЦикл не изменится — он идёт от более позднего отсчёта.'))) return;
+    const matters = n === latest(c.counters);
+    if (!confirm(`Удалить отсчёт ${ruDate(n.date)} · ${n.reason}?` + (matters
+      ? '\nПосле удаления — ' + cycleText(rest, c, cycle).replace(/<[^>]+>/g, '')
+      : '\nЦикл не изменится.'))) return;
     const { error } = await ctx.sb.from('counters').delete().eq('id', id);
     if (error) { $box.querySelector('.cnthint').innerHTML = `<span class="cwarn">Не удалилось: ${esc(error.message)}</span>`; return; }
     cache = null;

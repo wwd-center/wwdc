@@ -7,7 +7,9 @@
 // 0.9: «Править набор» — у каждой машины свой набор поверх эталона (уровни по умолчанию общих пунктов):
 // галочка «в наборе», ☐ с / ◯ с уровня (◯ раньше ☐), весна/осень — ☐ или ◯. Хранится поправкой машины
 // (schedule_overrides с car_id); совпало с эталоном — поправка удаляется. 0 в поправке — «нет» (10_schedule_none.sql).
-// 0.10: отсчёты (старт / весна / осень / вручную) — в карточке машины (cars.js); здесь ссылка. Правка общих пунктов — потом.
+// 0.10: отсчёты (старт / весна / осень / вручную) — в карточке машины (cars.js); здесь ссылка.
+// 0.10.1: неделя цикла — по выходным (пт, сб, вс; решено 18.12): неделя вт–пн, отсчёт с пятницы по понедельник
+// относится к одним выходным, следующая неделя — следующие выходные, как бы ни сдвинулся день. Правка общих пунктов — потом.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -72,10 +74,17 @@ async function loadMine(carId) {
 // Неделя цикла на сегодня от последнего отсчёта; уровень недели — как в AppSheet (при цикле 4: 1, 2, 1, 3).
 export const weekLevel = (w, cycle) => w === cycle ? 3 : w % 2 === 0 ? 2 : 1;
 
+// неделя цикла — вторник…понедельник; её выходные — пт, сб, вс. Отсчёт привязывается к своей неделе.
+const weekStart = d => new Date(d.getTime() - ((d.getDay() + 5) % 7) * DAY);   // вторник на этой неделе или раньше
+export const wkend = w => {                                                     // «18–20.12» (пт–вс)
+  const f = new Date(w.from.getTime() + 3 * DAY), s = new Date(w.from.getTime() + 5 * DAY);
+  return (f.getMonth() === s.getMonth() ? String(f.getDate()).padStart(2, '0') : dm(f)) + '–' + dm(s);
+};
+
 export function cycleNow(counter, cycle, minLevel, today = new Date()) {
   if (!counter) return null;
-  const start = atNoon(counter.date);
-  const days = Math.floor((atNoon(iso(today)) - start) / DAY);
+  const start = weekStart(atNoon(counter.date));
+  const days = Math.round((weekStart(atNoon(iso(today))) - start) / DAY);
   if (days < 0) return { future: true, start };
   const n = Math.floor(days / 7);
   const cycleStart = new Date(start.getTime() + Math.floor(n / cycle) * cycle * 7 * DAY);
@@ -207,9 +216,9 @@ function cycleHtml(car, cyc, cycle) {
   if (cyc.future) return `<div class="cycle">Отсчёт ${ruDate(car.counter.date)} (${esc(car.counter.reason)}) ещё не наступил.</div>`;
   const n = cyc.now;
   return `<div class="cycle">
-    <div>Цикл ${cycle} нед. от <b>${ruDate(car.counter.date)}</b> (${esc(car.counter.reason)}; <a class="no-print" href="#/cars/${car.id}">отсчёты</a>). Сейчас — неделя ${cyc.week} (${dm(n.from)}–${dm(n.to)}): наряд <b>«${LEVEL_NAME[n.level]}»</b>${n.raised ? ' <span class="muted">— по мин. уровню машины</span>' : ''}.</div>
+    <div>Цикл ${cycle} нед. от <b>${ruDate(car.counter.date)}</b> (${esc(car.counter.reason)}; <a class="no-print" href="#/cars/${car.id}">отсчёты</a>). Сейчас — неделя ${cyc.week} (выходные ${wkend(n)}): наряд <b>«${LEVEL_NAME[n.level]}»</b>${n.raised ? ' <span class="muted">— по мин. уровню машины</span>' : ''}.</div>
     <div class="weeks">${cyc.weeks.map(w => `<span class="wk${w.w === cyc.week ? ' now' : ''}">
-      <span class="wn">${w.w}</span> ${dm(w.from)} · ${LEVEL_SHORT[w.level]}</span>`).join('')}</div>
+      <span class="wn">${w.w}</span> ${wkend(w)} · ${LEVEL_SHORT[w.level]}</span>`).join('')}</div>
   </div>`;
 }
 
