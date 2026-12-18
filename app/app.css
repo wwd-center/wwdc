@@ -103,7 +103,7 @@ table.apps td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); ve
 table.apps td.r { white-space: nowrap; font-weight: 600; }
 .role-допустимый td:not(.r) { color: #cfcfcf; }
 .role-замена td { color: var(--muted); }
-.actions { display: flex; gap: 10px; margin: 18px 0 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 0; }
 .review { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .review .who { color: var(--muted); font-size: 14px; }
 .printfoot { display: none; }
@@ -425,3 +425,12 @@ ul.shl .sp { font-weight: 600; text-decoration: none; flex-basis: 100%; }
 .h2link { font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); margin-left: 10px; }
 .sform .check.sub.tight { margin-top: 10px; }
 .sform input[type=number] { width: 100%; padding: 10px 12px; background: var(--bg, #000); border: 1px solid var(--line); border-radius: 8px; outline: none; font: inherit; color: inherit; }
+
+/* наряды (0.13) */
+.jhead { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 22px 0 4px; font-weight: 600; }
+.jplan { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; line-height: 1.5; }
+.jplan div + div { margin-top: 4px; }
+.jnote { margin-top: 16px; padding: 8px 12px; border-left: 3px solid var(--fg); font-size: 14px; }
+.jwarn { margin-top: 16px; padding: 8px 12px; border-left: 3px solid var(--no); font-size: 14px; }
+.card.job .legend { margin-top: 6px; }
+table.jitems .tag { margin-left: 0; }

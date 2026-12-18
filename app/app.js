@@ -8,6 +8,7 @@
 // 0.10.1: неделя цикла — по выходным (пт–вс; неделя вт–пн); отсчёт — только по факту.
 // 0.11: общий перечень пунктов регламента (items.js) — правят владелец и модераторы (нужен 11_schedule_items_edit.sql).
 // 0.12: правка своей полки (shelf.js) — в карточке средства и экран «Полка» (#/shelf).
+// 0.13: наряды (jobs.js, #/jobs) — список, карточка, новый, правка, удалить; сборка пунктов (нужен 12_jobs.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
@@ -17,6 +18,7 @@ import { showCarList, showCarCard, showCarEdit, setCarsCtx, carsCanLeave, carsRe
 import { showSched, showSchedEdit, setSchedCtx, schedReset, schedCanLeave } from './sched.js';
 import { showItems, showItemEdit, setItemsCtx, itemsReset, itemsCanLeave } from './items.js';
 import { mountShelfEditor, showShelf, setShelfCtx, shelfCanLeave } from './shelf.js';
+import { showJobList, showJobCard, showJobEdit, setJobsCtx, jobsReset, jobsCanLeave } from './jobs.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -57,7 +59,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -103,11 +105,12 @@ async function enter() {
     db.proc = await loadProcedures(all, db);
     st.db = db;
   } catch (e) { return showError(e); }
-  carsReset(); schedReset(); itemsReset();
+  carsReset(); schedReset(); itemsReset(); jobsReset();
   setCarsCtx({ sb: st.sb, db: st.db, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setSchedCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setItemsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setShelfCtx({ sb: st.sb, db: st.db, reload: reloadShelf });
+  setJobsCtx({ sb: st.sb, all, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
 }
 
@@ -147,7 +150,7 @@ function showLogin(msg = '') {
 async function logout() {
   await st.sb.auth.signOut();
   st.user = st.me = st.db = null;
-  carsReset(); schedReset(); itemsReset();
+  carsReset(); schedReset(); itemsReset(); jobsReset();
   location.hash = '#/';
   showLogin();
 }
@@ -242,12 +245,19 @@ function route() {
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
   const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
-    : h.startsWith('/shelf') ? 'shelf'
+    : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/jobs') ? 'jobs'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched' : 'catalog';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') return showShelf($view);
+  if (sect === 'jobs') {
+    const jm = h.match(/^\/jobs\/(?:new(?:\/(\d+))?|(\d+)(\/edit)?)\/?$/);
+    if (jm && /^\/jobs\/new/.test(h)) return showJobEdit($view, null, jm[1] ? +jm[1] : null);
+    if (jm && jm[3]) return showJobEdit($view, jm[2]);
+    if (jm) return showJobCard($view, jm[2]);
+    return showJobList($view);
+  }
   if (sect === 'sched' && h.startsWith('/items')) {
     const im = h.match(/^\/items(?:\/(new|[A-Za-z]{1,2}\d+))?(?:\/(spring|autumn))?\/?$/);
     if (im?.[1] === 'new') return showItemEdit($view, null, im[2] || '');

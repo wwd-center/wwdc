@@ -8,6 +8,7 @@
 // Правила: «старт» — один, самый ранний (ставится у машины без отсчётов;
 // удалить — только последним); остальные не раньше старта. Сезонный наряд сам ставить «весну» / «осень»
 // будет с нарядами (в AppSheet — бот «Обнуление цикла»); пока — руками.
+// 0.13: внизу карточки — «Новый наряд» (#/jobs/new/<id машины>).
 import { cycleNow, LEVEL_NAME, wkend } from './sched.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -122,7 +123,8 @@ export function showCarCard($view, id, keepScroll) {
         <h2>Отсчёты графика</h2>
         <div id="cnt"></div>
         <div class="actions"><a class="btn ghost" href="#/cars/${c.id}/edit">Править машину</a>
-          <a class="btn ghost" href="#/sched/${c.id}">Регламент</a></div>
+          <a class="btn ghost" href="#/sched/${c.id}">Регламент</a>
+          <a class="btn ghost" href="#/jobs/new/${c.id}">Новый наряд</a></div>
       </article>`;
     counters($view, c, cycle);
     if (!keepScroll) window.scrollTo(0, 0);
