@@ -2,6 +2,7 @@
 // Как было в AppSheet — «Справочник», «Наряд на бумаге»: стр. 1 — осмотр «кузов», стр. 2 — «салон», дальше чек-лист.
 // Схемы осмотра — картинки Autogeek без шапки (wwdc_vif_<схема>_body.png / _interior.png, 1500×1967) в закрытом
 // хранилище Supabase «vif» (15_vif_storage.sql): читают участники, загружает владелец — #/jobs/vif.
+// 0.15.1: «только <материал>» у пункта (R027 резина / R028 ткань), как в регламенте.
 // Чек-лист 0.15 — режим «только функции»; «функции + средство и пропорция» — шаг 3б.
 import { LEVEL_NAME, wkend, label } from './sched.js';
 
@@ -49,15 +50,18 @@ export async function showJobPrint($view, id) {
   if (jr.error) { $view.innerHTML = `<div class="notice"><h2>Наряд не загрузился</h2><p class="muted">${esc(jr.error.message)}</p></div>`; return; }
   const j = jr.data;
   if (!j) { $view.innerHTML = `<a class="back" href="#/jobs">← Наряды</a><p>Такого наряда нет (удалён?).</p>`; return; }
-  const [cr, ir, wr, codes, insp] = await Promise.all([
+  const [cr, ir, wr, codes, insp, onlyRows, mats] = await Promise.all([
     sb.from('cars').select('id, code, name, body_type').eq('id', j.car_id).maybeSingle(),
     sb.from('job_items').select('*').eq('job_id', j.id),
     j.wash_method_id ? sb.from('wash_methods').select('name').eq('id', j.wash_method_id).maybeSingle() : Promise.resolve({ data: null }),
     ctx.all('schedule_item_codes', 'item_id, code'), ctx.all('inspection_codes', 'code, meaning'),
+    ctx.all('schedule_items', 'id, only_material_id', q => q.not('only_material_id', 'is', null)), ctx.all('materials', 'id, name'),
   ]);
   for (const r of [cr, ir]) if (r.error) { $view.innerHTML = `<div class="notice"><h2>Не загрузилось</h2><p class="muted">${esc(r.error.message)}</p></div>`; return; }
   const c = cr.data, items = ir.data;
   const I = new Map(insp.map(x => [x.code, x.meaning]));
+  const M = new Map(mats.map(x => [x.id, x.name]));
+  const only = new Map(onlyRows.map(x => [x.id, M.get(x.only_material_id)]).filter(x => x[1]));   // «только резина» — как в регламенте
   const codesOf = new Map();
   for (const x of codes) { if (!codesOf.has(x.item_id)) codesOf.set(x.item_id, []); codesOf.get(x.item_id).push(x.code); }
   for (const l of codesOf.values()) l.sort((a, b) => a.localeCompare(b, 'ru'));
@@ -86,6 +90,7 @@ export async function showJobPrint($view, id) {
     const lb = label(i);
     const ic = i.mandatory === 'по необходимости' && i.schedule_item_id ? codesOf.get(i.schedule_item_id) || [] : [];
     const meta = [
+      only.has(i.schedule_item_id) ? `<span class="pon">только ${esc(only.get(i.schedule_item_id))}</span>` : '',
       i.functions ? i.functions.split(', ').map(f => `<span class="pc">${esc(f)}</span>`).join(' ') : '',
       ic.length ? `<span class="pic">← ${ic.map(esc).join(', ')}</span>` : '',
       i.carried_from_id ? `<span class="ptl">· с ${from.has(i.carried_from_id) ? dm(from.get(i.carried_from_id)) : '?'}</span>` : '',

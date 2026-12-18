@@ -1,6 +1,6 @@
 // WWDC · service worker. Офлайн не нужен: сначала сеть, кэш — только запасной
 // для оболочки (файлы самого приложения). Запросы к Supabase не трогает.
-const CACHE = 'wwdc-shell-0.15';
+const CACHE = 'wwdc-shell-0.15.1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
