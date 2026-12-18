@@ -7,7 +7,7 @@
 // 0.9: «Править набор» — у каждой машины свой набор поверх эталона (уровни по умолчанию общих пунктов):
 // галочка «в наборе», ☐ с / ◯ с уровня (◯ раньше ☐), весна/осень — ☐ или ◯. Хранится поправкой машины
 // (schedule_overrides с car_id); совпало с эталоном — поправка удаляется. 0 в поправке — «нет» (10_schedule_none.sql).
-// Новые отсчёты — следующий шаг; правка общих пунктов — потом.
+// 0.10: отсчёты (старт / весна / осень / вручную) — в карточке машины (cars.js); здесь ссылка. Правка общих пунктов — потом.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -203,11 +203,11 @@ function render($view, carId, kindKey, data) {
 }
 
 function cycleHtml(car, cyc, cycle) {
-  if (!car.counter) return `<div class="cycle"><b>График не начат.</b> Поставить «старт» — в <a href="#/cars/${car.id}/edit">машине</a>.</div>`;
+  if (!car.counter) return `<div class="cycle"><b>График не начат.</b> Поставить «старт» — в <a href="#/cars/${car.id}">машине</a>.</div>`;
   if (cyc.future) return `<div class="cycle">Отсчёт ${ruDate(car.counter.date)} (${esc(car.counter.reason)}) ещё не наступил.</div>`;
   const n = cyc.now;
   return `<div class="cycle">
-    <div>Цикл ${cycle} нед. от <b>${ruDate(car.counter.date)}</b> (${esc(car.counter.reason)}). Сейчас — неделя ${cyc.week} (${dm(n.from)}–${dm(n.to)}): наряд <b>«${LEVEL_NAME[n.level]}»</b>${n.raised ? ' <span class="muted">— по мин. уровню машины</span>' : ''}.</div>
+    <div>Цикл ${cycle} нед. от <b>${ruDate(car.counter.date)}</b> (${esc(car.counter.reason)}; <a class="no-print" href="#/cars/${car.id}">отсчёты</a>). Сейчас — неделя ${cyc.week} (${dm(n.from)}–${dm(n.to)}): наряд <b>«${LEVEL_NAME[n.level]}»</b>${n.raised ? ' <span class="muted">— по мин. уровню машины</span>' : ''}.</div>
     <div class="weeks">${cyc.weeks.map(w => `<span class="wk${w.w === cyc.week ? ' now' : ''}">
       <span class="wn">${w.w}</span> ${dm(w.from)} · ${LEVEL_SHORT[w.level]}</span>`).join('')}</div>
   </div>`;

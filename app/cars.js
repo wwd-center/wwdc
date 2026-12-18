@@ -1,7 +1,12 @@
 // WWDC · машины (cars.js, 0.7): мои машины — список, карточка, правка, новая, удалить.
 // Своё: каждый видит и правит только свои машины (RLS «только сам» в базе), роль не важна.
-// Таблицы: cars, car_interior_materials, counters (отсчёты; здесь — только «старт» новой машины
-// и просмотр; правка отсчётов — вместе с регламентом). Как было в AppSheet — «Справочник», «учёт машин».
+// Таблицы: cars, car_interior_materials, counters. Как было в AppSheet — «Справочник», «учёт машин».
+// 0.10: отсчёты графика правятся в карточке машины — новый (весна / осень / вручную), правка, удаление.
+// Цикл регламента идёт от последнего отсчёта (по дате, при равной — позже внесённый).
+// Правила: дата не позже сегодня; «старт» — один, самый ранний (ставится у машины без отсчётов;
+// удалить — только последним); остальные не раньше старта. Сезонный наряд сам ставить «весну» / «осень»
+// будет с нарядами (в AppSheet — бот «Обнуление цикла»); пока — руками.
+import { cycleNow, LEVEL_NAME } from './sched.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d + (String(d).length === 10 ? 'T00:00:00' : '')).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -28,12 +33,13 @@ let cache = null;                                     // { list, byId }
 export function carsReset() { cache = null; }
 
 async function load() {
-  const [cars, mats, counters] = await Promise.all([
+  const [cars, mats, counters, settings] = await Promise.all([
     ctx.sb.from('cars').select('*').order('code'),
     ctx.sb.from('car_interior_materials').select('car_id, material_id'),
     ctx.sb.from('counters').select('id, car_id, date, reason, note, job_id').order('date', { ascending: false }).order('id', { ascending: false }),
+    ctx.sb.from('member_settings').select('cycle_weeks').maybeSingle(),
   ]);
-  for (const r of [cars, mats, counters]) if (r.error) throw new Error(r.error.message);
+  for (const r of [cars, mats, counters, settings]) if (r.error) throw new Error(r.error.message);
   const matName = new Map((ctx.db?.surfaces || []).map(s => [s.material?.id, s.material?.name]));
   const list = cars.data.map(c => Object.assign(c, { mats: [], counters: [] }));
   const byId = new Map(list.map(c => [c.id, c]));
@@ -41,7 +47,7 @@ async function load() {
   for (const n of counters.data) byId.get(n.car_id)?.counters.push(n);
   for (const c of list) c.mats.sort((a, b) => matOrder(a.name) - matOrder(b.name) || a.name.localeCompare(b.name, 'ru'));
   list.sort((a, b) => a.code.localeCompare(b.code, 'ru', { numeric: true }));
-  cache = { list, byId };
+  cache = { list, byId, cycle: settings.data?.cycle_weeks || 4 };
   return cache;
 }
 const matOrder = n => { const i = FIRST_MATS.indexOf(n); return i < 0 ? 99 : i; };
@@ -93,8 +99,8 @@ export function showCarList($view) {
 }
 
 // ---------------------------------------------------------------- карточка
-export function showCarCard($view, id) {
-  withCars($view, ({ byId }) => {
+export function showCarCard($view, id, keepScroll) {
+  withCars($view, ({ byId, cycle }) => {
     const c = byId.get(+id);
     if (!c) { $view.innerHTML = `<a class="back" href="#/cars">← Машины</a><p>Такой машины нет (удалена?).</p>`; return; }
     const bt = BODY_TYPES.find(b => b[0] === c.body_type);
@@ -113,14 +119,134 @@ export function showCarCard($view, id) {
         <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
         ${c.note ? `<h2>Заметка</h2><div class="text">${esc(c.note)}</div>` : ''}
         <h2>Отсчёты графика</h2>
-        ${c.counters.length ? `<ul class="eq">${c.counters.map(n =>
-          `<li>${ruDate(n.date)} · ${esc(n.reason)}${n.note ? ` <span class="muted">— ${esc(n.note)}</span>` : ''}</li>`).join('')}</ul>`
-          : '<div class="muted">Отсчёта нет — график не начат. Поставить «старт» — в правке машины.</div>'}
-        <div class="hint muted" style="font-size:13px;margin-top:6px">Цикл считается от последнего отсчёта. Новые отсчёты (весна, осень, вручную) — вместе с регламентом.</div>
-        <div class="actions"><a class="btn ghost" href="#/cars/${c.id}/edit">Править</a></div>
+        <div id="cnt"></div>
+        <div class="actions"><a class="btn ghost" href="#/cars/${c.id}/edit">Править машину</a>
+          <a class="btn ghost" href="#/sched/${c.id}">Регламент</a></div>
       </article>`;
-    window.scrollTo(0, 0);
+    counters($view, c, cycle);
+    if (!keepScroll) window.scrollTo(0, 0);
   });
+}
+
+// ---------------------------------------------------------------- отсчёты (0.10)
+const REASONS = ['весна', 'осень', 'вручную'];
+const newer = (a, b) => a.date > b.date || (a.date === b.date && a.id > b.id);   // a позже b?
+const latest = rows => rows.reduce((m, n) => !m || newer(n, m) ? n : m, null);
+const cycleText = (n, c, cycle) => {
+  if (!n) return 'график станет «не начат» — без отсчёта регламент не знает, какая неделя.';
+  const cyc = cycleNow(n, cycle, c.min_level);
+  return `цикл от <b>${ruDate(n.date)}</b> (${esc(n.reason)})` + (cyc && !cyc.future
+    ? `, сегодня — неделя ${cyc.week}: наряд «${LEVEL_NAME[cyc.now.level]}»` : '') + '.';
+};
+
+function counters($view, c, cycle) {
+  const $box = document.getElementById('cnt');
+  let ed = null;                                            // null · 'new' · id отсчёта
+  const start = () => c.counters.find(n => n.reason === 'старт');
+  const draw = () => {
+    dirty = () => false;
+    const last = latest(c.counters);
+    const rows = c.counters.map(n => ed === n.id ? `<li class="on">${formHtml(n)}</li>` : `
+      <li${n === last ? ' class="last"' : ''}>
+        <span class="cd">${ruDate(n.date)}</span>
+        <span class="cr">${esc(n.reason)}${n === last ? ' <span class="tag">цикл отсюда</span>' : ''}${n.job_id ? ' <span class="muted">· из наряда</span>' : ''}</span>
+        ${n.note ? `<span class="cn">${esc(n.note)}</span>` : ''}
+        ${ed ? '' : `<span class="cb"><button type="button" class="link" data-ed="${n.id}">править</button>
+          <button type="button" class="link" data-del="${n.id}">удалить</button></span>`}
+      </li>`).join('');
+    $box.innerHTML = `
+      ${c.counters.length ? `<ul class="cnt">${rows}</ul>` : '<div class="muted">Отсчёта нет — график не начат.</div>'}
+      ${ed === 'new' ? formHtml(null) : ed ? '' : `<div class="cntadd"><button type="button" class="btn ghost small" id="n-add">${c.counters.length ? 'Новый отсчёт' : 'Поставить «старт»'}</button></div>`}
+      <div class="hint muted cnthint">${c.counters.length ? 'Сейчас ' + cycleText(last, c, cycle)
+        + ' Новый отсчёт начинает цикл заново: «весна» и «осень» — после сезонного наряда, «вручную» — когда график сбился (отпуск, ремонт).' : ''}</div>`;
+    if (ed) bindForm(); else {
+      $box.querySelector('#n-add').onclick = () => { ed = 'new'; draw(); $box.querySelector('#n-date')?.focus(); };
+      $box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { ed = +b.dataset.ed; draw(); });
+      $box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => del(+b.dataset.del));
+    }
+  };
+
+  const formHtml = n => {
+    const isStart = n ? n.reason === 'старт' : !c.counters.length;
+    const reasons = isStart ? ['старт'] : REASONS;
+    return `<form class="pedit cform" id="n-form" autocomplete="off">
+      <div class="three">
+        <div><label for="n-date">Дата</label><input type="date" id="n-date" value="${esc(n?.date || today())}" max="${today()}" required></div>
+        <div><label for="n-reason">Отсчёт</label><select id="n-reason"${isStart ? ' disabled' : ''}>${reasons.map(r =>
+          `<option${r === (n?.reason || reasons[reasons.length - 1]) ? ' selected' : ''}>${r}</option>`).join('')}</select></div>
+      </div>
+      <label for="n-note">Заметка <span class="muted">— необязательно</span></label>
+      <input type="text" id="n-note" value="${esc(n?.note || '')}" placeholder="${isStart ? 'начало графика' : 'напр. после весеннего наряда; вернулся из отпуска'}">
+      <div class="hint" id="n-prev"></div>
+      <div class="actions">
+        <button class="btn small" type="submit" id="n-save">Сохранить</button>
+        <button class="btn ghost small" type="button" id="n-cancel">Отмена</button>
+      </div>
+      <div class="err" id="n-err"></div>
+    </form>`;
+  };
+
+  const bindForm = () => {
+    const $ = i => document.getElementById(i);
+    const cur = ed === 'new' ? null : c.counters.find(n => n.id === ed);
+    const val = () => ({ date: $('n-date').value, reason: $('n-reason').value, note: $('n-note').value.trim() });
+    const first = JSON.stringify(val());
+    dirty = () => JSON.stringify(val()) !== first;
+    const check = v => {
+      if (!v.date) return 'Нет даты.';
+      if (v.date > today()) return 'Дата позже сегодняшней: отсчёт ставится по сделанному, не заранее.';
+      const st = start();
+      if (v.reason === 'старт') {
+        const early = c.counters.filter(n => n !== cur && n.date < v.date);
+        if (early.length) return `«Старт» — самый ранний отсчёт, а есть ${ruDate(early[early.length - 1].date)} (${early[early.length - 1].reason}).`;
+      } else if (st && st !== cur && v.date < st.date) return `Раньше старта графика (${ruDate(st.date)}).`;
+      return '';
+    };
+    const prev = () => {
+      const v = val(), e = check(v);
+      $('n-err').textContent = '';
+      if (e) { $('n-prev').innerHTML = `<span class="cwarn">${esc(e)}</span>`; return; }
+      const after = c.counters.filter(n => n !== cur).concat({ id: cur?.id ?? Infinity, ...v });
+      $('n-prev').innerHTML = 'После сохранения — ' + cycleText(latest(after), c, cycle);
+    };
+    ['n-date', 'n-reason', 'n-note'].forEach(i => { $(i).oninput = prev; $(i).onchange = prev; });
+    prev();
+    $('n-cancel').onclick = () => { ed = null; draw(); };
+    $('n-form').onsubmit = async ev => {
+      ev.preventDefault();
+      const v = val(), e = check(v);
+      if (e) { $('n-err').textContent = e; return; }
+      if (cur && !dirty()) { ed = null; draw(); return; }
+      const $b = $('n-save'); $b.disabled = true; $b.textContent = 'Сохраняю…';
+      const row = { date: v.date, reason: v.reason, note: v.note || null };
+      const { error } = cur
+        ? await ctx.sb.from('counters').update(row).eq('id', cur.id)
+        : await ctx.sb.from('counters').insert({ car_id: c.id, ...row });
+      if (error) { $b.disabled = false; $b.textContent = 'Сохранить'; $('n-err').textContent = 'Не сохранилось: ' + error.message; return; }
+      dirty = () => false;
+      cache = null;
+      showCarCard($view, c.id, true);
+    };
+  };
+
+  const del = async id => {
+    const n = c.counters.find(x => x.id === id);
+    if (n.reason === 'старт' && c.counters.length > 1) {
+      alert('«Старт» удаляется последним: сначала остальные отсчёты. Если дата старта неверная — «править».');
+      return;
+    }
+    const rest = c.counters.filter(x => x !== n);
+    const isLast = n === latest(c.counters);
+    if (!confirm(`Удалить отсчёт ${ruDate(n.date)} · ${n.reason}?` + (isLast
+      ? '\nЭто последний отсчёт: ' + cycleText(latest(rest), c, cycle).replace(/<[^>]+>/g, '')
+      : '\nЦикл не изменится — он идёт от более позднего отсчёта.'))) return;
+    const { error } = await ctx.sb.from('counters').delete().eq('id', id);
+    if (error) { $box.querySelector('.cnthint').innerHTML = `<span class="cwarn">Не удалилось: ${esc(error.message)}</span>`; return; }
+    cache = null;
+    showCarCard($view, c.id, true);
+  };
+
+  draw();
 }
 
 // ---------------------------------------------------------------- правка / новая
