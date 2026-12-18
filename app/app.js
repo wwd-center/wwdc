@@ -9,6 +9,7 @@
 // 0.11: общий перечень пунктов регламента (items.js) — правят владелец и модераторы (нужен 11_schedule_items_edit.sql).
 // 0.12: правка своей полки (shelf.js) — в карточке средства и экран «Полка» (#/shelf).
 // 0.13: наряды (jobs.js, #/jobs) — список, карточка, новый, правка, удалить; сборка пунктов (нужен 12_jobs.sql).
+// 0.17: «Главная» (#/) — плитки разделов, старт везде; каталог средств переехал на #/cat.
 // 0.15: печать наряда (jobprint.js, #/jobs/N/print) — лист осмотра + чек-лист «только функции»; схемы — #/jobs/vif (нужен 15_vif_storage.sql).
 // 0.16: чек-лист «функции + средства» (jobtools.js) — средства с полки по функции и материалу пункта, лестницы, «нельзя».
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
@@ -251,50 +252,64 @@ function route() {
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
   const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/jobs') ? 'jobs'
-    : h.startsWith('/sched') || h.startsWith('/items') ? 'sched' : 'catalog';
+    : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
+    : h.startsWith('/cat') || m ? 'catalog' : 'home';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
   document.body.classList.remove('jpmode');
+  // Каждый переход — свой новый контейнер: запоздалая отрисовка прежнего раздела
+  // (данные пришли после ухода) пишет в отцепленный элемент и экран не затирает.
+  const $v = document.createElement('div');
+  $view.replaceChildren($v);
+  if (sect === 'home') return showHome();
   if (sect === 'wall') return showWall();
-  if (sect === 'shelf') return showShelf($view);
+  if (sect === 'shelf') return showShelf($v);
   if (sect === 'jobs') {
-    if (/^\/jobs\/vif\/?$/.test(h)) return showVif($view);
+    if (/^\/jobs\/vif\/?$/.test(h)) return showVif($v);
     const pm = h.match(/^\/jobs\/(\d+)\/print\/?$/);
-    if (pm) { document.body.classList.add('jpmode'); $view.classList.add('wide'); return showJobPrint($view, pm[1]); }
+    if (pm) { document.body.classList.add('jpmode'); $view.classList.add('wide'); return showJobPrint($v, pm[1]); }
     const jm = h.match(/^\/jobs\/(?:new(?:\/(\d+))?|(\d+)(\/edit)?)\/?$/);
-    if (jm && /^\/jobs\/new/.test(h)) return showJobEdit($view, null, jm[1] ? +jm[1] : null);
-    if (jm && jm[3]) return showJobEdit($view, jm[2]);
-    if (jm) return showJobCard($view, jm[2]);
-    return showJobList($view);
+    if (jm && /^\/jobs\/new/.test(h)) return showJobEdit($v, null, jm[1] ? +jm[1] : null);
+    if (jm && jm[3]) return showJobEdit($v, jm[2]);
+    if (jm) return showJobCard($v, jm[2]);
+    return showJobList($v);
   }
   if (sect === 'sched' && h.startsWith('/items')) {
     const im = h.match(/^\/items(?:\/(new|[A-Za-z]{1,2}\d+))?(?:\/(spring|autumn))?\/?$/);
-    if (im?.[1] === 'new') return showItemEdit($view, null, im[2] || '');
-    if (im?.[1] && !['spring', 'autumn'].includes(im[1])) return showItemEdit($view, im[1].toUpperCase());
-    return showItems($view, im?.[2] || (h.match(/^\/items\/(spring|autumn)/)?.[1]) || '');
+    if (im?.[1] === 'new') return showItemEdit($v, null, im[2] || '');
+    if (im?.[1] && !['spring', 'autumn'].includes(im[1])) return showItemEdit($v, im[1].toUpperCase());
+    return showItems($v, im?.[2] || (h.match(/^\/items\/(spring|autumn)/)?.[1]) || '');
   }
   if (sect === 'sched') {
     const sm = h.match(/^\/sched(?:\/(\d+))?(?:\/(spring|autumn))?(\/edit)?\/?$/);
-    if (sm?.[1] && sm[3]) return showSchedEdit($view, +sm[1], sm[2] || '');
-    return showSched($view, sm?.[1] ? +sm[1] : null, sm?.[2] || '');
+    if (sm?.[1] && sm[3]) return showSchedEdit($v, +sm[1], sm[2] || '');
+    return showSched($v, sm?.[1] ? +sm[1] : null, sm?.[2] || '');
   }
   if (sect === 'cars') {
     const cm = h.match(/^\/cars\/(new|\d+)(\/edit)?$/);
-    if (cm && cm[1] === 'new') return showCarEdit($view, null);
-    if (cm && cm[2]) return showCarEdit($view, cm[1]);
-    if (cm) return showCarCard($view, cm[1]);
-    return showCarList($view);
+    if (cm && cm[1] === 'new') return showCarEdit($v, null);
+    if (cm && cm[2]) return showCarEdit($v, cm[1]);
+    if (cm) return showCarCard($v, cm[1]);
+    return showCarList($v);
   }
   if (sect === 'proc') {
     const pc = h.match(/^\/proc\/([A-Za-z0-9]+)/);
-    if (pc && pc[1] === 'all') return showProcAll($view, st.db.proc);
-    if (pc && pc[1] === 'new') return showProcEdit($view, st.db.proc, null);
-    if (pc && /\/edit$/.test(h)) return showProcEdit($view, st.db.proc, pc[1].toUpperCase());
-    if (pc) return showProcCard($view, st.db.proc, pc[1].toUpperCase());
-    return showProcList($view, st.db.proc);
+    if (pc && pc[1] === 'all') return showProcAll($v, st.db.proc);
+    if (pc && pc[1] === 'new') return showProcEdit($v, st.db.proc, null);
+    if (pc && /\/edit$/.test(h)) return showProcEdit($v, st.db.proc, pc[1].toUpperCase());
+    if (pc) return showProcCard($v, st.db.proc, pc[1].toUpperCase());
+    return showProcList($v, st.db.proc);
   }
   if (m) return showCard(m[1]);
   showList();
+}
+
+// ---------------------------------------------------------------- главная
+// Плитки — те же разделы и в том же порядке, что вкладки шапки (берутся из неё же).
+function showHome() {
+  const tiles = [...document.querySelectorAll('header nav a[data-nav]')]
+    .map(a => `<a class="tile" href="${esc(a.getAttribute('href'))}">${esc(a.textContent)}</a>`).join('');
+  $view.innerHTML = `<nav class="tiles" aria-label="Разделы">${tiles}</nav>`;
 }
 
 // ---------------------------------------------------------------- список
@@ -350,7 +365,7 @@ function targetText(r) {
 
 function showCard(code) {
   const p = st.db.byCode.get(code);
-  if (!p) { $view.innerHTML = `<a class="back" href="#/">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
+  if (!p) { $view.innerHTML = `<a class="back" href="#/cat">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
   const fn = st.db.fn;
   const no = p.restr.filter(r => r.kind === 'нельзя');
   const careful = p.restr.filter(r => r.kind === 'осторожно');
@@ -396,7 +411,7 @@ function showCard(code) {
       ${r.body ? `<div class="text">${esc(r.body)}</div>` : ''}</div>`).join('') : '<div class="muted">Отзывов пока нет.</div>';
 
   $view.innerHTML = `
-    <a class="back" href="#/">← Средства</a>
+    <a class="back" href="#/cat">← Средства</a>
     <article class="card">
       <div>${p.discontinued ? '<span class="badge">снято с производства</span>' : ''}${p.archived_at ? '<span class="badge">в архиве</span>' : ''}</div>
       <h1>${esc(p.name)}</h1>

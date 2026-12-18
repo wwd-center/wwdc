@@ -28,6 +28,14 @@ button, input { font: inherit; color: inherit; }
 .muted { color: var(--muted); }
 .pad { padding: 16px; }
 
+/* главная — плитки разделов */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; padding: 16px 0; }
+.tile { display: flex; align-items: flex-end; min-height: 96px; padding: 14px 16px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--panel); text-decoration: none; font-weight: 600; font-size: 18px; }
+.tile:hover, .tile:focus-visible { border-color: var(--muted); }
+.tile:active { background: #1a1a1a; }
+@media (max-width: 560px) { .tiles { grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 0; } .tile { min-height: 84px; } }
+
 /* шапка */
 header#top {
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px;
