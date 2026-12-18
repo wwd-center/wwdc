@@ -12,6 +12,7 @@
 // 0.17: «Главная» (#/) — плитки разделов, старт везде; каталог средств переехал на #/cat.
 // 0.15: печать наряда (jobprint.js, #/jobs/N/print) — лист осмотра + чек-лист «только функции»; схемы — #/jobs/vif (нужен 15_vif_storage.sql).
 // 0.16: чек-лист «функции + средства» (jobtools.js) — средства с полки по функции и материалу пункта, лестницы, «нельзя».
+// 0.18: заявки (req.js, #/req) — друг предлагает, владелец и модераторы разбирают; заявка — записка (SQL не нужен).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -24,6 +25,7 @@ import { showItems, showItemEdit, setItemsCtx, itemsReset, itemsCanLeave } from 
 import { mountShelfEditor, showShelf, setShelfCtx, shelfCanLeave } from './shelf.js';
 import { showJobList, showJobCard, showJobEdit, setJobsCtx, jobsReset, jobsCanLeave } from './jobs.js';
 import { showJobPrint, showVif, setPrintCtx, printReset } from './jobprint.js';
+import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave, reqCount } from './req.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -64,7 +66,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -117,7 +119,10 @@ async function enter() {
   setShelfCtx({ sb: st.sb, db: st.db, reload: reloadShelf });
   setJobsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   printReset(); setPrintCtx({ sb: st.sb, all, role: me.role, db: () => st.db });
+  reqReset(); setReqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, onCount: setReqBadge,
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
+  reqCount().then(setReqBadge).catch(() => {});
 }
 
 // ---------------------------------------------------------------- вход / выход
@@ -156,7 +161,7 @@ function showLogin(msg = '') {
 async function logout() {
   await st.sb.auth.signOut();
   st.user = st.me = st.db = null;
-  carsReset(); schedReset(); itemsReset(); jobsReset(); printReset();
+  carsReset(); schedReset(); itemsReset(); jobsReset(); printReset(); reqReset(); setReqBadge(null);
   location.hash = '#/';
   showLogin();
 }
@@ -251,7 +256,7 @@ function route() {
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
   const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
-    : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/jobs') ? 'jobs'
+    : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
@@ -264,6 +269,13 @@ function route() {
   if (sect === 'home') return showHome();
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') return showShelf($v);
+  if (sect === 'req') {
+    const rm = h.match(/^\/req\/(new|\d+)(\/edit)?\/?$/);
+    if (rm && rm[1] === 'new') return showReqEdit($v, null);
+    if (rm && rm[2]) return showReqEdit($v, +rm[1]);
+    if (rm) return showReqCard($v, +rm[1]);
+    return showReqList($v);
+  }
   if (sect === 'jobs') {
     if (/^\/jobs\/vif\/?$/.test(h)) return showVif($v);
     const pm = h.match(/^\/jobs\/(\d+)\/print\/?$/);
@@ -302,6 +314,15 @@ function route() {
   }
   if (m) return showCard(m[1]);
   showList();
+}
+
+// число на вкладке «Заявки» (и на плитке): у редакторов — на рассмотрении, у всех — новые решения по своим
+function setReqBadge(c) {
+  const a = document.querySelector('header nav a[data-nav="req"]');
+  if (!a) return;
+  a.textContent = c?.n ? `Заявки · ${c.n}` : 'Заявки';
+  a.title = c?.n ? [c.pend ? `на рассмотрении: ${c.pend}` : '', c.news ? `новые решения по моим: ${c.news}` : ''].filter(Boolean).join('; ') : '';
+  if (!location.hash.replace(/^#/, '').replace(/^\/$/, '')) showHome();     // на «Главной» — обновить плитку
 }
 
 // ---------------------------------------------------------------- главная

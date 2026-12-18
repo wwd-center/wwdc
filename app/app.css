@@ -542,3 +542,19 @@ table.jitems tr.marked .nm { color: var(--muted); }
   .jp-lines { break-inside: avoid; }
   .jp-miss { min-height: 200mm; }
 }
+
+/* ---------------------------------------------------------------- заявки (0.18) */
+.rqpage .rqhint { font-size: 14px; max-width: 640px; }
+.okmsg { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 12px 0 0; }
+.rql .rqt { font-weight: 400; }
+.rql .meta { display: block; }
+.rql .rqb { display: block; color: var(--fg); font-size: 14px; overflow-wrap: anywhere; }
+.rqs.yes { color: var(--fg); }
+.rqs.no { color: var(--no); }
+.rqcard .rqto { margin: 4px 0 8px; }
+.rqcard .rqprod { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.rqbody { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.pedit textarea#rq-body, .pedit textarea#rq-com { min-height: 110px; overflow: auto; }
+.pedit textarea#rq-com { min-height: 64px; }
+.rqcard .cform textarea { background: var(--bg); }
+.rqcard h1::first-letter, .rql .name::first-letter { text-transform: uppercase; }
