@@ -7,6 +7,7 @@
 // 0.10: отсчёты графика в карточке машины — новый (весна / осень / вручную), правка, удаление.
 // 0.10.1: неделя цикла — по выходным (пт–вс; неделя вт–пн); отсчёт — только по факту.
 // 0.11: общий перечень пунктов регламента (items.js) — правят владелец и модераторы (нужен 11_schedule_items_edit.sql).
+// 0.12: правка своей полки (shelf.js) — в карточке средства и экран «Полка» (#/shelf).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
@@ -15,6 +16,7 @@ import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, 
 import { showCarList, showCarCard, showCarEdit, setCarsCtx, carsCanLeave, carsReset } from './cars.js';
 import { showSched, showSchedEdit, setSchedCtx, schedReset, schedCanLeave } from './sched.js';
 import { showItems, showItemEdit, setItemsCtx, itemsReset, itemsCanLeave } from './items.js';
+import { mountShelfEditor, showShelf, setShelfCtx, shelfCanLeave } from './shelf.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -55,7 +57,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -105,6 +107,7 @@ async function enter() {
   setCarsCtx({ sb: st.sb, db: st.db, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setSchedCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setItemsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setShelfCtx({ sb: st.sb, db: st.db, reload: reloadShelf });
   route();
 }
 
@@ -199,18 +202,13 @@ async function loadCatalog() {
     r.surface = surf.get(r.surface_id); r.material = mat.get(r.material_id);
     p.restr.push(r);
   }
-  for (const s of shelf) {
-    const p = prod.get(s.product_id); if (!p) continue;
-    if (s.owner_id === st.user.id) p.mine.push(s);
-    else if (s.show_to_group) p.group.push({ ...s, who: who.get(s.owner_id) || '—' });
-  }
+  applyShelf(prod.values(), shelf, who);
   for (const r of reviews) {
     const p = prod.get(r.product_id); if (!p) continue;
     p.reviews.push({ ...r, who: who.get(r.author_id) || '—', own: r.author_id === st.user.id });
   }
   for (const p of prod.values()) {
     p.codes = [...new Set(p.apps.map(a => a.function_code))].sort(byFn);
-    p.onShelf = p.mine.some(s => s.status === 'в наличии' && s.qty > 0);
     const words = [p.name, p.maker, p.code, ...p.codes,
       ...p.apps.flatMap(a => [a.surface?.zone?.name, a.surface?.material?.name])];
     p.hay = norm(words.filter(Boolean).join(' '));
@@ -218,7 +216,24 @@ async function loadCatalog() {
   const list = [...prod.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const usedCodes = [...new Set(list.flatMap(p => p.codes))].sort(byFn);
   const zoneOrder = [...zones].sort((a, b) => a.id - b.id).map(z => z.name);
-  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, surfaces: [...surf.values()], loadedAt: new Date() };
+  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, surfaces: [...surf.values()], who, loadedAt: new Date() };
+}
+
+// полка: мои строки → p.mine, чужие «показывать группе» → p.group; «на полке» = в наличии и кол-во > 0
+function applyShelf(prods, shelf, who) {
+  const byId = new Map();
+  for (const p of prods) { p.mine = []; p.group = []; byId.set(p.id, p); }
+  for (const s of shelf) {
+    const p = byId.get(s.product_id); if (!p) continue;
+    if (s.owner_id === st.user.id) p.mine.push(s);
+    else if (s.show_to_group) p.group.push({ ...s, who: who.get(s.owner_id) || '—' });
+  }
+  for (const p of prods) p.onShelf = p.mine.some(s => s.status === 'в наличии' && s.qty > 0);
+}
+
+// после правки полки: перечитать только полку (каталог, стена, «Чем» берут её из st.db)
+async function reloadShelf() {
+  applyShelf(st.db.list, await all('shelf'), st.db.who);
 }
 
 // ---------------------------------------------------------------- маршруты
@@ -227,10 +242,12 @@ function route() {
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
   const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+    : h.startsWith('/shelf') ? 'shelf'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched' : 'catalog';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
   if (sect === 'wall') return showWall();
+  if (sect === 'shelf') return showShelf($view);
   if (sect === 'sched' && h.startsWith('/items')) {
     const im = h.match(/^\/items(?:\/(new|[A-Za-z]{1,2}\d+))?(?:\/(spring|autumn))?\/?$/);
     if (im?.[1] === 'new') return showItemEdit($view, null, im[2] || '');
@@ -351,11 +368,8 @@ function showCard(code) {
     ['Код', p.code],
   ].filter(([, v]) => v);
 
-  const shelfHtml = p.mine.length
-    ? p.mine.map(s => `<div>${esc([s.volume, s.qty > 1 ? '× ' + s.qty : '', s.status, s.running_low ? 'заканчивается' : '', s.note].filter(Boolean).join(' · '))}</div>`).join('')
-    : '<div class="muted">Нет на моей полке.</div>';
   const groupHtml = p.group.length
-    ? `<div class="muted" style="margin-top:6px">Есть у: ${p.group.map(s => esc(s.who + (s.volume ? ` (${s.volume})` : ''))).join(', ')}</div>` : '';
+    ? `<div class="muted" style="margin-top:10px">Есть у: ${p.group.map(s => esc(s.who + (s.volume ? ` (${s.volume})` : ''))).join(', ')}</div>` : '';
 
   const revs = p.reviews.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
   const revHtml = revs.length ? revs.map(r => `<div class="review">
@@ -383,11 +397,12 @@ function showCard(code) {
       ${p.safety ? `<h2>Меры безопасности</h2><div class="text">${esc(p.safety)}</div>` : ''}
 
       <div class="no-print">
-        <h2>Моя полка</h2>${shelfHtml}${groupHtml}
+        <h2>Моя полка <a class="h2link" href="#/shelf">вся полка</a></h2><div id="shelfbox"></div>${groupHtml}
         <h2>Отзывы</h2>${revHtml}
       </div>
       <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
     </article>`;
+  mountShelfEditor(document.getElementById('shelfbox'), p);
   window.scrollTo(0, 0);
 }
 
@@ -426,7 +441,7 @@ async function showWall() {
 
   const $s = document.getElementById('sheets');
   if (!prodCount && !sheets.at(-1).no.length) {
-    $s.innerHTML = `<p class="empty">На полке нет средств с разбавлением. Отметить «в наличии» — в карточке средства (пока — в базе), или включить «вся база».</p>`;
+    $s.innerHTML = `<p class="empty">На полке нет средств с разбавлением. Поставить на полку — в карточке средства («Моя полка» › «На полку»), или включить «вся база».</p>`;
     return;
   }
   try { await document.fonts.ready; } catch {}

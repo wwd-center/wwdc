@@ -406,3 +406,22 @@ ul.cnt .tag { vertical-align: 1px; }
 .iedit .seg button { padding: 6px 12px; font-size: 14px; }
 .iedit .covmats .check .muted { font-size: 13px; }
 @media print { .iedit { display: none; } }
+
+/* 0.12 · полка */
+ul.shl { list-style: none; margin: 0; padding: 0; }
+ul.shl > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+ul.shl > li.on { display: block; border-bottom: 0; }
+ul.shl > li.off .sv, ul.shl > li.off .sp { color: var(--muted); }
+ul.shl .sv { min-width: 7em; font-variant-numeric: tabular-nums; }
+ul.shl .ss { color: var(--muted); font-size: 14px; }
+ul.shl .ss b, ul.shl .sv b { color: var(--fg); }
+ul.shl .sn { color: var(--muted); flex-basis: 100%; font-size: 14px; }
+ul.shl .sb { margin-left: auto; display: inline-flex; gap: 14px; }
+ul.shl .sp { font-weight: 600; text-decoration: none; flex-basis: 100%; }
+.shelfpage h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 28px 0 4px; font-weight: 600; }
+.shelfpage .ptitle { font-size: 22px; margin: 8px 0 6px; }
+.shelfpage .hint { font-size: 13px; margin-top: 6px; }
+.shelfsum { font-size: 14px; }
+.h2link { font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); margin-left: 10px; }
+.sform .check.sub.tight { margin-top: 10px; }
+.sform input[type=number] { width: 100%; padding: 10px 12px; background: var(--bg, #000); border: 1px solid var(--line); border-radius: 8px; outline: none; font: inherit; color: inherit; }
