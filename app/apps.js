@@ -4,7 +4,8 @@
 // Правила (план 18.12, шаг 2; решено Claude по умолчанию 19.12):
 //   * в форме строки сгруппированы, как на карточке: одна «строка» = функция, роль, пропорция, «начинать с»,
 //     комментарий — и галочки материалов зоны; в базе это по строке на материал (A…);
-//   * на одно место (функция × поверхность) — одна строка: «основной» и «допустимый» сразу не бывают;
+//   * на одном месте (функция × поверхность): одна своя строка (основной или допустимый) и сколько угодно «замен»,
+//     по одной на каждое «вместо» (0.20.1: MZR на ткани — основной и замена вместо Pol Star);
 //   * материал, перенесённый из одной строки в другую, сохраняет свою запись (код A…, «свои пропорции»);
 //   * строку, на которой у кого-то «своя пропорция», база убрать не даст (поправить — можно);
 //   * источник и «проверено» — служебное; если у материалов строки они разные и их не трогали — не трогаются;
@@ -122,7 +123,7 @@ export function showAppsEdit($view, code) {
     <form class="pedit appsedit" id="af" autocomplete="off">
       <div class="pcodebig">${esc(p.name)} <span class="muted">· Применение</span></div>
       <div class="hint">Строка — функция, роль и пропорция; галочки — материалы зоны, где так. Разные пропорции на разных материалах — разные строки («копия»).
-        На одно место (функция × материал зоны) — одна строка. Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.</div>
+        На одном месте (функция × материал зоны) — либо основной, либо допустимый; «замен» — сколько угодно, по одной на каждое «вместо». Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.</div>
       <div class="asum muted" id="a-sum"></div>
       <div id="a-zones"></div>
       <div class="aadd">
@@ -154,10 +155,11 @@ export function showAppsEdit($view, code) {
     }
     return out;
   };
+  const slot = g => g.role === 'замена' ? 'з' + g.rep : 'своя';
   const dupes = () => {
     const seen = new Map(), out = new Set();
     for (const g of f.groups) for (const sid of g.surf.keys()) {
-      const k = g.fn + '|' + sid;
+      const k = g.fn + '|' + sid + '|' + slot(g);
       if (seen.has(k) && seen.get(k) !== g.k) out.add(k); else seen.set(k, g.k);
     }
     return out;
@@ -166,7 +168,7 @@ export function showAppsEdit($view, code) {
   function groupHtml(g, dup) {
     const ss = zoneSurfs(g.zid);
     const warn = restrHit(g);
-    const myDup = [...g.surf.keys()].filter(sid => dup.has(g.fn + '|' + sid)).map(sid => surfById.get(sid)?.material?.name);
+    const myDup = [...g.surf.keys()].filter(sid => dup.has(g.fn + '|' + sid + '|' + slot(g))).map(sid => surfById.get(sid)?.material?.name);
     return `<div class="rrow arow" data-k="${g.k}">
       <div class="rtop">
         <select data-f="fn" aria-label="Функция">${fns.map(x => `<option value="${esc(x.code)}"${x.code === g.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(x.name) : ''}</option>`).join('')}</select>
@@ -189,7 +191,7 @@ export function showAppsEdit($view, code) {
         <input type="text" data-f="src" value="${g.src === MIXED ? '' : esc(g.src)}" placeholder="${g.src === MIXED ? 'разное — не трогать или вписать одно на все' : 'производитель / опыт / ссылка'}">
         <div class="covmats"><label class="check"><input type="checkbox" data-f="ver"${g.ver === true ? ' checked' : ''}> проверено</label></div>
       </details>
-      ${myDup.length ? `<div class="cwarn">Дважды одно место: ${esc(g.fn)} × ${esc(myDup.join(', '))} — уже в другой строке. Оставьте в одной.</div>` : ''}
+      ${myDup.length ? `<div class="cwarn">Дважды одно место: ${esc(g.fn)} × ${esc(myDup.join(', '))} — уже в другой строке ${g.role === 'замена' ? 'с той же «замена вместо»' : '(основной или допустимый — на месте один)'}. Оставьте в одной.</div>` : ''}
       ${!g.surf.size ? '<div class="cwarn">Не отмечено ни одного материала — строка не сохранится.</div>' : ''}
       ${warn.map(w => `<div class="cwarn">⚠ ${esc(w)}</div>`).join('')}
     </div>`;
@@ -250,7 +252,7 @@ export function showAppsEdit($view, code) {
     if (sid) { e.target.checked ? g.surf.set(+sid, null) : g.surf.delete(+sid); draw(); return; }
     const k = e.target.dataset.f;
     if (k === 'fn') { g.fn = e.target.value; f.groups.sort(ord); draw(); return; }
-    if (k === 'rep') { g.rep = e.target.value; return; }
+    if (k === 'rep') { g.rep = e.target.value; draw(); return; }
     if (k === 'ver') { g.ver = e.target.checked; return; }
   };
   $('a-zones').oninput = e => {
@@ -303,9 +305,11 @@ export function showAppsEdit($view, code) {
     }
     const kept = new Set(rows.map(r => r.id).filter(Boolean));
     const orphan = new Map();                                   // поверхность → освободившаяся запись
-    for (const a of p.apps) if (!kept.has(a.id)) orphan.set(a.surface_id, [...(orphan.get(a.surface_id) || []), a.id]);
+    for (const a of p.apps) if (!kept.has(a.id)) orphan.set(a.surface_id, [...(orphan.get(a.surface_id) || []), a]);
     for (const r of rows) if (!r.id && orphan.get(r.surface_id)?.length) {
-      r.id = orphan.get(r.surface_id).shift();
+      const list = orphan.get(r.surface_id);
+      const i = Math.max(0, list.findIndex(a => a.function_code === r.function_code));   // сначала та же функция
+      r.id = list.splice(i, 1)[0].id;
     }
 
     $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
