@@ -1,0 +1,439 @@
+// WWDC · «Знания» (kb.js, 0.32): производители, магазины, каналы и сайты, цены.
+// Нужен 24_knowledge.sql (channels, kb_links; у brands — url, note; у prices — unit, наличие в магазине).
+// Решено с пользователем 19.12:
+//   * вносят и правят владелец и модераторы, друг смотрит;
+//   * запись — название, ссылка, заметка; под ней «интересное»: коротко + ссылка («ролик про RW — линк»);
+//   * производитель = бренд (тот же, что в форме средства), линейки не вносятся;
+//   * в «Ценах» — все средства системы; нет цены — «цены нет», работе не мешает;
+//   * у цены: единица мл / г (г — «за кг»), наличие в магазине (есть / нет сейчас / нет вообще;
+//     у «нет вообще» цены может не быть), артикул необязателен, дата = когда проверены цена и наличие.
+// В карточке средства — «Где купить» (mountPrices): от дешёвого литра; «нет вообще» — внизу.
+// Решено Claude по умолчанию: удалить канал — только владелец (как всё общее); магазин и бренд
+// из «Знаний» не удаляются (на них держатся цены, средства, заказы); «интересное» и цены убирают
+// и модераторы (права — в 24); ссылка без http(s):// получает https:// сама.
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const ruDate = d => { if (!d) return ''; const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ru-RU', { timeZone: 'Europe/Riga' }); };
+const today = () => { const x = new Date(); return new Date(x.getTime() - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const eur = n => n == null ? '' : Number(n).toFixed(2).replace('.', ',') + ' €';
+const num = s => { const t = String(s ?? '').trim().replace(',', '.'); return t === '' ? null : Number(t); };
+const fixUrl = s => { const t = String(s ?? '').trim(); return !t ? null : /^https?:\/\//i.test(t) ? t : 'https://' + t.replace(/^\/+/, ''); };
+const okUrl = s => !s || /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(s);
+const KINDS = ['YouTube', 'сайт', 'прочее'];
+const STOCK = ['есть', 'нет сейчас', 'нет вообще'];
+const SECT = [['', 'Производители'], ['shops', 'Магазины'], ['channels', 'Каналы и сайты'], ['prices', 'Цены']];
+
+export function volText(v, unit) {
+  if (v == null) return '';
+  if (unit === 'г') return v >= 1000 && v % 100 === 0 ? String(v / 1000).replace('.', ',') + ' кг' : v + ' г';
+  return v >= 1000 && v % 100 === 0 ? String(v / 1000).replace('.', ',') + ' л' : v + ' мл';
+}
+const perText = r => r.per_l_eur == null ? '' : eur(r.per_l_eur) + (r.unit === 'г' ? '/кг' : '/л');
+
+const ctx = { sb: null, all: null, role: null, db: () => null, go: h => { location.hash = h; } };
+export function setKbCtx(c) { Object.assign(ctx, c); }
+const isEditor = () => ['владелец', 'модератор'].includes(ctx.role);
+
+// ---------------------------------------------------------------- несохранённое
+let dirty = () => false;
+export function kbCanLeave() {
+  if (!dirty()) return true;
+  if (!confirm('Правка не сохранена. Уйти и потерять её?')) return false;
+  dirty = () => false;
+  return true;
+}
+window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------------------------------------------------------------- данные
+// Без 24_knowledge.sql: нет channels / kb_links — «Знания» показывают производителей и магазины, правка выключена.
+async function load() {
+  const soft = p => p.catch(() => null);
+  const [brands, sups, prices, chans, links] = await Promise.all([
+    ctx.all('brands'), ctx.all('suppliers'), ctx.all('prices'), soft(ctx.all('channels')), soft(ctx.all('kb_links'))
+  ]);
+  const has24 = !!chans && !!links && brands.every(b => 'url' in b);
+  for (const r of prices) if (!r.unit) r.unit = 'мл';
+  return { brands, sups, prices, chans: chans || [], links: links || [], has24 };
+}
+
+// цены одного средства: с ценой — по цене за литр (кг), потом «нет вообще»
+function sortPrices(rows, supName) {
+  return [...rows].sort((a, b) =>
+    (a.stock === 'нет вообще') - (b.stock === 'нет вообще') ||
+    (a.per_l_eur == null) - (b.per_l_eur == null) ||
+    (a.unit === b.unit ? 0 : a.unit === 'мл' ? -1 : 1) ||
+    (a.per_l_eur ?? 0) - (b.per_l_eur ?? 0) ||
+    String(supName(a)).localeCompare(String(supName(b)), 'ru'));
+}
+
+function priceRow(r, label, canEdit) {
+  const gone = r.stock === 'нет вообще';
+  return `<li class="kb-pr${gone ? ' gone' : ''}" data-pid="${r.id}">
+    <span class="kb-ps">${label}</span>
+    ${gone ? '<span class="muted">не продаёт</span>' : `
+      <span>${esc(volText(r.volume_ml, r.unit))}</span>
+      <b>${esc(eur(r.price_eur))}</b>
+      <span class="muted">${esc(perText(r))}</span>
+      ${r.stock === 'нет сейчас' ? '<span class="kb-st">нет сейчас</span>' : r.stock === 'есть' ? '<span class="muted">есть</span>' : ''}`}
+    ${r.sku ? `<span class="muted">арт. ${esc(r.sku)}</span>` : ''}
+    ${r.url ? `<a class="muted" href="${esc(r.url)}" target="_blank" rel="noopener">ссылка</a>` : ''}
+    ${r.price_date ? `<span class="muted">${esc(ruDate(r.price_date))}</span>` : ''}
+    ${canEdit ? '<button type="button" class="link kb-ped">править</button>' : ''}
+  </li>`;
+}
+
+// ---------------------------------------------------------------- страница «Знания»
+let state = null;           // { data, sect, open: {kind,id} | null, filter }
+
+export async function showKb($v, sect = '') {
+  dirty = () => false;
+  $v.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  let data;
+  try { data = await load(); }
+  catch (e) { $v.innerHTML = `<div class="notice"><h2>Не загрузилось</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  state = { data, sect, filter: state?.filter || 'all' };
+  draw($v);
+}
+
+function draw($v, msg = '') {
+  const { data, sect } = state;
+  const ed = isEditor() && data.has24;
+  const counts = { '': data.brands.length, shops: data.sups.filter(s => !s.archived_at).length, channels: data.chans.length,
+    prices: (ctx.db()?.list || []).filter(p => !p.archived_at).length };
+  const tabs = SECT.map(([k, t]) => `<a href="#/kb${k ? '/' + k : ''}"${k === sect ? ' class="on"' : ''}>${t} · ${counts[k]}</a>`).join('');
+  const body = sect === 'shops' ? shopsHtml(ed) : sect === 'channels' ? channelsHtml(ed) : sect === 'prices' ? pricesHtml(ed) : brandsHtml(ed);
+  $v.innerHTML = `<div class="kb">
+    <h1 class="ph">Знания</h1>
+    <nav class="kinds kb-tabs">${tabs}</nav>
+    ${!data.has24 ? `<div class="cwarn">В базе ещё нет «Знаний»: запустить <b>24_knowledge.sql</b> (SQL Editor, роль postgres). До этого — только просмотр${ctx.role === 'друг' ? '' : ', правка выключена'}.</div>` : ''}
+    ${msg ? `<div class="flash">${msg}</div>` : ''}
+    ${body}
+    <div class="err" id="kb-err"></div>
+  </div>`;
+  bind($v);
+}
+
+// «интересное» под записью
+function linksHtml(field, id, ed) {
+  const rows = state.data.links.filter(l => l[field] === id).sort((a, b) => a.id - b.id);
+  return `<ul class="kb-links">${rows.map(l => `<li>
+      <span>${esc(l.body)}</span>${l.url ? ` — <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(shortUrl(l.url))}</a>` : ''}
+      ${ed ? `<button type="button" class="link kb-ldel" data-lid="${l.id}" title="убрать">✕</button>` : ''}</li>`).join('')}</ul>
+    ${ed ? `<button type="button" class="link kb-ladd" data-f="${field}" data-id="${id}">+ интересное</button>` : ''}
+    <div class="kb-slot" data-slot="l-${field}-${id}"></div>`;
+}
+const shortUrl = u => String(u).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '').slice(0, 60);
+const nameLink = (name, url) => url ? `<a class="kb-n" href="${esc(url)}" target="_blank" rel="noopener">${esc(name)}</a>` : `<span class="kb-n">${esc(name)}</span>`;
+
+function brandsHtml(ed) {
+  const prods = ctx.db()?.list || [];
+  const list = [...state.data.brands].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  return `${ed ? '<div class="kb-top"><button type="button" class="btn ghost small" id="kb-new" data-kind="brand">+ производитель</button><div class="kb-slot" data-slot="new"></div></div>' : ''}
+    <ul class="kb-list">${list.map(b => {
+      const n = prods.filter(p => p.brand_id === b.id && !p.archived_at).length;
+      return `<li class="kb-e" id="kb-b${b.id}">
+        <div class="kb-h">${nameLink(b.name, b.url)}${b.full_name ? ` <span class="muted">${esc(b.full_name)}</span>` : ''}
+          <span class="muted">· ${n ? `<a href="#/cat" data-q="${esc(b.name)}" class="kb-cat">средств в базе: ${n}</a>` : 'в базе средств нет'}</span>
+          ${!b.url ? '<span class="muted">· сайт не указан</span>' : ''}
+          ${ed ? `<button type="button" class="link kb-ed" data-kind="brand" data-id="${b.id}">править</button>` : ''}</div>
+        ${b.note ? `<div class="text kb-note">${esc(b.note)}</div>` : ''}
+        <div class="kb-slot" data-slot="e-brand-${b.id}"></div>
+        ${state.data.has24 ? linksHtml('brand_id', b.id, ed) : ''}
+      </li>`; }).join('')}</ul>`;
+}
+
+function shopsHtml(ed) {
+  const prods = new Map((ctx.db()?.list || []).map(p => [p.id, p]));
+  const list = state.data.sups.filter(s => !s.archived_at).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  return `${ed ? '<div class="kb-top"><button type="button" class="btn ghost small" id="kb-new" data-kind="shop">+ магазин</button><div class="kb-slot" data-slot="new"></div></div>' : ''}
+    ${list.length ? '' : '<p class="muted">Магазинов пока нет.</p>'}
+    <ul class="kb-list">${list.map(s => {
+      const pr = state.data.prices.filter(r => r.supplier_id === s.id && prods.has(r.product_id))
+        .sort((a, b) => prods.get(a.product_id).name.localeCompare(prods.get(b.product_id).name, 'ru'));
+      return `<li class="kb-e" id="kb-s${s.id}">
+        <div class="kb-h">${nameLink(s.name, s.url)}
+          ${s.free_shipping_from != null ? `<span class="muted">· бесплатная доставка от ${esc(eur(s.free_shipping_from))}</span>` : ''}
+          ${ed ? `<button type="button" class="link kb-ed" data-kind="shop" data-id="${s.id}">править</button>` : ''}</div>
+        ${s.contact ? `<div class="muted kb-note">${esc(s.contact)}</div>` : ''}
+        ${s.note ? `<div class="text kb-note">${esc(s.note)}</div>` : ''}
+        <div class="kb-slot" data-slot="e-shop-${s.id}"></div>
+        <details class="kb-det"${state.open === 's' + s.id ? ' open' : ''} data-open="s${s.id}"><summary>Цены · ${pr.length}</summary>
+          <ul class="kb-prices">${pr.map(r => priceRow(r, `<a href="#/p/${esc(prods.get(r.product_id).code)}">${esc(prods.get(r.product_id).name)}</a>`, ed)).join('')}</ul>
+          ${ed ? `<button type="button" class="link kb-padd" data-sup="${s.id}">+ цена</button>` : ''}
+          <div class="kb-slot" data-slot="p-s${s.id}"></div>
+        </details>
+        ${state.data.has24 ? linksHtml('supplier_id', s.id, ed) : ''}
+      </li>`; }).join('')}</ul>`;
+}
+
+function channelsHtml(ed) {
+  const list = [...state.data.chans].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.name.localeCompare(b.name, 'ru'));
+  return `${ed ? '<div class="kb-top"><button type="button" class="btn ghost small" id="kb-new" data-kind="channel">+ канал или сайт</button><div class="kb-slot" data-slot="new"></div></div>' : ''}
+    ${list.length ? '' : `<p class="muted">${state.data.has24 ? 'Каналов и сайтов пока нет.' : ''}</p>`}
+    <ul class="kb-list">${list.map(c => `<li class="kb-e" id="kb-c${c.id}">
+        <div class="kb-h"><span class="badge muted-b">${esc(c.kind)}</span>${nameLink(c.name, c.url)}
+          ${ed ? `<button type="button" class="link kb-ed" data-kind="channel" data-id="${c.id}">править</button>` : ''}</div>
+        ${c.note ? `<div class="text kb-note">${esc(c.note)}</div>` : ''}
+        <div class="kb-slot" data-slot="e-channel-${c.id}"></div>
+        ${linksHtml('channel_id', c.id, ed)}
+      </li>`).join('')}</ul>`;
+}
+
+function pricesHtml(ed) {
+  const sup = new Map(state.data.sups.map(s => [s.id, s]));
+  const by = new Map();
+  for (const r of state.data.prices) { if (!by.has(r.product_id)) by.set(r.product_id, []); by.get(r.product_id).push(r); }
+  const all = (ctx.db()?.list || []).filter(p => !p.archived_at);
+  const none = all.filter(p => !(by.get(p.id) || []).some(r => r.price_eur != null));
+  const list = state.filter === 'none' ? none : all;
+  const supName = r => sup.get(r.supplier_id)?.name || '—';
+  return `<div class="chips kb-f">
+      <button type="button" class="code${state.filter === 'all' ? ' on' : ''}" data-flt="all">все · ${all.length}</button>
+      <button type="button" class="code${state.filter === 'none' ? ' on' : ''}" data-flt="none">без цен · ${none.length}</button>
+    </div>
+    <ul class="kb-list">${list.map(p => {
+      const rows = sortPrices(by.get(p.id) || [], supName);
+      return `<li class="kb-e">
+        <div class="kb-h"><a class="kb-n" href="#/p/${esc(p.code)}">${esc(p.name)}</a></div>
+        ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, nameLink(supName(r), sup.get(r.supplier_id)?.url), ed)).join('')}</ul>`
+          : '<div class="muted kb-note">цены нет</div>'}
+        ${ed ? `<button type="button" class="link kb-padd" data-prod="${p.id}">+ цена</button>` : ''}
+        <div class="kb-slot" data-slot="p-p${p.id}"></div>
+      </li>`; }).join('')}</ul>`;
+}
+
+// ---------------------------------------------------------------- действия
+function bind($v) {
+  const $err = $v.querySelector('#kb-err');
+  const slot = k => $v.querySelector(`[data-slot="${k}"]`);
+  const busy = () => { if (dirty()) { $err.textContent = 'Сначала сохраните или отмените открытую правку.'; return true; } $err.textContent = ''; return false; };
+  const after = async msg => { dirty = () => false; try { state.data = await load(); } catch (e) { $err.textContent = e.message; return; } draw($v, msg); };
+
+  $v.querySelectorAll('[data-flt]').forEach(b => b.onclick = () => { state.filter = b.dataset.flt; draw($v); });
+  $v.querySelectorAll('details[data-open]').forEach(d => d.ontoggle = () => { if (d.open) state.open = d.dataset.open; else if (state.open === d.dataset.open) state.open = null; });
+  $v.querySelectorAll('.kb-cat').forEach(a => a.onclick = () => { try { sessionStorage.setItem('wwdc.catq', a.dataset.q); } catch {} });
+
+  const $new = $v.querySelector('#kb-new');
+  if ($new) $new.onclick = () => { if (busy()) return; entryForm(slot('new'), $new.dataset.kind, null, after); };
+  $v.querySelectorAll('.kb-ed').forEach(b => b.onclick = () => {
+    if (busy()) return;
+    const k = b.dataset.kind, id = +b.dataset.id;
+    const row = (k === 'brand' ? state.data.brands : k === 'shop' ? state.data.sups : state.data.chans).find(x => x.id === id);
+    entryForm(slot(`e-${k}-${id}`), k, row, after);
+  });
+  $v.querySelectorAll('.kb-ladd').forEach(b => b.onclick = () => {
+    if (busy()) return;
+    linkForm(slot(`l-${b.dataset.f}-${b.dataset.id}`), b.dataset.f, +b.dataset.id, after);
+  });
+  $v.querySelectorAll('.kb-ldel').forEach(b => b.onclick = async () => {
+    const l = state.data.links.find(x => x.id === +b.dataset.lid);
+    if (!confirm(`Убрать «${l.body}»?`)) return;
+    const { data, error } = await ctx.sb.from('kb_links').delete().eq('id', l.id).select('id');
+    if (error || !data?.length) { $err.textContent = 'Не убралось: ' + (error?.message || 'база не дала'); return; }
+    after('Убрано.');
+  });
+  $v.querySelectorAll('.kb-padd').forEach(b => b.onclick = () => {
+    if (busy()) return;
+    const sup = b.dataset.sup ? +b.dataset.sup : null, prod = b.dataset.prod ? +b.dataset.prod : null;
+    priceForm(slot(sup ? `p-s${sup}` : `p-p${prod}`), { supplier_id: sup, product_id: prod }, state.data, after);
+  });
+  $v.querySelectorAll('.kb-ped').forEach(b => b.onclick = () => {
+    if (busy()) return;
+    const r = state.data.prices.find(x => x.id === +b.closest('[data-pid]').dataset.pid);
+    const $s = b.closest('.kb-e').querySelector('[data-slot^="p-"]');
+    priceForm($s, r, state.data, after);
+  });
+}
+
+// ---------------------------------------------------------------- формы
+const val = ($f, id) => $f.querySelector('#' + id)?.value.trim() ?? '';
+function watch($f, read) {
+  const first = JSON.stringify(read());
+  dirty = () => $f.isConnected && JSON.stringify(read()) !== first;
+}
+function closeForm($slot) { dirty = () => false; $slot.innerHTML = ''; }
+
+function entryForm($slot, kind, row, after) {
+  const isNew = !row;
+  const title = { brand: isNew ? 'Новый производитель' : 'Производитель', shop: isNew ? 'Новый магазин' : 'Магазин', channel: isNew ? 'Новый канал или сайт' : 'Канал или сайт' }[kind];
+  $slot.innerHTML = `<form class="pedit cform kb-form" autocomplete="off">
+    <h2>${title}</h2>
+    ${kind === 'channel' ? `<label>Вид</label><div class="seg" id="f-kind">${KINDS.map(k => `<button type="button" data-k="${k}"${(row?.kind || 'YouTube') === k ? ' class="on"' : ''}>${k}</button>`).join('')}</div>` : ''}
+    ${kind !== 'brand' || isNew ? `<label for="f-name">Название</label><input type="text" id="f-name" maxlength="120" value="${esc(row?.name || '')}" placeholder="${kind === 'brand' ? 'Koch' : kind === 'shop' ? 'CarCare.lv' : 'Pan The Organizer'}">` : `<label>Название</label><div>${esc(row.name)} <span class="muted">— название и «полностью» правятся в форме средства</span></div>`}
+    ${kind === 'brand' && isNew ? `<label for="f-full">Полностью — если длиннее</label><input type="text" id="f-full" maxlength="120" placeholder="Koch-Chemie">` : ''}
+    <label for="f-url">${kind === 'channel' ? 'Ссылка' : 'Сайт'}</label><input type="text" id="f-url" maxlength="500" value="${esc(row?.url || '')}" placeholder="${kind === 'channel' ? 'youtube.com/@…' : 'example.com'}">
+    ${kind === 'shop' ? `<div class="two"><div><label for="f-free">Бесплатная доставка от, €</label><input type="text" id="f-free" inputmode="decimal" value="${row?.free_shipping_from ?? ''}" placeholder="50"></div>
+      <div><label for="f-cont">Контакт</label><input type="text" id="f-cont" maxlength="200" value="${esc(row?.contact || '')}"></div></div>` : ''}
+    <label for="f-note">Заметка</label><textarea id="f-note" rows="2" maxlength="2000">${esc(row?.note || '')}</textarea>
+    <div class="actions"><button class="btn small" type="submit">Сохранить</button><button class="btn ghost small" type="button" id="f-cancel">Отмена</button>
+      ${kind === 'channel' && row && ctx.role === 'владелец' ? '<button class="btn ghost small danger right" type="button" id="f-del">Удалить</button>' : ''}</div>
+    <div class="err" id="f-err"></div>
+  </form>`;
+  const $f = $slot.querySelector('form');
+  let k = row?.kind || 'YouTube';
+  $f.querySelectorAll('#f-kind button').forEach(b => b.onclick = () => { k = b.dataset.k; $f.querySelectorAll('#f-kind button').forEach(x => x.classList.toggle('on', x === b)); });
+  const read = () => {
+    const o = { url: fixUrl(val($f, 'f-url')), note: val($f, 'f-note') || null };
+    if (kind !== 'brand' || isNew) o.name = val($f, 'f-name');
+    if (kind === 'brand' && isNew) o.full_name = val($f, 'f-full') || null;
+    if (kind === 'shop') { o.free_shipping_from = num(val($f, 'f-free')); o.contact = val($f, 'f-cont') || null; }
+    if (kind === 'channel') o.kind = k;
+    return o;
+  };
+  watch($f, read);
+  ($f.querySelector('#f-name') || $f.querySelector('#f-url')).focus();
+  $f.querySelector('#f-cancel').onclick = () => closeForm($slot);
+  const $del = $f.querySelector('#f-del');
+  if ($del) $del.onclick = async () => {
+    const n = state.data.links.filter(l => l.channel_id === row.id).length;
+    if (!confirm(`Удалить «${row.name}»${n ? ` и его «интересное» (${n})` : ''}?`)) return;
+    const { data, error } = await ctx.sb.from('channels').delete().eq('id', row.id).select('id');
+    if (error || !data?.length) { $f.querySelector('#f-err').textContent = 'Не удалилось: ' + (error?.message || 'база не дала'); return; }
+    after(`«${esc(row.name)}» удалён.`);
+  };
+  $f.onsubmit = async ev => {
+    ev.preventDefault();
+    const o = read(), $e = $f.querySelector('#f-err');
+    if ('name' in o && !o.name) { $e.textContent = 'Нужно название.'; return; }
+    if (!okUrl(o.url)) { $e.textContent = 'Ссылка не похожа на адрес сайта.'; return; }
+    if (kind === 'shop' && (Number.isNaN(o.free_shipping_from) || o.free_shipping_from < 0)) { $e.textContent = 'Доставка — сумма в евро (50 или 49,90).'; return; }
+    if (!isNew && !dirty()) return closeForm($slot);
+    const table = { brand: 'brands', shop: 'suppliers', channel: 'channels' }[kind];
+    const $b = $f.querySelector('[type=submit]'); $b.disabled = true; $b.textContent = 'Сохраняю…';
+    const { error } = isNew ? await ctx.sb.from(table).insert(o) : await ctx.sb.from(table).update(o).eq('id', row.id);
+    if (error) {
+      $b.disabled = false; $b.textContent = 'Сохранить';
+      $e.textContent = error.code === '23505' ? `«${o.name}» уже есть.` : 'Не сохранилось: ' + error.message;
+      return;
+    }
+    after(isNew ? `«${esc(o.name)}» добавлен.` : 'Сохранено.');
+  };
+}
+
+function linkForm($slot, field, id, after) {
+  $slot.innerHTML = `<form class="pedit cform kb-form" autocomplete="off">
+    <label for="l-body">Что интересного</label><input type="text" id="l-body" maxlength="300" placeholder="ролик про RW, разбор лестницы очистки…">
+    <label for="l-url">Ссылка</label><input type="text" id="l-url" maxlength="500" placeholder="youtu.be/…">
+    <div class="actions"><button class="btn small" type="submit">Добавить</button><button class="btn ghost small" type="button" id="l-cancel">Отмена</button></div>
+    <div class="err" id="l-err"></div>
+  </form>`;
+  const $f = $slot.querySelector('form');
+  const read = () => ({ body: val($f, 'l-body'), url: fixUrl(val($f, 'l-url')) });
+  watch($f, read);
+  $f.querySelector('#l-body').focus();
+  $f.querySelector('#l-cancel').onclick = () => closeForm($slot);
+  $f.onsubmit = async ev => {
+    ev.preventDefault();
+    const o = read(), $e = $f.querySelector('#l-err');
+    if (!o.body) { $e.textContent = 'Напишите коротко, что там.'; return; }
+    if (!okUrl(o.url)) { $e.textContent = 'Ссылка не похожа на адрес сайта.'; return; }
+    const { error } = await ctx.sb.from('kb_links').insert({ ...o, [field]: id });
+    if (error) { $e.textContent = 'Не сохранилось: ' + error.message; return; }
+    after('Добавлено.');
+  };
+}
+
+// цена: из магазина (выбрать средство), из средства (выбрать магазин) или правка строки
+function priceForm($slot, cur, data, after) {
+  const isNew = !cur.id;
+  const prods = (ctx.db()?.list || []).filter(p => !p.archived_at || p.id === cur.product_id);
+  const sups = data.sups.filter(s => !s.archived_at || s.id === cur.supplier_id).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const fixProd = !isNew || cur.product_id, fixSup = !isNew || cur.supplier_id;
+  const pName = prods.find(p => p.id === cur.product_id)?.name, sName = sups.find(s => s.id === cur.supplier_id)?.name;
+  $slot.innerHTML = `<form class="pedit cform kb-form kb-pform" autocomplete="off">
+    <h2>${isNew ? 'Новая цена' : 'Цена'}</h2>
+    ${fixProd ? `<div class="muted">${esc(pName || '')}${fixSup ? ' · ' + esc(sName || '') : ''}</div>` : `<label for="p-prod">Средство</label>
+      <select id="p-prod" class="full"><option value="">— выбрать —</option>${prods.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>`}
+    ${fixSup && !fixProd ? `<div class="muted">${esc(sName || '')}</div>` : ''}
+    ${!fixSup ? `<label for="p-sup">Магазин</label><select id="p-sup"><option value="">— выбрать —</option>${sups.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>` : ''}
+    <label>Наличие в магазине</label>
+    <div class="seg" id="p-stock"><button type="button" data-s="">не отмечено</button>${STOCK.map(s => `<button type="button" data-s="${s}">${s}</button>`).join('')}</div>
+    <div class="kb-pnum">
+      <div><label for="p-vol">Объём</label><span class="kb-inl"><input type="text" id="p-vol" inputmode="numeric" value="${cur.volume_ml ?? ''}" placeholder="1000">
+        <select id="p-unit"><option${cur.unit !== 'г' ? ' selected' : ''}>мл</option><option${cur.unit === 'г' ? ' selected' : ''}>г</option></select></span></div>
+      <div><label for="p-price">Цена, €</label><input type="text" id="p-price" inputmode="decimal" value="${cur.price_eur != null ? String(cur.price_eur).replace('.', ',') : ''}" placeholder="8,60"></div>
+      <div><label for="p-date">Проверено</label><input type="date" id="p-date" value="${esc(cur.price_date || (isNew ? today() : ''))}"></div>
+    </div>
+    <div class="hint" id="p-hint"></div>
+    <div class="two"><div><label for="p-sku">Артикул <span class="muted">— необязательно</span></label><input type="text" id="p-sku" maxlength="80" value="${esc(cur.sku || '')}"></div>
+      <div><label for="p-url">Ссылка на товар</label><input type="text" id="p-url" maxlength="500" value="${esc(cur.url || '')}"></div></div>
+    <div class="actions"><button class="btn small" type="submit">Сохранить</button><button class="btn ghost small" type="button" id="p-cancel">Отмена</button>
+      ${!isNew ? '<button class="btn ghost small danger right" type="button" id="p-del">Убрать цену</button>' : ''}</div>
+    <div class="err" id="p-err"></div>
+  </form>`;
+  const $f = $slot.querySelector('form'), $ = id => $f.querySelector('#' + id);
+  let stock = cur.stock || '';
+  const paint = () => $f.querySelectorAll('#p-stock button').forEach(b => b.classList.toggle('on', b.dataset.s === stock));
+  const read = () => ({
+    product_id: fixProd ? cur.product_id : +($('p-prod').value) || null,
+    supplier_id: fixSup ? cur.supplier_id : +($('p-sup').value) || null,
+    stock: stock || null, volume_ml: num(val($f, 'p-vol')), unit: $('p-unit').value, price_eur: num(val($f, 'p-price')),
+    price_date: $('p-date').value || null, sku: val($f, 'p-sku') || null, url: fixUrl(val($f, 'p-url'))
+  });
+  const hint = () => {
+    const o = read(); $('p-err').textContent = '';
+    $('p-hint').textContent = stock === 'нет вообще' ? 'Магазин это средство не продаёт — объём и цену можно не писать.'
+      : o.price_eur > 0 && o.volume_ml > 0 ? `= ${eur(Math.round(o.price_eur * 100000 / o.volume_ml) / 100)}${o.unit === 'г' ? '/кг' : '/л'}` : '';
+  };
+  $f.querySelectorAll('#p-stock button').forEach(b => b.onclick = () => { stock = b.dataset.s; paint(); hint(); });
+  $f.oninput = hint; $f.onchange = hint;
+  paint(); hint(); watch($f, read);
+  ($f.querySelector('select') || $('p-vol')).focus();
+  $('p-cancel').onclick = () => closeForm($slot);
+  const $del = $('p-del');
+  if ($del) $del.onclick = async () => {
+    if (!confirm('Убрать эту цену?')) return;
+    const { data: d, error } = await ctx.sb.from('prices').delete().eq('id', cur.id).select('id');
+    if (error || !d?.length) { $('p-err').textContent = 'Не убралось: ' + (error?.message || 'база не дала'); return; }
+    after('Цена убрана.');
+  };
+  $f.onsubmit = async ev => {
+    ev.preventDefault();
+    const o = read(), $e = $('p-err'), gone = o.stock === 'нет вообще';
+    if (!o.product_id) { $e.textContent = 'Выберите средство.'; return; }
+    if (!o.supplier_id) { $e.textContent = 'Выберите магазин.'; return; }
+    if (o.volume_ml != null && !(Number.isInteger(o.volume_ml) && o.volume_ml > 0)) { $e.textContent = 'Объём — целое число мл или г (1000, 500, 200).'; return; }
+    if (o.price_eur != null && !(o.price_eur >= 0 && o.price_eur < 1e6)) { $e.textContent = 'Цена — число в евро (8,60).'; return; }
+    if (!gone && (o.volume_ml == null || o.price_eur == null)) { $e.textContent = 'Нужны объём и цена (или наличие «нет вообще»).'; return; }
+    if (!okUrl(o.url)) { $e.textContent = 'Ссылка не похожа на адрес сайта.'; return; }
+    if (!isNew && !dirty()) return closeForm($slot);
+    const $b = $f.querySelector('[type=submit]'); $b.disabled = true; $b.textContent = 'Сохраняю…';
+    const { error } = isNew ? await ctx.sb.from('prices').insert(o) : await ctx.sb.from('prices').update(o).eq('id', cur.id);
+    if (error) {
+      $b.disabled = false; $b.textContent = 'Сохранить';
+      $e.textContent = error.code === '23505' ? 'Такая цена (средство, магазин, объём) уже есть — поправьте её.'
+        : /unit|stock|prices_need/.test(error.message) ? 'База старая: запустить 24_knowledge.sql.' : 'Не сохранилось: ' + error.message;
+      return;
+    }
+    after('Цена сохранена.');
+  };
+}
+
+// ---------------------------------------------------------------- «Где купить» в карточке средства
+export async function mountPrices($box, p) {
+  const draw = async (msg = '') => {
+    let data;
+    try { data = await load(); } catch (e) { $box.innerHTML = `<div class="muted">Цены не загрузились: ${esc(e.message)}</div>`; return; }
+    const ed = isEditor() && data.has24;
+    const sup = new Map(data.sups.map(s => [s.id, s]));
+    const supName = r => sup.get(r.supplier_id)?.name || '—';
+    const rows = sortPrices(data.prices.filter(r => r.product_id === p.id), supName);
+    $box.innerHTML = `${msg ? `<div class="flash">${msg}</div>` : ''}
+      ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, nameLink(supName(r), sup.get(r.supplier_id)?.url), ed)).join('')}</ul>`
+        : '<div class="muted">Цен пока нет.</div>'}
+      ${ed ? '<button type="button" class="link kb-padd">+ цена</button>' : ''}
+      <div class="kb-slot"></div>
+      <div class="err" id="kb-perr"></div>`;
+    const $slot = $box.querySelector('.kb-slot');
+    const after = async m => { dirty = () => false; await draw(m); };
+    const busy = () => { if (dirty()) { $box.querySelector('#kb-perr').textContent = 'Сначала сохраните или отмените открытую правку.'; return true; } return false; };
+    const $add = $box.querySelector('.kb-padd');
+    if ($add) $add.onclick = () => { if (!busy()) priceForm($slot, { product_id: p.id }, data, after); };
+    $box.querySelectorAll('.kb-ped').forEach(b => b.onclick = () => {
+      if (busy()) return;
+      priceForm($slot, data.prices.find(x => x.id === +b.closest('[data-pid]').dataset.pid), data, after);
+    });
+  };
+  dirty = () => false;
+  await draw();
+}

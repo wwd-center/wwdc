@@ -20,6 +20,7 @@
 // 0.23: участники (members.js, #/members — владелец) без своей почты: заводит владелец через серверную функцию members-admin; «Профиль» (#/me) — сменить пароль.
 // 0.24: отзывы (rev.js) — свои в карточке средства.
 // 0.25: «Мои пропорции» (myratio.js, #/p/<код>/my) — своя пропорция поверх строки «Применения»; действует везде (карточка, «Подбор», «Чем», чек-лист, стена), список — в Профиле.
+// 0.32: «Знания» (kb.js, #/kb) — производители, магазины, каналы и сайты, цены; «Где купить» в карточке средства (нужен 24_knowledge.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -41,6 +42,7 @@ import { showPick } from './pick.js';
 import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
 import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword } from './members.js';
 import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios } from './myratio.js';
+import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
@@ -92,7 +94,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -154,6 +156,8 @@ async function enter() {
   setAppsCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setMyCtx({ sb: st.sb, uid: st.user.id, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setKbCtx({ sb: st.sb, all, role: me.role, db: () => st.db,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   reqReset(); setReqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, onCount: setReqBadge,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -318,7 +322,7 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const sect = h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
@@ -332,6 +336,7 @@ function route() {
   $view.replaceChildren($v);
   if (sect === 'home') return showHome();
   if (sect === 'members') return showMembers($v);
+  if (sect === 'kb') return showKb($v, (h.match(/^\/kb\/(shops|channels|prices)/) || [])[1] || '');
   if (sect === 'me') { showProfile($v); mountMyList($v.querySelector('.mbpage') || $v); return; }
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') return showShelf($v);
@@ -411,6 +416,8 @@ function showHome() {
 // ---------------------------------------------------------------- список
 function showList() {
   const f = st.filter, db = st.db;
+  // 0.32: из «Знаний» (средств бренда) — поиск по бренду, прочие фильтры сброшены
+  try { const q = sessionStorage.getItem('wwdc.catq'); if (q != null) { sessionStorage.removeItem('wwdc.catq'); Object.assign(f, { q, codes: [], shelf: false, gaps: false }); saveFilter(); } } catch {}
   // 0.27: «в работе» — у средства что-то «в процессе» или нет «Применения»; видят все
   for (const p of db.list) p.todo = productTodo(p);
   const nWip = db.list.filter(p => p.todo.length).length;
@@ -542,6 +549,7 @@ function showCard(code) {
       ${textSec('safety', 'Меры безопасности')}
 
       <div class="no-print">
+        <h2>Где купить <a class="h2link" href="#/kb/prices">все цены</a></h2><div id="pricebox"></div>
         <h2>Моя полка <a class="h2link" href="#/shelf">вся полка</a></h2><div id="shelfbox"></div>${groupHtml}
         <h2>Отзывы</h2><div id="revbox"></div>
       </div>
@@ -550,6 +558,7 @@ function showCard(code) {
   window.wwdcPrintName = wwdcPrintFile(p.code, p.changed_on);       // WWDC_<ред.>_koch-green-star
   mountShelfEditor(document.getElementById('shelfbox'), p);
   mountReviews(document.getElementById('revbox'), p);
+  mountPrices(document.getElementById('pricebox'), p);
   bindCardActions(p, document.getElementById('p-err'));
   window.scrollTo(0, 0);
 }

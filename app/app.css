@@ -717,3 +717,46 @@ table.apps td.r .base { display: block; color: var(--muted); font-weight: 400; f
 .pedit .covauto { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 6px 0 4px; line-height: 1.6; }
 .pedit .covauto .code { margin-right: 6px; }
 @media print { .facts dd.cover .covnote { color: #444; } }
+
+/* ---------------------------------------------------------------- «Знания» (kb.js, 0.32) */
+.kb h1.ph { font-size: 26px; margin: 4px 0 14px; }
+.kb-tabs { flex-wrap: wrap; gap: 6px 18px; margin-bottom: 14px; }
+.kb-top { margin: 0 0 8px; }
+.kb-list { list-style: none; margin: 0; padding: 0; }
+.kb-e { padding: 12px 0; border-top: 1px solid var(--line); }
+.kb-e:first-child { border-top: 0; }
+.kb-h { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.kb-h .badge { margin-right: 0; font-size: 12px; }
+.kb-n { font-weight: 600; font-size: 17px; }
+a.kb-n { text-decoration: none; }
+a.kb-n:hover { text-decoration: underline; }
+.kb-h .kb-cat { color: inherit; }
+.kb-h button.link { margin-left: auto; }
+.kb-note { margin-top: 4px; font-size: 15px; }
+.kb-links { list-style: none; margin: 6px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); font-size: 15px; }
+.kb-links:empty { display: none; }
+.kb-links li { padding: 2px 0; }
+.kb-links a { color: var(--muted); }
+.kb-ladd, .kb-padd { margin-top: 6px; }
+.kb-det { margin-top: 6px; }
+.kb-det summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.kb-prices { list-style: none; margin: 4px 0 0; padding: 0; }
+.kb-pr { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.kb-pr:last-child { border-bottom: 0; }
+.kb-pr.gone { color: var(--muted); }
+.kb-ps { min-width: 9em; font-weight: 600; }
+.kb-ps a { text-decoration: none; }
+.kb-ps a:hover { text-decoration: underline; }
+.kb-pr .kb-st { border: 1px solid #555; border-radius: 4px; padding: 0 5px; font-size: 13px; }
+.kb-pr .kb-ped { margin-left: auto; }
+.kb-form h2 { margin-top: 12px; }
+.kb-form .seg { flex-wrap: wrap; }
+.kb-pnum { display: grid; grid-template-columns: 1.3fr 1fr 1.2fr; gap: 0 12px; }
+.kb-inl { display: flex; gap: 6px; }
+.kb-inl input { min-width: 0; flex: 1; }
+.kb-inl select { min-width: 0; width: auto; }
+.kb-f { margin-bottom: 4px; }
+@media (max-width: 560px) {
+  .kb-pnum { grid-template-columns: 1fr 1fr; }
+  .kb-ps { min-width: 0; flex-basis: 100%; }
+}

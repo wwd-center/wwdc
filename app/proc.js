@@ -1,7 +1,8 @@
 // WWDC · процедуры (proc.js): список, карточка, печать; правка — владелец и модераторы (0.5).
 // Сохранение — одной функцией базы save_procedure (09_procedures_coverage_edit.sql): поля, шаги,
 // оборудование и привязка функция × поверхность — разом (0.6; до 0.6 привязка правилась только SQL). В архив / вернуть — редакторы, удалить — владелец.
-// Данные: procedures, procedure_steps, equipment + equipment_procedures, howtos, procedure_coverage.
+// Данные: procedures, procedure_steps, equipment + equipment_procedures, procedure_coverage.
+// 0.32: howtos убрана (24_knowledge.sql) — её заменило «интересное» в «Знаниях» (kb.js).
 // Привязка — функция × поверхность (не бутылка): «Чем» в карточке процедуры — средства, у которых
 // в «Применении» есть та же функция на той же поверхности; сначала с моей полки, по остроте (0.21).
 // В карточку средства (app.js) кладётся p.procs — процедуры, где средство подходит.
@@ -51,16 +52,15 @@ function ratioText(a) {                              // как в карточк
 }
 
 export async function loadProcedures(all, cat) {
-  const [procs, steps, eq, eqp, howtos, cov] = await Promise.all([
-    all('procedures'), all('procedure_steps'), all('equipment'), all('equipment_procedures'), all('howtos'),
+  const [procs, steps, eq, eqp, cov] = await Promise.all([
+    all('procedures'), all('procedure_steps'), all('equipment'), all('equipment_procedures'),
     all('procedure_coverage')
   ]);
-  const byId = new Map(procs.map(p => [p.id, Object.assign(p, { steps: [], equipment: [], howtos: [], cov: [] })]));
+  const byId = new Map(procs.map(p => [p.id, Object.assign(p, { steps: [], equipment: [], cov: [] })]));
   for (const c of cov) byId.get(c.procedure_id)?.cov.push(c);
   for (const s of steps) byId.get(s.procedure_id)?.steps.push(s);
   const eqById = new Map(eq.map(e => [e.id, e]));
   for (const l of eqp) { const p = byId.get(l.procedure_id), e = eqById.get(l.equipment_id); if (p && e) p.equipment.push(e); }
-  for (const h of howtos) byId.get(h.procedure_id)?.howtos.push(h);
   const list = [...byId.values()].filter(p => !p.archived_at).sort((a, b) => num(a.code) - num(b.code));
   const archived = [...byId.values()].filter(p => p.archived_at).sort((a, b) => num(a.code) - num(b.code));
   for (const p of archived) { p.steps.sort((a, b) => a.step_no - b.step_no); p.fns = []; p.using = []; }
@@ -205,7 +205,6 @@ function cardHtml(p, db) {
       ${usingHtml(p, db)}
       ${p.equipment.length ? `<h2>Оборудование</h2><ul class="eq">${p.equipment.map(e =>
         `<li>${esc(e.name)}${e.purpose ? ` <span class="muted">— ${esc(e.purpose)}</span>` : ''}</li>`).join('')}</ul>` : ''}
-      ${p.howtos.map(h => `<h2>${esc(h.title)}</h2><div class="text">${linkify(h.body, known)}</div>`).join('')}
       <div class="printfoot">WWDC · ${esc(p.code)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
     </article>`;
 }
