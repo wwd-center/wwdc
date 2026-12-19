@@ -709,3 +709,11 @@ table.apps td.r .base { display: block; color: var(--muted); font-weight: 400; f
 .appsedit .tlist .trow .meta { font-size: 13px; margin-top: 2px; }
 .appsedit .tlist .trow .btn { flex: none; }
 .appsedit .reqbox .rqtext { white-space: pre-wrap; margin-top: 4px; }
+
+/* 0.30 · «Покрывает» из привязки */
+.facts dd.cover > div + div { margin-top: 3px; }
+.facts dd.cover .code { margin-right: 6px; }
+.facts dd.cover .covnote { color: var(--muted); margin-top: 6px; }
+.pedit .covauto { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 6px 0 4px; line-height: 1.6; }
+.pedit .covauto .code { margin-right: 6px; }
+@media print { .facts dd.cover .covnote { color: #444; } }

@@ -23,6 +23,23 @@ function linkify(text, known) {
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
 const fnIdx = f => { const i = FN_ORDER.indexOf(f); return i < 0 ? 99 : i; };
+
+// 0.30: «Покрывает» — из привязки функция × поверхность (решено 19.12): строка на функцию,
+// «QDI — Салон: пластик, кожа; Багажник: пластик»; текст covers — только уточнение словами.
+export function coverLines(keys, surfaces, zoneOrder) {
+  const surf = new Map(surfaces.map(x => [x.id, x]));
+  const zi = z => { const i = zoneOrder.indexOf(z); return i < 0 ? 999 : i; };
+  const by = new Map();
+  for (const k of keys) {
+    const [fn, sid] = k.split('|'); const x = surf.get(+sid); if (!x) continue;
+    if (!by.has(fn)) by.set(fn, new Map());
+    const z = x.zone?.name || '—'; const m = by.get(fn);
+    if (!m.has(z)) m.set(z, []);
+    m.get(z).push(x.material?.name || '?');
+  }
+  return [...by].sort((a, b) => fnIdx(a[0]) - fnIdx(b[0])).map(([fn, m]) => ({ fn,
+    text: [...m].sort((a, b) => zi(a[0]) - zi(b[0])).map(([z, ms]) => `${z}: ${ms.sort((a, b) => a.localeCompare(b, 'ru')).join(', ')}`).join('; ') }));
+}
 const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
 function ratioText(a) {                              // как в карточке средства: от слабой к крепкой
   if (a.ratio_note) return a.ratio_note;
@@ -47,10 +64,11 @@ export async function loadProcedures(all, cat) {
   const list = [...byId.values()].filter(p => !p.archived_at).sort((a, b) => num(a.code) - num(b.code));
   const archived = [...byId.values()].filter(p => p.archived_at).sort((a, b) => num(a.code) - num(b.code));
   for (const p of archived) { p.steps.sort((a, b) => a.step_no - b.step_no); p.fns = []; p.using = []; }
+  for (const p of [...list, ...archived]) p.cover = coverLines(p.cov.map(c => c.function_code + '|' + c.surface_id), cat?.surfaces || [], cat?.zoneOrder || []);
   for (const p of list) {
     p.steps.sort((a, b) => a.step_no - b.step_no);
     p.equipment.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-    p.hay = norm([p.code, p.name, p.covers, p.needs, p.attention, ...p.steps.map(s => s.body),
+    p.hay = norm([p.code, p.name, p.covers, ...p.cover.map(c => c.fn + ' ' + c.text), p.needs, p.attention, ...p.steps.map(s => s.body),
       ...p.equipment.map(e => e.name)].filter(Boolean).join(' '));
   }
   // «Чем»: функция × поверхность процедуры → строки «Применения»
@@ -162,7 +180,7 @@ export function showProcList($view, db) {
     document.getElementById('pl').innerHTML = rows.length ? rows.map(p => `
       <li><a href="#/proc/${esc(p.code)}">
         <div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}${isTBA(p) ? '<span class="tag">TBA</span>' : ''}${p.status === 'проверено' ? '<span class="tag mine">проверено</span>' : ''}</div>
-        ${p.covers ? `<div class="meta">${esc(p.covers)}</div>` : ''}
+        ${p.cover?.length ? `<div class="meta">${p.cover.map(c => esc(c.fn + ' — ' + c.text)).join(' · ')}</div>` : p.covers ? `<div class="meta">${esc(p.covers)}</div>` : ''}
         ${onlyGaps ? todoLine(p.gaps, 'не готово') : ''}
       </a></li>`).join('') : '<li class="empty">Ничего не нашлось.</li>';
   }
@@ -171,12 +189,15 @@ export function showProcList($view, db) {
 // ---------------------------------------------------------------- карточка
 function cardHtml(p, db) {
   const known = db.byCode;
-  const facts = [['Покрывает', p.covers], ['Нужно', p.needs], ['Время', p.duration]].filter(([, v]) => v);
+  // «Покрывает»: строки из привязки (функция — зона: материалы), под ними — уточнение словами
+  const coverHtml = (p.cover || []).map(c => `<div><span class="code">${esc(c.fn)}</span> ${esc(c.text)}</div>`).join('')
+    + (p.covers ? `<div class="${p.cover?.length ? 'covnote' : ''}">${linkify(p.covers, known)}</div>` : '');
+  const facts = [['Покрывает', coverHtml, true], ['Нужно', p.needs], ['Время', p.duration]].filter(([, v]) => v);
   const tba = isTBA(p);
   return `<article class="card proc">
       <div class="pcodebig">${esc(p.code)}${p.archived_at ? ' <span class="badge no-print">в архиве</span>' : ''}${tba ? ' <span class="badge">TBA — текста пока нет</span>' : ''}${p.status === 'черновик' ? ' <span class="badge muted-b no-print">черновик</span>' : ''}</div>
       <h1>${esc(p.name)}</h1>
-      ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${linkify(v, known)}</dd>`).join('')}</dl>` : ''}
+      ${facts.length ? `<dl class="facts">${facts.map(([k, v, html]) => `<dt>${esc(k)}</dt><dd${html ? ' class="cover"' : ''}>${html ? v : linkify(v, known)}</dd>`).join('')}</dl>` : ''}
       ${p.attention ? (tba
         ? `<div class="todo"><b>Что заполнить:</b> ${linkify(p.attention, known)}</div>`
         : `<div class="careful">Внимание: ${linkify(p.attention, known)}</div>`) : ''}
@@ -297,8 +318,11 @@ export function showProcEdit($view, db, code) {
       <input type="text" id="f-name" value="${esc(f.name)}" required>
       <label for="f-status">Статус</label>
       <select id="f-status">${STATUSES.map(s => `<option${s === f.status ? ' selected' : ''}>${s}</option>`).join('')}</select>
-      <label for="f-covers">Покрывает <span class="muted">— словами, для человека; «Чем» считается по привязке функция × поверхность</span></label>
+      <label>Покрывает <span class="muted">— собирается из привязки функция × поверхность (внизу формы)</span></label>
+      <div class="covauto" id="f-covauto"></div>
+      <label for="f-covers">Уточнение словами <span class="muted">— необязательно; то, чего привязка не скажет («только сильно загрязнённые», «кроме перфорации»)</span></label>
       <textarea id="f-covers" rows="2">${esc(f.covers)}</textarea>
+      <div class="hint" id="f-covdup" hidden>Если текст только повторяет строки привязки (перенесён из AppSheet) — его можно стереть: на карточке он встаёт уточнением под ними.</div>
       <div class="two">
         <div><label for="f-needs">Нужно</label><textarea id="f-needs" rows="2">${esc(f.needs)}</textarea></div>
         <div><label for="f-duration">Время</label><input type="text" id="f-duration" value="${esc(f.duration)}" placeholder="40–60 мин"></div>
@@ -345,7 +369,7 @@ export function showProcEdit($view, db, code) {
   const fit = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
   ['f-covers', 'f-needs', 'f-att'].forEach(id => { const t = $(id); fit(t); t.addEventListener('input', () => fit(t)); });
   $('f-name').oninput = e => { f.name = e.target.value; };
-  $('f-covers').oninput = e => { f.covers = e.target.value; fit(e.target); };
+  $('f-covers').oninput = e => { f.covers = e.target.value; fit(e.target); covAuto(); };
   $('f-needs').oninput = e => { f.needs = e.target.value; fit(e.target); };
   $('f-duration').oninput = e => { f.duration = e.target.value; };
   $('f-att').oninput = e => { f.attention = e.target.value; fit(e.target); };
@@ -442,6 +466,7 @@ export function showProcEdit($view, db, code) {
       const k = fn + '|' + s.id, n = db.pairCount(k);
       return `<label class="check"><input type="checkbox" data-k="${esc(k)}"${f.cov.includes(k) ? ' checked' : ''}> ${esc(s.material?.name)} <span class="muted">· ${n}</span></label>`;
     }).join('') || '<span class="muted">В этой зоне поверхностей нет.</span>';
+    covAuto();
   }
   $('f-cov').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -454,6 +479,12 @@ export function showProcEdit($view, db, code) {
     f.cov = e.target.checked ? [...f.cov.filter(x => x !== k), k] : f.cov.filter(x => x !== k);
     drawCov();
   };
+  function covAuto() {
+    const ls = coverLines(f.cov, db.surfaces, db.zoneOrder);
+    $('f-covauto').innerHTML = ls.length ? ls.map(c => `<div><span class="code">${esc(c.fn)}</span> ${esc(c.text)}</div>`).join('')
+      : '<span class="muted">Привязки нет — внизу формы: функция → зона → материалы.</span>';
+    $('f-covdup').hidden = !(ls.length && f.covers.trim());
+  }
   $('f-cf').onchange = drawCov;
   $('f-cz').onchange = drawCov;
   drawCov();
