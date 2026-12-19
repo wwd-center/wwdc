@@ -11,6 +11,12 @@
 //   * строку, на которой у кого-то «своя пропорция», база убрать не даст (поправить — можно);
 //   * источник и «проверено» — служебное; если у материалов строки они разные и их не трогали — не трогаются;
 //   * «мл на 1 л» убран из базы (18_drop_ml_per_l.sql); таблицы замен и лестниц — тоже (19_strength.sql).
+// 0.29 (формы внесения, 19.12): «Взять строки у похожего средства» — функция → средство → «взять»:
+//   его строки этой функции встают в форму новыми строками (зоны, материалы, роль, пропорция, «словами»);
+//   острота, «начинать с», комментарий, источник, «проверено» — не берутся (это про то средство);
+//   места, где у этой функции строка уже есть, пропускаются; у RTU-средства строки ставятся RTU,
+//   у концентрата из RTU-образца — пропорция пустая. Блок открыт, пока «Применения» нет.
+//   Заявка «новое средство» с тем же названием — её текст сверху формы (чтобы не держать во вкладке).
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -130,6 +136,14 @@ export function showAppsEdit($view, code) {
         На одном месте (функция × материал зоны) — одна строка. Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.
         Острота — сравнение с другими средствами на этом месте: ${STR_MARK[1]} мягко, ${STR_MARK[2]} сильнее, ${STR_MARK[3]} жёстко — крайний случай («сначала смотри составы без ограничений»); пусто — не оценено. По ней строится лестница в чек-листе.</div>
       ${no19 ? '<div class="cwarn">В базе ещё нет остроты — сначала запустить 19_strength.sql, потом править.</div>' : ''}
+      <div id="a-req"></div>
+      <details class="tmpl" id="a-tmpl"${p.apps.length ? '' : ' open'}>
+        <summary>Взять строки у похожего средства</summary>
+        <div class="hint">Функция → средство → «взять»: его строки этой функции встанут в форму — зоны, материалы, роль, пропорция. Острота, «начинать с», комментарий, источник не берутся. Пропорции проверить по своей бутылке.</div>
+        <div class="codes" id="t-fns"></div>
+        <ul class="list tlist" id="t-list"></ul>
+        <div class="flash" id="t-done" hidden></div>
+      </details>
       <div class="asum muted" id="a-sum"></div>
       <div id="a-zones"></div>
       <div class="aadd">
@@ -279,6 +293,72 @@ export function showAppsEdit($view, code) {
     el?.scrollIntoView({ block: 'center' }); el?.querySelector('select')?.focus();
   }
   draw();
+
+  // ---------------------------------------------------------------- образец: строки похожего средства
+  const others = db.list.filter(x => x !== p && !x.archived_at && x.apps.length);
+  const fnCount = new Map();
+  for (const x of others) for (const c of new Set(x.apps.map(a => a.function_code))) fnCount.set(c, (fnCount.get(c) || 0) + 1);
+  let tFn = p.apps.length ? '' : (p.codes?.[0] || '');
+  const appGroups = (x, fn) => {                                // строки средства по функции → как на карточке
+    const m = new Map();
+    for (const a0 of x.apps.filter(a => a.function_code === fn)) {
+      const a = a0.base ? { ...a0, ...a0.base } : a0;
+      const zid = a.surface?.zone?.id ?? 0;
+      const key = [zid, a.role, a.is_rtu, a.ratio_weak ?? '', a.ratio_strong ?? '', a.ratio_note ?? ''].join('|');
+      if (!m.has(key)) m.set(key, { zid, role: a.role, rtu: !!a.is_rtu, w: a.ratio_weak, s: a.ratio_strong, note: a.ratio_note || '', sids: [] });
+      m.get(key).sids.push(a.surface_id);
+    }
+    return [...m.values()].sort((a, b) => zoneRank(a.zid) - zoneRank(b.zid) || ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
+  };
+  const tShort = g => `${zoneName(g.zid)}: ${g.sids.map(sid => surfById.get(sid)?.material?.name).filter(Boolean).join(', ')} — ${
+    g.rtu ? (g.note || 'RTU') : ratioPreview({ rtu: false, w: g.w ?? '', s: g.s ?? '', note: g.note })}${g.role === 'допустимый' ? ' (доп.)' : ''}`;
+  function drawTmpl() {
+    $('t-fns').innerHTML = [...fnCount].sort((a, b) => fnIdx(a[0]) - fnIdx(b[0])).map(([c, n]) =>
+      `<button type="button" class="code${c === tFn ? ' on' : ''}" data-tf="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)} · ${n}</button>`).join('');
+    if (!tFn) { $('t-list').innerHTML = '<li class="empty">Выберите функцию.</li>'; return; }
+    const same = x => (x.form === p.form ? 0 : 1);
+    const list = others.filter(x => x.apps.some(a => a.function_code === tFn))
+      .sort((a, b) => same(a) - same(b) || a.name.localeCompare(b.name, 'ru'));
+    $('t-list').innerHTML = list.map(x => `<li class="trow">
+        <div><div class="name">${esc(x.name)}${x.form !== p.form ? ` <span class="muted small">· ${x.form === 'Концентрат' ? 'концентрат' : 'RTU'}</span>` : ''}</div>
+          <div class="meta">${appGroups(x, tFn).map(g => esc(tShort(g))).join('<br>')}</div></div>
+        <button type="button" class="btn ghost small" data-take="${x.id}">взять</button></li>`).join('');
+  }
+  $('t-fns').onclick = e => { const b = e.target.closest('[data-tf]'); if (!b) return; tFn = b.dataset.tf === tFn ? '' : b.dataset.tf; drawTmpl(); };
+  $('t-list').onclick = e => {
+    const b = e.target.closest('[data-take]'); if (!b) return;
+    const x = others.find(o => o.id === +b.dataset.take); if (!x) return;
+    const taken = new Set(f.groups.filter(g => g.fn === tFn).flatMap(g => [...g.surf.keys()]));
+    let n = 0, skipped = 0;
+    for (const t of appGroups(x, tFn)) {
+      const sids = t.sids.filter(sid => !taken.has(sid) && !surfById.get(sid)?.archived);
+      skipped += t.sids.length - sids.length;
+      if (!sids.length) continue;
+      const rtu = isRtuProd;                                 // у RTU-средства — RTU, у концентрата — пропорция
+      const fromRtu = !isRtuProd && t.rtu;
+      const g = { k: ++seq, zid: t.zid, fn: tFn, role: t.role, str: '', rtu,
+        w: rtu || fromRtu || t.w == null ? '' : String(t.w), s: rtu || fromRtu || t.s == null ? '' : String(t.s),
+        note: rtu || fromRtu ? '' : t.note, start: '', comment: '', src: '', ver: false, surf: new Map(sids.map(sid => [sid, null])) };
+      f.groups.push(g); sids.forEach(sid => taken.add(sid)); n++;
+    }
+    f.groups.sort(ord); draw();
+    const $d = $('t-done'); $d.hidden = false;
+    $d.textContent = n ? `Взято из «${x.name}»: ${tFn}, строк ${n}${skipped ? `; ${skipped} мест пропущено — у ${tFn} там строка уже есть` : ''}. Проверьте пропорции и материалы, потом «Сохранить».`
+      : `Ничего не взято: у ${tFn} все эти места уже есть в форме.`;
+  };
+  drawTmpl();
+
+  // ---------------------------------------------------------------- заявка с тем же названием — её текст сверху
+  (async () => {
+    const lc = v => String(v || '').trim().toLowerCase();
+    const { data } = await ctx.sb.from('requests').select('id, status, body, payload').eq('kind', 'новое средство');
+    if (!data || !document.body.contains(form)) return;
+    const names = new Set([lc(p.name), lc(p.title)].filter(Boolean));
+    const r = data.filter(q => q.payload && (names.has(lc(q.payload.name)) || names.has(lc(`${q.payload.maker || ''} ${q.payload.name || ''}`))))
+      .sort((a, b) => (a.status === 'на рассмотрении' ? 0 : 1) - (b.status === 'на рассмотрении' ? 0 : 1) || b.id - a.id)[0];
+    if (r) $('a-req').innerHTML = `<div class="flash reqbox"><a href="#/req/${r.id}">Заявка № ${r.id}</a> <span class="muted">· ${esc(r.status)}</span>
+      <div class="rqtext">${esc(r.body)}</div>${r.payload?.url ? `<div class="muted small">${esc(r.payload.url)}</div>` : ''}</div>`;
+  })();
 
   $('af').onsubmit = async ev => {
     ev.preventDefault();

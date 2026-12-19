@@ -700,3 +700,12 @@ table.apps td.r .base { display: block; color: var(--muted); font-weight: 400; f
 .pedit .sthead label { margin: 0; }
 .pedit .sthead .seg.st button { font-size: 13px; padding: 5px 10px; }
 .pedit [data-stbody] { margin-top: 8px; }
+
+/* 0.29 · «Применение»: строки у похожего средства, текст заявки */
+.appsedit details.tmpl { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 14px 0; }
+.appsedit details.tmpl > summary { cursor: pointer; font-weight: 600; }
+.appsedit details.tmpl .codes { margin: 10px 0 6px; }
+.appsedit .tlist .trow { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.appsedit .tlist .trow .meta { font-size: 13px; margin-top: 2px; }
+.appsedit .tlist .trow .btn { flex: none; }
+.appsedit .reqbox .rqtext { white-space: pre-wrap; margin-top: 4px; }
