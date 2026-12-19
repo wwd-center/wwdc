@@ -269,7 +269,7 @@ export function showProfile($view) {
       <div class="actions"><button class="btn small" type="submit" id="mb-ps">Сменить пароль</button></div>
       <div class="err" id="mb-perr"></div>
     </form>
-    <p class="muted small" style="margin-top:28px">Забыли пароль — напишите владельцу: он задаст временный.</p>
+    <p class="muted small" style="margin-top:28px">Забыли пароль — на экране входа «Забыли пароль?» (придёт письмо) или попросите владельца задать временный.</p>
   </div>`;
   const $ = i => document.getElementById(i);
   dirty = () => !!$('mb-p1').value;

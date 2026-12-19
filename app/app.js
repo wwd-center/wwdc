@@ -21,6 +21,7 @@
 // 0.24: отзывы (rev.js) — свои в карточке средства.
 // 0.25: «Мои пропорции» (myratio.js, #/p/<код>/my) — своя пропорция поверх строки «Применения»; действует везде (карточка, «Подбор», «Чем», чек-лист, стена), список — в Профиле.
 // 0.32: «Знания» (kb.js, #/kb) — производители, магазины, каналы и сайты, цены; «Где купить» в карточке средства (нужен 24_knowledge.sql).
+// 0.33: «Забыли пароль?» на входе — письмо со ссылкой (своя SMTP в Supabase); ссылка открывает форму нового пароля.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -104,6 +105,19 @@ async function boot() {
     $view.innerHTML = `<div class="notice"><h2>Нет ключа</h2><p>В <code>config.js</code> не вписан publishable key Supabase.</p></div>`;
     return;
   }
+  // Ссылка из письма «сбросить пароль» возвращает сюда с #access_token=…&type=recovery (неявный поток —
+  // работает и если письмо открыто на другом устройстве). Разбирает её supabase-js при создании клиента
+  // и сам чистит адрес; здесь только запоминаем, что это был сброс. Ссылка устарела / уже нажата —
+  // в адресе #error=…: чистим сами и говорим по-человечески на экране входа.
+  const hp = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const recovery = hp.get('type') === 'recovery' && hp.has('access_token');
+  let linkErr = '';
+  if (hp.has('error') || hp.has('error_code') || hp.has('error_description')) {
+    linkErr = /expired|invalid/i.test(hp.get('error_code') + ' ' + hp.get('error_description'))
+      ? 'Ссылка из письма устарела или уже использована. Запросите новую — «Забыли пароль?».'
+      : 'Ссылка из письма не сработала: ' + (hp.get('error_description') || hp.get('error')) + '. Запросите новую.';
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
   st.sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
   document.getElementById('logout').onclick = logout;
   window.addEventListener('hashchange', onHash);
@@ -113,8 +127,9 @@ async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   const { data } = await st.sb.auth.getSession();
-  if (!data.session) return showLogin();
+  if (!data.session) return showLogin(recovery ? 'Ссылка из письма не сработала. Запросите новую — «Забыли пароль?».' : linkErr);
   st.user = data.session.user;
+  if (recovery) return showNewPassword();
   await enter();
 }
 
@@ -166,21 +181,23 @@ async function enter() {
 }
 
 // ---------------------------------------------------------------- вход / выход
-function showLogin(msg = '') {
+function showLogin(msg = '', email = '') {
   $top.hidden = true;
   $view.innerHTML = `
     <form class="login" id="f" autocomplete="on">
       <h1>WWDC</h1>
       <p class="sub">Weekend Warrior<br>Data Center</p>
       <label for="e">Почта</label>
-      <input type="email" id="e" name="email" autocomplete="username" required>
+      <input type="email" id="e" name="email" autocomplete="username" required value="${esc(email)}">
       <label for="p">Пароль</label>
       <input type="password" id="p" name="password" autocomplete="current-password" required>
       <button class="btn" type="submit">Войти</button>
       <div class="err" id="err">${esc(msg)}</div>
+      <p class="forgot"><button type="button" class="link" id="forgot">Забыли пароль?</button></p>
       <p class="muted" style="font-size:12px;margin-top:32px">${esc(APP_VERSION)}</p>
     </form>`;
   const f = document.getElementById('f');
+  document.getElementById('forgot').onclick = () => showForgot(f.e.value.trim());
   f.onsubmit = async ev => {
     ev.preventDefault();
     const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Вход…';
@@ -194,6 +211,92 @@ function showLogin(msg = '') {
       return;
     }
     st.user = data.user;
+    await enter();
+  };
+}
+
+// «Забыли пароль?» → письмо. Ответ одинаковый, есть адрес среди участников или нет (Supabase не говорит —
+// и правильно). Ссылка ведёт сюда же: адрес должен стоять в Supabase › Authentication › URL Configuration.
+function showForgot(email = '') {
+  $top.hidden = true;
+  $view.innerHTML = `
+    <form class="login" id="f" autocomplete="on">
+      <h1>WWDC</h1>
+      <p class="sub">Забыли пароль</p>
+      <p class="hint">Впишите почту, с которой входите. Придёт письмо со ссылкой (на английском — так задумано); по ссылке — новый пароль. Ссылка действует час.</p>
+      <label for="e">Почта</label>
+      <input type="email" id="e" name="email" autocomplete="username" required value="${esc(email)}">
+      <button class="btn" type="submit">Прислать ссылку</button>
+      <div class="err" id="err"></div>
+      <p class="forgot"><button type="button" class="link" id="back">← Ко входу</button></p>
+    </form>`;
+  const f = document.getElementById('f');
+  document.getElementById('back').onclick = () => showLogin('', f.e.value.trim());
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const addr = f.e.value.trim();
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Отправляю…';
+    document.getElementById('err').textContent = '';
+    const { error } = await st.sb.auth.resetPasswordForEmail(addr, { redirectTo: location.origin + location.pathname });
+    if (error) {
+      btn.disabled = false; btn.textContent = 'Прислать ссылку';
+      const sec = (error.message.match(/after (\d+) seconds?/i) || [])[1];
+      document.getElementById('err').textContent =
+        sec ? `Письмо только что ушло. Повторно — через ${sec} с.`
+        : /rate limit/i.test(error.message) ? 'Писем ушло слишком много. Попробуйте через час.'
+        : /fetch|network/i.test(error.message) ? 'База не ответила. Проверьте связь и попробуйте ещё раз.'
+        : 'Не отправилось: ' + error.message;
+      return;
+    }
+    f.innerHTML = `<h1>WWDC</h1>
+      <p class="sub">Забыли пароль</p>
+      <div class="okmsg">Если <b>${esc(addr)}</b> есть среди участников, письмо придёт в ближайшие минуты, тема «Reset Your Password». Нет во «Входящих» — загляните в «Спам».</div>
+      <p class="hint">Ссылку открывайте один раз: повторно она уже не сработает. Письма нет — можно запросить ещё раз через минуту.</p>
+      <p class="forgot"><button type="button" class="link" id="back">← Ко входу</button></p>`;
+    document.getElementById('back').onclick = () => showLogin('', addr);
+  };
+}
+
+// Пришли по ссылке из письма: вход уже выполнен (временный, на сброс). Сначала новый пароль, потом — внутрь.
+function showNewPassword() {
+  $top.hidden = true;
+  $view.innerHTML = `
+    <form class="login" id="f" autocomplete="on">
+      <h1>WWDC</h1>
+      <p class="sub">Новый пароль</p>
+      <p class="hint">${esc(st.user.email)}</p>
+      <input type="text" name="username" autocomplete="username" value="${esc(st.user.email)}" hidden>
+      <label for="p1">Новый пароль <span class="muted">— не короче 8 знаков</span></label>
+      <input type="password" id="p1" autocomplete="new-password" required>
+      <label for="p2">Ещё раз</label>
+      <input type="password" id="p2" autocomplete="new-password" required>
+      <button class="btn" type="submit">Сохранить и войти</button>
+      <div class="err" id="err"></div>
+      <p class="forgot"><button type="button" class="link" id="cancel">Отмена — выйти</button></p>
+    </form>`;
+  const f = document.getElementById('f'), $err = document.getElementById('err');
+  document.getElementById('cancel').onclick = logout;
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const p1 = f.p1.value, p2 = f.p2.value;
+    const e = p1.length < 8 ? 'Не короче 8 знаков.' : p1.length > 72 ? 'Не длиннее 72 знаков.'
+      : /\s/.test(p1) ? 'Без пробелов.' : p1 !== p2 ? 'Пароли не совпадают.' : '';
+    if (e) { $err.textContent = e; return; }
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Сохраняю…'; $err.textContent = '';
+    const { data, error } = await st.sb.auth.updateUser({ password: p1, data: { temp_password: false } });
+    if (error) {
+      btn.disabled = false; btn.textContent = 'Сохранить и войти';
+      if (/different|same/i.test(error.message)) {
+        $err.innerHTML = 'Это и есть ваш нынешний пароль — менять нечего. <button type="button" class="link" id="go">Войти</button>';
+        document.getElementById('go').onclick = () => enter();
+        return;
+      }
+      $err.textContent = /weak|short|characters/i.test(error.message) ? 'Пароль слишком простой: ' + error.message
+        : /session|jwt|expired/i.test(error.message) ? 'Сеанс по ссылке истёк. Запросите новое письмо — «Забыли пароль?».'
+        : 'Не сохранился: ' + error.message;
+      return;
+    }
+    if (data?.user) st.user = data.user;
     await enter();
   };
 }

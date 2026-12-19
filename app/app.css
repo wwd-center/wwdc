@@ -67,6 +67,9 @@ input:focus { border-color: #666; }
 }
 .btn.ghost { background: none; color: var(--fg); border-color: #555; font-weight: 400; }
 .login .btn { width: 100%; margin-top: 22px; }
+.login .hint { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 0 0 6px; }
+.login .forgot { margin: 18px 0 0; text-align: center; }
+.login .okmsg { line-height: 1.45; margin: 0 0 14px; }
 .err { color: var(--no); margin-top: 14px; min-height: 1.4em; }
 .notice { max-width: 520px; margin: 12vh auto 0; }
 
