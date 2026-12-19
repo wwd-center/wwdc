@@ -41,7 +41,8 @@ export function ratioOf(a) {                          // от слабой к к
   return r1(w) + ' … ' + r1(s);
 }
 
-const dilutes = a => a.role !== 'замена' && (a.ratio_note || a.ratio_weak > 0 || a.ratio_strong > 0);
+// острота 3 (крайний случай; до 0.21 — «замена») на стену не идёт
+const dilutes = a => a.strength !== 3 && (a.ratio_note || a.ratio_weak > 0 || a.ratio_strong > 0);
 
 // На стене: средство на полке (в наличии) и есть что разводить — хоть одна строка с пропорцией.
 export function wallProducts(list, { shelfOnly = true } = {}) {
@@ -49,11 +50,11 @@ export function wallProducts(list, { shelfOnly = true } = {}) {
 }
 
 function linesOf(p, zoneOrder) {
-  // 1) строки применения (без замен) → место × материал; пропорции одного материала
+  // 1) строки применения (без остроты 3) → место × материал; пропорции одного материала
   //    у разных функций сливаются в один диапазон (MZR: APC 1:50…1:5 и CLN 1:20…1:5 → 1:50 … 1:5)
   const groups = new Map();                          // ключ — задача или зона
   for (const a of p.apps) {
-    if (a.role === 'замена') continue;
+    if (a.strength === 3) continue;
     if (!ratioOf(a)) continue;
     const z = a.surface?.zone?.name || '';
     const task = TASK[a.function_code];

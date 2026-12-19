@@ -1,19 +1,19 @@
-// WWDC · «чем» в чек-листе наряда (jobtools.js, 0.16): режим печати «функции + средства».
+// WWDC · «чем» в чек-листе наряда (jobtools.js, 0.16; 0.21 — лестница по остроте): режим «функции + средства».
 // Как лист «Печать_средства» в AppSheet: по пункту — материалы детали (или «только <материал>»),
 // по каждому материалу — функции пункта и средства к ним. Отличия от AppSheet:
 //   * средства — с МОЕЙ ПОЛКИ (в наличии, кол-во > 0); нет на полке — «на полке нет · в базе: …»;
-//   * лестница (CLN в салоне и багажнике) — по полке: ступень без средства пропускается,
-//     на её место — замена «если нет» / «простая» с полки, с пометкой «вместо …»;
+//   * лестница (0.21, решено 19.12: замен и таблиц лестниц нет) — строки места по остроте:
+//     мягкие · … › сильнее · … › «крайний случай: …» (острота 3); внутри ступени — основной, потом
+//     допустимый «(доп.)», по названию; не оценённые — как мягкие;
 //   * «нельзя» — средства полки с функцией пункта, которым этот материал / поверхность запрещены;
-//   * кожа «крайний случай» — из ограничений «осторожно» с «не крепче 1:N»;
+//   * «осторожно … не крепче 1:N» у средства на этом месте — «, не крепче 1:N»;
 //   * материалы с одинаковой строкой сливаются: «пластик, винил — …».
 // Чистые функции: данные приходят готовыми (каталог из app.js + справочники из jobprint.js).
 
+import { strOf } from './strength.js';
+
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 export const UPHOLSTERY = ['кожа', 'ткань', 'алькантара'];   // отсеиваются по машине, как в AppSheet («Материалы салона»)
-const LADDER_ZONES = ['Салон', 'Багажник'];
-const STD_COND = 'не справляется → следующая ступень';
-const SUB_KINDS = ['если нет', 'простая'];
 
 export const shortName = n => String(n || '').replace(/\s*\([^)]*\)/g, '').trim();
 const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
@@ -28,53 +28,13 @@ export function ratioText(a) {
 }
 
 // ref: { db (каталог: list, surfaces), items: Map(schedule_item_id → {zone_id, part_id, only_material_id}),
-//        partMats: Map(part_id → [material_id…]), ladders: [{id, mats:Set(material_id), steps:[…]}],
-//        subs: [{product_id, substitute_id, kind}], carMats: Set(material_id) | null,
+//        partMats: Map(part_id → [material_id…]), carMats: Set(material_id) | null,
 //        zoneName: Map, matName: Map }
 export function makeTools(ref) {
   const prods = ref.db.list.filter(p => !p.archived_at);
-  const byId = new Map(prods.map(p => [p.id, p]));
   const surfOf = (zid, mid) => ref.db.surfaces.find(s => s.zone?.id === zid && s.material?.id === mid);
   const onShelf = p => !!p?.onShelf;
-
-  // ступень лестницы → средство с полки (само или замена)
-  function stepProduct(pid) {
-    const p = byId.get(pid);
-    if (onShelf(p)) return { p };
-    const s = ref.subs.filter(x => x.product_id === pid && SUB_KINDS.includes(x.kind))
-      .map(x => byId.get(x.substitute_id)).find(onShelf);
-    return s ? { p: s, instead: p } : null;
-  }
-
-  function ladderText(lad, mid) {
-    const steps = [...lad.steps].sort((a, b) => a.step_no - b.step_no);
-    const used = new Set(), parts = [], notes = new Set(), seenStep = new Set();
-    let prev = null;
-    for (const st of steps) {
-      const sp = stepProduct(st.product_id);
-      if (!sp) continue;
-      const dup = sp.p.id + '@' + st.ratio;                      // замена уже стоит с этой пропорцией — ступень не повторять
-      if (seenStep.has(dup)) continue;
-      seenStep.add(dup); used.add(sp.p.id);
-      const key = sp.p.id + '|' + (sp.instead?.id || '');
-      const r = st.ratio != null ? r1(st.ratio) : '';
-      parts.push(key === prev ? r : `${shortName(sp.p.name)}${sp.instead ? ` (вместо ${shortName(sp.instead.name)})` : ''}${r ? ' ' + r : ''}`);
-      prev = key;
-      for (let c of String(st.condition || '').split(';').map(x => x.trim()).filter(Boolean)) {
-        if (c === STD_COND || /^замена(\s|$)/i.test(c)) continue;       // замену уже сделала полка
-        notes.add(c);
-      }
-    }
-    // крайний случай: «осторожно» с «не крепче 1:N» на этот материал — у средств полки
-    const ext = prods.filter(p => onShelf(p) && !used.has(p.id))
-      .map(p => [p, p.restr.find(r => r.kind === 'осторожно' && r.max_strength && r.material?.id === mid)]).filter(x => x[1]);
-    let t = parts.length ? 'лестница ' + parts.join(' → ') + (notes.size ? ` (${[...notes].join('; ')})` : '') : '';
-    if (ext.length) {
-      const mx = Math.max(...ext.map(x => x[1].max_strength));
-      t += (t ? ' · ' : '') + `крайний случай: ${ext.map(x => shortName(x[0].name)).join(' / ')} не крепче 1:${mx}`;
-    }
-    return { text: t, used };
-  }
+  const ROLE = { 'основной': 0, 'допустимый': 1 };
 
   // один пункт наряда → строки по материалам: [{mat, text}] (пусто — у пункта нет функций или материалов)
   return function toolsFor(ji) {
@@ -92,28 +52,31 @@ export function makeTools(ref) {
       const fparts = [];
       for (const fn of fns) {
         const bits = [];
-        let ladUsed = new Set();
-        const lad = fn === 'CLN' && LADDER_ZONES.includes(zone) ? ref.ladders.find(l => l.mats.has(mid)) : null;
-        if (lad) { const lt = ladderText(lad, mid); if (lt.text) bits.push(lt.text); ladUsed = lt.used; }
         const apps = surf ? prods.flatMap(p => p.apps
-          .filter(a => a.function_code === fn && a.surface_id === surf.id && (a.role === 'основной' || a.role === 'допустимый'))
+          .filter(a => a.function_code === fn && a.surface_id === surf.id)
           .map(a => ({ p, a }))) : [];
-        const mine = apps.filter(x => onShelf(x.p) && !ladUsed.has(x.p.id))
-          .sort((x, y) => (x.a.role === 'допустимый') - (y.a.role === 'допустимый') || x.p.name.localeCompare(y.p.name, 'ru'));
-        const seen = new Set();
+        const mine = apps.filter(x => onShelf(x.p))
+          .sort((x, y) => strOf(x.a) - strOf(y.a) || (ROLE[x.a.role] ?? 9) - (ROLE[y.a.role] ?? 9) || x.p.name.localeCompare(y.p.name, 'ru'));
+        const seen = new Set(), steps = new Map();             // острота → [текст…]
         for (const { p, a } of mine) {
           const r = ratioText(a), k = p.id + '|' + r;
           if (seen.has(k)) continue; seen.add(k);
           const care = p.restr.find(x => x.kind === 'осторожно' && x.max_strength && (x.material?.id === mid || x.surface?.id === surf?.id));
-          bits.push(`${shortName(p.name)}${r ? ' ' + r : ''}${a.role === 'допустимый' ? ' (доп.)' : ''}${care ? `, не крепче 1:${care.max_strength}` : ''}`);
+          const t = `${shortName(p.name)}${r ? ' ' + r : ''}${a.role === 'допустимый' ? ' (доп.)' : ''}${care ? `, не крепче 1:${care.max_strength}` : ''}`;
+          const lv = strOf(a);
+          if (!steps.has(lv)) steps.set(lv, []);
+          steps.get(lv).push(t);
         }
+        const soft = [1, 2].filter(lv => steps.has(lv)).map(lv => steps.get(lv).join(' · '));
+        if (soft.length) bits.push(soft.join(' › '));
+        if (steps.has(3)) bits.push(`${soft.length ? '› ' : ''}крайний случай: ${steps.get(3).join(' · ')}`);
         if (!bits.length) {
           const base = [...new Set(apps.map(x => x.p))].filter(p => !onShelf(p));
           if (!base.length) continue;                                  // в базе нет — функцию не пишем
           const names = base.map(p => shortName(p.name)).sort((a, b) => a.localeCompare(b, 'ru'));
           bits.push(`на полке нет · в базе: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` и ещё ${names.length - 3}` : ''}`);
         }
-        fparts.push(`${fn}: ${bits.join(' · ')}`);
+        fparts.push(`${fn}: ${bits.join(' ')}`);
       }
       // нельзя: средства полки с функцией пункта, которым этот материал / поверхность запрещены
       const no = prods.filter(p => onShelf(p) && p.codes?.some(c => fns.includes(c)) &&

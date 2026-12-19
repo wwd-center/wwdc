@@ -4,7 +4,7 @@
 // хранилище Supabase «vif» (15_vif_storage.sql): читают участники, загружает владелец — #/jobs/vif.
 // 0.15.1: «только <материал>» у пункта (R027 резина / R028 ткань), как в регламенте.
 // 0.16: режим чек-листа «функции + средства» (jobtools.js) — средства с полки по функции и материалу пункта,
-// лестницы, «нельзя». Режим наряда — jobs.print_mode (выбор на странице печати сохраняется в наряд),
+// лестницы (0.21 — по остроте строк «Применения»), «нельзя». Режим наряда — jobs.print_mode (выбор на странице печати сохраняется в наряд),
 // пусто — личный по умолчанию member_settings.print_mode.
 import { LEVEL_NAME, wkend, label } from './sched.js';
 import { makeTools } from './jobtools.js';
@@ -54,16 +54,15 @@ export async function showJobPrint($view, id) {
   if (jr.error) { $view.innerHTML = `<div class="notice"><h2>Наряд не загрузился</h2><p class="muted">${esc(jr.error.message)}</p></div>`; return; }
   const j = jr.data;
   if (!j) { $view.innerHTML = `<a class="back" href="#/jobs">← Наряды</a><p>Такого наряда нет (удалён?).</p>`; return; }
-  let cr, ir, wr, codes, insp, siRows, mats, zones, pmRows, lads, ladMats, ladSteps, subs, carMats, ms;
+  let cr, ir, wr, codes, insp, siRows, mats, zones, pmRows, carMats, ms;
   try {
-    [cr, ir, wr, codes, insp, siRows, mats, zones, pmRows, lads, ladMats, ladSteps, subs, carMats, ms] = await Promise.all([
+    [cr, ir, wr, codes, insp, siRows, mats, zones, pmRows, carMats, ms] = await Promise.all([
       sb.from('cars').select('id, code, name, body_type').eq('id', j.car_id).maybeSingle(),
       sb.from('job_items').select('*').eq('job_id', j.id),
       j.wash_method_id ? sb.from('wash_methods').select('name').eq('id', j.wash_method_id).maybeSingle() : Promise.resolve({ data: null }),
       ctx.all('schedule_item_codes', 'item_id, code'), ctx.all('inspection_codes', 'code, meaning'),
       ctx.all('schedule_items', 'id, zone_id, part_id, only_material_id'), ctx.all('materials', 'id, name'), ctx.all('zones', 'id, name'),
-      ctx.all('part_materials', 'part_id, material_id'), ctx.all('ladders', 'id, name'), ctx.all('ladder_materials', 'ladder_id, material_id'),
-      ctx.all('ladder_steps', 'ladder_id, step_no, product_id, ratio, condition'), ctx.all('substitutions', 'product_id, substitute_id, kind'),
+      ctx.all('part_materials', 'part_id, material_id'),
       ctx.all('car_interior_materials', 'material_id', q => q.eq('car_id', j.car_id)),
       sb.from('member_settings').select('print_mode').maybeSingle(),
     ]);
@@ -79,10 +78,8 @@ export async function showJobPrint($view, id) {
   for (const l of partMats.values()) l.sort((a, b) => a - b);
   const db = ctx.db();
   const toolsFor = db ? makeTools({
-    db, subs, partMats, matName: M, zoneName: new Map(zones.map(z => [z.id, z.name])),
+    db, partMats, matName: M, zoneName: new Map(zones.map(z => [z.id, z.name])),
     items: new Map(siRows.map(x => [x.id, x])),
-    ladders: lads.map(l => ({ id: l.id, mats: new Set(ladMats.filter(m => m.ladder_id === l.id).map(m => m.material_id)),
-      steps: ladSteps.filter(s => s.ladder_id === l.id) })),
     carMats: carMats.length ? new Set(carMats.map(x => x.material_id)) : null,
   }) : () => [];
   let mode = MODES.includes(j.print_mode) ? j.print_mode : MODES.includes(ms.data?.print_mode) ? ms.data.print_mode : 'функции';
@@ -166,7 +163,7 @@ export async function showJobPrint($view, id) {
         </div>
         <div class="jp-leg">${MARK['обязательно']} обязательно ${nM} · ${MARK['по необходимости']} по необходимости ${items.length - nM} (← коды с листа осмотра)
           · отметки: ✓ сделано · — не нужно · → перенос · ✗ не сделано
-          <span class="jp-legt"><br>Средства — с полки на ${today()}; пропорции от слабой к крепкой; (доп.) — допустимый, не основной.</span></div>
+          <span class="jp-legt"><br>Средства — с полки на ${today()}; пропорции от слабой к крепкой; › — дальше сильнее; «крайний случай» — сначала всё, что выше; (доп.) — допустимый, не основной.</span></div>
         ${[...stages].map(([st, list]) => `<div class="jp-st">${esc(st)}</div>
           <table class="jp-t"><tbody>${list.map(row).join('')}</tbody></table>`).join('')}
         ${used.length ? `<div class="jp-codes"><b>Коды:</b> ${used.map(k => `${esc(k)} — ${esc(I.get(k) || '')}`).join(' · ')}</div>` : ''}

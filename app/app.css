@@ -110,7 +110,8 @@ table.apps th { text-align: left; font-weight: 400; color: var(--muted); padding
 table.apps td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.apps td.r { white-space: nowrap; font-weight: 600; }
 .role-допустимый td:not(.r) { color: #cfcfcf; }
-.role-замена td { color: var(--muted); }
+.str { font-size: .78em; letter-spacing: 1px; white-space: nowrap; color: var(--muted); }
+.str.s3 { color: inherit; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 0; }
 .review { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .review .who { color: var(--muted); font-size: 14px; }
@@ -581,8 +582,8 @@ table.jitems tr.marked .nm { color: var(--muted); }
 .appsedit .arow .abtn { display: inline-flex; gap: 6px; margin-left: auto; }
 .appsedit .acopy { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); height: 30px; padding: 0 10px; cursor: pointer; font-size: 13px; }
 .appsedit .acopy:hover { color: var(--fg); border-color: #666; }
-.appsedit .arep { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; }
-.appsedit .arep select { flex: 1; min-width: 0; }
+.appsedit .astr { font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.appsedit .astr .seg button { letter-spacing: 1px; }
 .appsedit .covmats { margin: 0; }
 .appsedit .aratio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .appsedit .anum { color: var(--muted); display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }

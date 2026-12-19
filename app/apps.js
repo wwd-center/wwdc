@@ -1,21 +1,23 @@
-// WWDC · правка «Применения» средства (apps.js, 0.20) — владелец и модераторы. #/p/<код>/apps
+// WWDC · правка «Применения» средства (apps.js, 0.20; 0.21 — острота вместо «замены») — владелец и модераторы. #/p/<код>/apps
 // Сохранение — одной функцией базы save_applications (17_applications_edit.sql): все строки средства разом,
 // список становится ровно таким, как в форме; кто-то правил за это время — отказ.
 // Правила (план 18.12, шаг 2; решено Claude по умолчанию 19.12):
 //   * в форме строки сгруппированы, как на карточке: одна «строка» = функция, роль, пропорция, «начинать с»,
 //     комментарий — и галочки материалов зоны; в базе это по строке на материал (A…);
-//   * на одном месте (функция × поверхность): одна своя строка (основной или допустимый) и сколько угодно «замен»,
-//     по одной на каждое «вместо» (0.20.1: MZR на ткани — основной и замена вместо Pol Star);
+//   * на одном месте (функция × поверхность) — одна строка: основной или допустимый (0.21: «замены» нет);
+//   * острота (0.21, 19_strength.sql): 1 мягко, 2 сильнее, 3 жёстко — крайний случай; сравнивает средства
+//     внутри места; пусто — не оценено (как 1). Лестница — сортировка строк места по остроте;
 //   * материал, перенесённый из одной строки в другую, сохраняет свою запись (код A…, «свои пропорции»);
 //   * строку, на которой у кого-то «своя пропорция», база убрать не даст (поправить — можно);
 //   * источник и «проверено» — служебное; если у материалов строки они разные и их не трогали — не трогаются;
-//   * «мл на 1 л» убран из базы (18_drop_ml_per_l.sql); замены (таблица замен) и лестницы — шаг 3.
+//   * «мл на 1 л» убран из базы (18_drop_ml_per_l.sql); таблицы замен и лестниц — тоже (19_strength.sql).
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
-const ROLES = ['основной', 'допустимый', 'замена'];
-const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
+import { STR_MARK, STR_NAME } from './strength.js';
+const ROLES = ['основной', 'допустимый'];
+const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
 const MIXED = Symbol('разное');
 const fnIdx = c => { const i = FN_ORDER.indexOf(c); return i < 0 ? 99 : i; };
 
@@ -72,7 +74,6 @@ export function showAppsEdit($view, code) {
   const zoneSurfs = zid => db.surfaces.filter(s => s.zone?.id === zid && (!s.archived || used.has(s.id)))
     .sort((a, b) => a.material.name.localeCompare(b.material.name, 'ru'));
   const fns = [...db.fn.values()].sort((a, b) => fnIdx(a.code) - fnIdx(b.code) || a.code.localeCompare(b.code));
-  const others = db.list.filter(x => x.id !== p.id).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 
   // строки базы → группы, как на карточке
   let seq = 0;
@@ -81,11 +82,11 @@ export function showAppsEdit($view, code) {
   const sorted = [...p.apps].sort((a, b) => (a.code || '').localeCompare(b.code || ''));
   for (const a of sorted) {
     const zid = a.surface?.zone?.id ?? 0;
-    const key = [zid, a.function_code, a.role, a.replaces_id ?? '', a.is_rtu, a.ratio_weak ?? '', a.ratio_strong ?? '',
+    const key = [zid, a.function_code, a.role, a.strength ?? '', a.is_rtu, a.ratio_weak ?? '', a.ratio_strong ?? '',
       a.ratio_note ?? '', a.start_hint ?? '', a.comment ?? ''].join('|');
     let g = byKey.get(key);
     if (!g) {
-      g = { k: ++seq, zid, fn: a.function_code, role: a.role, rep: a.replaces_id ? String(a.replaces_id) : '',
+      g = { k: ++seq, zid, fn: a.function_code, role: a.role, str: a.strength ? String(a.strength) : '',
         rtu: !!a.is_rtu, w: a.ratio_weak != null ? String(a.ratio_weak) : '', s: a.ratio_strong != null ? String(a.ratio_strong) : '',
         note: a.ratio_note || '', start: a.start_hint || '', comment: a.comment || '',
         src: a.source || '', ver: !!a.verified, surf: new Map() };
@@ -104,6 +105,8 @@ export function showAppsEdit($view, code) {
   const start = snap();
   dirty = () => snap() !== start;
   const known = p.apps.map(a => ({ id: a.id, updated_at: a.updated_at }));
+  const anyApp = db.list.flatMap(x => x.apps)[0];
+  const no19 = !!anyApp && !('strength' in anyApp);           // база без 19_strength.sql: острота не сохранится
   const mainFn = (() => {
     const c = new Map(); for (const a of p.apps) c.set(a.function_code, (c.get(a.function_code) || 0) + 1);
     return [...c].sort((a, b) => b[1] - a[1])[0]?.[0] || p.codes?.[0] || fns[0]?.code;
@@ -112,7 +115,7 @@ export function showAppsEdit($view, code) {
   const newGroup = (zid, from = null) => from
     ? { ...from, k: ++seq, surf: new Map([...from.surf.keys()].map(sid => [sid, null])),
         src: from.src === MIXED ? '' : from.src, ver: from.ver === MIXED ? false : from.ver }
-    : { k: ++seq, zid, fn: mainFn, role: 'основной', rep: '', rtu: isRtuProd, w: '', s: '', note: '', start: '', comment: '',
+    : { k: ++seq, zid, fn: mainFn, role: 'основной', str: '', rtu: isRtuProd, w: '', s: '', note: '', start: '', comment: '',
         src: '', ver: false, surf: new Map() };
 
   const usedZones = () => [...new Set(f.groups.map(g => g.zid))].sort((a, b) => zoneRank(a) - zoneRank(b));
@@ -123,7 +126,9 @@ export function showAppsEdit($view, code) {
     <form class="pedit appsedit" id="af" autocomplete="off">
       <div class="pcodebig">${esc(p.name)} <span class="muted">· Применение</span></div>
       <div class="hint">Строка — функция, роль и пропорция; галочки — материалы зоны, где так. Разные пропорции на разных материалах — разные строки («копия»).
-        На одном месте (функция × материал зоны) — либо основной, либо допустимый; «замен» — сколько угодно, по одной на каждое «вместо». Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.</div>
+        На одном месте (функция × материал зоны) — одна строка. Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.
+        Острота — сравнение с другими средствами на этом месте: ${STR_MARK[1]} мягко, ${STR_MARK[2]} сильнее, ${STR_MARK[3]} жёстко — крайний случай («сначала смотри составы без ограничений»); пусто — не оценено. По ней строится лестница в чек-листе.</div>
+      ${no19 ? '<div class="cwarn">В базе ещё нет остроты — сначала запустить 19_strength.sql, потом править.</div>' : ''}
       <div class="asum muted" id="a-sum"></div>
       <div id="a-zones"></div>
       <div class="aadd">
@@ -155,11 +160,10 @@ export function showAppsEdit($view, code) {
     }
     return out;
   };
-  const slot = g => g.role === 'замена' ? 'з' + g.rep : 'своя';
   const dupes = () => {
     const seen = new Map(), out = new Set();
     for (const g of f.groups) for (const sid of g.surf.keys()) {
-      const k = g.fn + '|' + sid + '|' + slot(g);
+      const k = g.fn + '|' + sid;
       if (seen.has(k) && seen.get(k) !== g.k) out.add(k); else seen.set(k, g.k);
     }
     return out;
@@ -168,14 +172,14 @@ export function showAppsEdit($view, code) {
   function groupHtml(g, dup) {
     const ss = zoneSurfs(g.zid);
     const warn = restrHit(g);
-    const myDup = [...g.surf.keys()].filter(sid => dup.has(g.fn + '|' + sid + '|' + slot(g))).map(sid => surfById.get(sid)?.material?.name);
+    const myDup = [...g.surf.keys()].filter(sid => dup.has(g.fn + '|' + sid)).map(sid => surfById.get(sid)?.material?.name);
     return `<div class="rrow arow" data-k="${g.k}">
       <div class="rtop">
         <select data-f="fn" aria-label="Функция">${fns.map(x => `<option value="${esc(x.code)}"${x.code === g.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(x.name) : ''}</option>`).join('')}</select>
         <span class="seg">${ROLES.map(r => `<button type="button" data-role="${r}" class="${g.role === r ? 'on' : ''}">${r}</button>`).join('')}</span>
         <span class="abtn"><button type="button" class="acopy" title="копия — для другой пропорции на других материалах">копия</button><button type="button" class="rdel" title="убрать строку" aria-label="убрать строку">✕</button></span>
       </div>
-      ${g.role === 'замена' ? `<div class="arep">вместо <select data-f="rep" aria-label="Вместо какого средства"><option value="">— выбрать средство —</option>${others.map(o => `<option value="${o.id}"${String(o.id) === g.rep ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="astr"><span class="muted">острота</span> <span class="seg">${['', '1', '2', '3'].map(v => `<button type="button" data-str="${v}" class="${g.str === v ? 'on' : ''}" title="${v ? esc(STR_NAME[v]) : 'не оценено (как мягко)'}">${v ? STR_MARK[v] : '—'}</button>`).join('')}</span></div>
       <div class="covmats">${ss.map(s => `<label class="check"><input type="checkbox" data-s="${s.id}"${g.surf.has(s.id) ? ' checked' : ''}> ${esc(s.material.name)}${s.archived ? ' <span class="muted">(в архиве)</span>' : ''}</label>`).join('')}</div>
       <div class="aratio">
         <span class="seg"><button type="button" data-rtu="0" class="${g.rtu ? '' : 'on'}">разбавляется</button><button type="button" data-rtu="1" class="${g.rtu ? 'on' : ''}">RTU</button></span>
@@ -191,7 +195,7 @@ export function showAppsEdit($view, code) {
         <input type="text" data-f="src" value="${g.src === MIXED ? '' : esc(g.src)}" placeholder="${g.src === MIXED ? 'разное — не трогать или вписать одно на все' : 'производитель / опыт / ссылка'}">
         <div class="covmats"><label class="check"><input type="checkbox" data-f="ver"${g.ver === true ? ' checked' : ''}> проверено</label></div>
       </details>
-      ${myDup.length ? `<div class="cwarn">Дважды одно место: ${esc(g.fn)} × ${esc(myDup.join(', '))} — уже в другой строке ${g.role === 'замена' ? 'с той же «замена вместо»' : '(основной или допустимый — на месте один)'}. Оставьте в одной.</div>` : ''}
+      ${myDup.length ? `<div class="cwarn">Дважды одно место: ${esc(g.fn)} × ${esc(myDup.join(', '))} — уже в другой строке (на месте — одна строка). Оставьте в одной.</div>` : ''}
       ${!g.surf.size ? '<div class="cwarn">Не отмечено ни одного материала — строка не сохранится.</div>' : ''}
       ${warn.map(w => `<div class="cwarn">⚠ ${esc(w)}</div>`).join('')}
     </div>`;
@@ -233,7 +237,9 @@ export function showAppsEdit($view, code) {
     if (add) { const g = newGroup(+add.dataset.addz); f.groups.push(g); f.groups.sort(ord); draw(); focusRow(g); return; }
     const g = G(e.target); if (!g) return;
     const rb = e.target.closest('[data-role]');
-    if (rb) { g.role = rb.dataset.role; if (g.role !== 'замена') g.rep = ''; f.groups.sort(ord); draw(); return; }
+    if (rb) { g.role = rb.dataset.role; f.groups.sort(ord); draw(); return; }
+    const sb = e.target.closest('[data-str]');
+    if (sb) { g.str = sb.dataset.str; draw(); return; }
     const tb = e.target.closest('[data-rtu]');
     if (tb) { g.rtu = tb.dataset.rtu === '1'; draw(); return; }
     if (e.target.closest('.acopy')) {
@@ -252,7 +258,6 @@ export function showAppsEdit($view, code) {
     if (sid) { e.target.checked ? g.surf.set(+sid, null) : g.surf.delete(+sid); draw(); return; }
     const k = e.target.dataset.f;
     if (k === 'fn') { g.fn = e.target.value; f.groups.sort(ord); draw(); return; }
-    if (k === 'rep') { g.rep = e.target.value; draw(); return; }
     if (k === 'ver') { g.ver = e.target.checked; return; }
   };
   $('a-zones').oninput = e => {
@@ -282,11 +287,11 @@ export function showAppsEdit($view, code) {
     for (const g of gs) {
       const [w, s] = nums(g);
       const where = `${g.fn} · ${zoneName(g.zid)}`;
-      if (g.role === 'замена' && !g.rep) { err = `${where}: у «замены» выберите, вместо какого средства.`; break; }
       if (!g.rtu && (isNaN(w) || isNaN(s))) { err = `${where}: пропорция — число N из 1:N (0 — без разбавления).`; break; }
       if (!g.rtu && w == null && s == null) { err = `${where}: нужна пропорция — или RTU.`; break; }
     }
     if (!err && dupes().size) err = 'Одно и то же место в двух строках — см. красное.';
+    if (!err && no19) err = 'В базе ещё нет остроты — запустить 19_strength.sql.';
     if (err) { $err.textContent = err; return; }
     if (!dirty()) { location.hash = back; return; }
 
@@ -295,7 +300,7 @@ export function showAppsEdit($view, code) {
     for (const g of gs) {
       const [w, s] = nums(g);
       for (const [sid, id] of g.surf) {
-        const r = { id, function_code: g.fn, surface_id: sid, role: g.role, replaces_id: g.role === 'замена' ? +g.rep : null,
+        const r = { id, function_code: g.fn, surface_id: sid, role: g.role, strength: g.str ? +g.str : null,
           is_rtu: g.rtu, ratio_weak: g.rtu ? null : w, ratio_strong: g.rtu ? null : s,
           ratio_note: g.note, start_hint: g.start, comment: g.comment };
         if (g.src !== MIXED) r.source = g.src;
@@ -317,7 +322,8 @@ export function showAppsEdit($view, code) {
     if (error) {
       $b.disabled = false; $b.textContent = 'Сохранить';
       $err.textContent = /save_applications|function .* does not exist|schema cache/i.test(error.message)
-        ? 'В базе нет функции сохранения — запустить 17_applications_edit.sql.' : error.message;
+        ? 'В базе нет функции сохранения — запустить 17_applications_edit.sql.'
+        : /strength|«вместо» бывает|у «замены»/i.test(error.message) ? 'В базе ещё нет остроты — запустить 19_strength.sql.' : error.message;
       return;
     }
     dirty = () => false;

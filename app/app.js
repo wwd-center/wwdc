@@ -15,6 +15,7 @@
 // 0.18: заявки (req.js, #/req) — друг предлагает, владелец и модераторы разбирают; заявка — записка (SQL не нужен).
 // 0.19: правка средств (prod.js) — паспорт и ограничения, новое, в архив, удалить (нужен 16_products_edit.sql).
 // 0.20: правка «Применения» (apps.js, #/p/<код>/apps) — строки по зонам, добавить / убрать (нужен 17_applications_edit.sql).
+// 0.21: острота у строки «Применения» (strength.js) вместо замен и лестниц; лестница в чек-листе — сортировка по остроте (нужен 19_strength.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -30,9 +31,10 @@ import { showJobPrint, showVif, setPrintCtx, printReset } from './jobprint.js';
 import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave, reqCount } from './req.js';
 import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardActions, bindCardActions } from './prod.js';
 import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
+import { strHtml } from './strength.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
-const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
+const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
 
 const $view = document.getElementById('view');
 const $top = document.getElementById('top');
@@ -226,7 +228,7 @@ async function loadCatalog() {
 
   for (const a of apps) {
     const p = prod.get(a.product_id); if (!p) continue;
-    a.surface = surf.get(a.surface_id); a.replaces = prod.get(a.replaces_id);
+    a.surface = surf.get(a.surface_id);
     p.apps.push(a);
   }
   for (const r of restr) {
@@ -234,7 +236,7 @@ async function loadCatalog() {
     r.surface = surf.get(r.surface_id); r.material = mat.get(r.material_id);
     p.restr.push(r);
   }
-  applyShelf(prod.values(), shelf, who);
+  applyShelf([...prod.values()], shelf, who);        // 0.21: массив — итератор prod.values() второй цикл видел пустым (onShelf не ставился до первой правки полки)
   for (const r of reviews) {
     const p = prod.get(r.product_id); if (!p) continue;
     p.reviews.push({ ...r, who: who.get(r.author_id) || '—', own: r.author_id === st.user.id });
@@ -417,20 +419,20 @@ function showCard(code) {
   for (const a of p.apps) {
     const z = a.surface?.zone; const zk = z ? z.id : 0;
     if (!zones.has(zk)) zones.set(zk, { name: z?.name || '—', id: zk, rows: new Map() });
-    const key = [a.function_code, a.role, a.replaces_id, ratioText(a), a.start_hint, a.comment].join('|');
+    const key = [a.function_code, a.role, a.strength ?? '', ratioText(a), a.start_hint, a.comment].join('|');
     const rows = zones.get(zk).rows;
     if (!rows.has(key)) rows.set(key, { ...a, mats: [] });
     const m = a.surface?.material?.name; if (m && !rows.get(key).mats.includes(m)) rows.get(key).mats.push(m);
   }
   const zoneHtml = [...zones.values()].sort((a, b) => a.id - b.id).map(z => {
     const rows = [...z.rows.values()].sort((a, b) =>
-      ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || byFn(a.function_code, b.function_code));
+      ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || byFn(a.function_code, b.function_code) || (a.strength || 1) - (b.strength || 1));
     return `<div class="zone">${esc(z.name)}</div>
       <table class="apps"><thead><tr><th>Функция</th><th>Материал</th><th>Роль</th><th>Пропорция</th><th class="c-start">Начинать с</th><th class="c-comment">Комментарий</th></tr></thead><tbody>
       ${rows.map(a => `<tr class="role-${esc(a.role)}">
         <td><span class="code">${esc(a.function_code)}</span></td>
         <td>${esc(a.mats.join(', '))}</td>
-        <td>${esc(a.role)}${a.replaces ? ` <span class="muted">(вместо ${esc(a.replaces.name)})</span>` : ''}</td>
+        <td>${esc(a.role)}${a.strength ? ' ' + strHtml(a.strength) : ''}</td>
         <td class="r">${esc(ratioText(a))}${a.start_hint ? `<span class="sub">начинать с ${esc(a.start_hint)}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
         <td class="c-start">${esc(a.start_hint || '')}</td>
         <td class="c-comment">${esc(a.comment || '')}</td></tr>`).join('')}

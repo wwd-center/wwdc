@@ -3,8 +3,10 @@
 // оборудование и привязка функция × поверхность — разом (0.6; до 0.6 привязка правилась только SQL). В архив / вернуть — редакторы, удалить — владелец.
 // Данные: procedures, procedure_steps, equipment + equipment_procedures, howtos, procedure_coverage.
 // Привязка — функция × поверхность (не бутылка): «Чем» в карточке процедуры — средства, у которых
-// в «Применении» есть та же функция на той же поверхности (не замена); сначала с моей полки.
+// в «Применении» есть та же функция на той же поверхности; сначала с моей полки, по остроте (0.21).
 // В карточку средства (app.js) кладётся p.procs — процедуры, где средство подходит.
+
+import { strHtml } from './strength.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -50,13 +52,12 @@ export async function loadProcedures(all, cat) {
     p.hay = norm([p.code, p.name, p.covers, p.needs, p.attention, ...p.steps.map(s => s.body),
       ...p.equipment.map(e => e.name)].filter(Boolean).join(' '));
   }
-  // «Чем»: функция × поверхность процедуры → строки «Применения» (без замен)
+  // «Чем»: функция × поверхность процедуры → строки «Применения»
   const appsByKey = new Map();
   for (const prod of cat?.list || []) {
     if (prod.archived_at) continue;
     prod.procs = [];
     for (const a of prod.apps) {
-      if (a.role === 'замена') continue;
       const k = a.function_code + '|' + a.surface_id;
       if (!appsByKey.has(k)) appsByKey.set(k, []);
       appsByKey.get(k).push({ prod, a });
@@ -75,12 +76,13 @@ export async function loadProcedures(all, cat) {
     }
     p.fns = [...new Set(p.cov.map(c => c.function_code))].sort((a, b) => fnIdx(a) - fnIdx(b));
     p.using = p.fns.map(fn => ({ fn, items: [...(fns.get(fn) || new Map())].map(([prod, apps]) => ({ prod, apps,
-      role: Math.min(...apps.map(a => ROLE_ORDER[a.role] ?? 9)) })) }));
-    for (const u of p.using) u.items.sort((a, b) => a.role - b.role || a.prod.name.localeCompare(b.prod.name, 'ru'));
+      role: Math.min(...apps.map(a => ROLE_ORDER[a.role] ?? 9)), str: Math.max(...apps.map(a => a.strength || 1)),
+      rated: Math.max(0, ...apps.map(a => a.strength || 0)) })) }));
+    for (const u of p.using) u.items.sort((a, b) => a.str - b.str || a.role - b.role || a.prod.name.localeCompare(b.prod.name, 'ru'));
   }
   for (const prod of cat?.list || []) prod.procs?.sort((a, b) => num(a.code) - num(b.code));
   const eqNames = eq.filter(e => !e.archived_at).map(e => e.name).sort((a, b) => a.localeCompare(b, 'ru'));
-  // для редактора привязки: сколько средств базы даёт пара функция × поверхность (без замен)
+  // для редактора привязки: сколько средств базы даёт пара функция × поверхность
   const pairCount = k => new Set((appsByKey.get(k) || []).map(x => x.prod)).size;
   return { list, archived, eqNames, byCode: new Map([...list, ...archived].map(p => [p.code, p])),
     fnName: f => cat?.fn?.get(f)?.name || '', pairCount,
@@ -105,7 +107,7 @@ function usingLine(it) {
   const ratio = by.size === 1 ? [...by.keys()][0]
     : [...by].map(([r, zm]) => [...zm].map(([z, ms]) =>
         zoneRatios.get(z).size > 1 ? `${z.toLowerCase()} (${ms.join(', ')})` : z.toLowerCase()).join(', ') + ' ' + r).join('; ');
-  return `<a href="#/p/${esc(it.prod.code)}">${esc(it.prod.name)}</a> — <b>${esc(ratio)}</b>${it.role ? ' <span class="muted">· допустимый</span>' : ''}`;
+  return `<a href="#/p/${esc(it.prod.code)}">${esc(it.prod.name)}</a> — <b>${esc(ratio)}</b>${it.role ? ' <span class="muted">· допустимый</span>' : ''}${it.rated ? ' ' + strHtml(it.rated) : ''}`;
 }
 
 function usingHtml(p, db) {
