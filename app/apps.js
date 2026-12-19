@@ -1,0 +1,327 @@
+// WWDC · правка «Применения» средства (apps.js, 0.20) — владелец и модераторы. #/p/<код>/apps
+// Сохранение — одной функцией базы save_applications (17_applications_edit.sql): все строки средства разом,
+// список становится ровно таким, как в форме; кто-то правил за это время — отказ.
+// Правила (план 18.12, шаг 2; решено Claude по умолчанию 19.12):
+//   * в форме строки сгруппированы, как на карточке: одна «строка» = функция, роль, пропорция, «начинать с»,
+//     комментарий — и галочки материалов зоны; в базе это по строке на материал (A…);
+//   * на одно место (функция × поверхность) — одна строка: «основной» и «допустимый» сразу не бывают;
+//   * материал, перенесённый из одной строки в другую, сохраняет свою запись (код A…, «свои пропорции»);
+//   * строку, на которой у кого-то «своя пропорция», база убрать не даст (поправить — можно);
+//   * источник и «проверено» — служебное; если у материалов строки они разные и их не трогали — не трогаются;
+//   * «мл на 1 л» из AppSheet не правится; замены (таблица замен) и лестницы — шаг 3.
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
+const ROLES = ['основной', 'допустимый', 'замена'];
+const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
+const MIXED = Symbol('разное');
+const fnIdx = c => { const i = FN_ORDER.indexOf(c); return i < 0 ? 99 : i; };
+
+const ctx = { sb: null, role: '', db: () => null, reload: async () => {}, flash: () => {}, go: h => { location.hash = h; } };
+export function setAppsCtx(c) { Object.assign(ctx, c); }
+const isEditor = () => ctx.role === 'владелец' || ctx.role === 'модератор';
+
+let dirty = () => false;
+export function appsCanLeave() {
+  if (!dirty()) return true;
+  if (!confirm('«Применение» не сохранено. Уйти и потерять правку?')) return false;
+  dirty = () => false;
+  return true;
+}
+window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+// 1:N → «1:N», 0 → «без разб.»; от слабой к крепкой
+const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
+export function ratioPreview(g) {
+  if (g.rtu) return g.note.trim() || 'RTU';
+  const [w, s] = nums(g);
+  const t = w == null && s == null ? '' : w == null || s == null || w === s ? r1(w ?? s) : r1(w) + ' … ' + r1(s);
+  return g.note.trim() || t;
+}
+// поле пропорции: «20», «1:20», «0», «без» → число; пусто → null; иначе NaN
+function num(v) {
+  const t = String(v ?? '').trim().toLowerCase();
+  if (!t) return null;
+  if (/^без/.test(t)) return 0;
+  const m = t.match(/^(?:1\s*:\s*)?(\d+)$/);
+  return m ? +m[1] : NaN;
+}
+function nums(g) {
+  let w = num(g.w), s = num(g.s);
+  if (w != null && s != null && !isNaN(w) && !isNaN(s) && w < s) [w, s] = [s, w];   // от слабой к крепкой — сами
+  return [w, s];
+}
+
+// ---------------------------------------------------------------- форма
+export function showAppsEdit($view, code) {
+  const db = ctx.db();
+  const p = db.byCode.get(code);
+  const back = '#/p/' + code;
+  if (!p) { $view.innerHTML = `<a class="back" href="#/cat">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
+  if (!isEditor()) { $view.innerHTML = `<a class="back" href="${back}">← ${esc(p.name)}</a><p>Править «Применение» могут владелец и модераторы. Предложить правку — «Заявки».</p>`; return; }
+  if (p.archived_at) { location.hash = back; return; }
+
+  const surfById = new Map(db.surfaces.map(s => [s.id, s]));
+  const zoneId = new Map();                                   // имя зоны → id (по поверхностям)
+  for (const s of db.surfaces) if (s.zone) zoneId.set(s.zone.name, s.zone.id);
+  const zoneName = id => [...zoneId].find(([, v]) => v === id)?.[0] || '—';
+  const zoneRank = id => { const i = db.zoneOrder.indexOf(zoneName(id)); return i < 0 ? 99 : i; };
+  const used = new Set(p.apps.map(a => a.surface_id));
+  const zoneSurfs = zid => db.surfaces.filter(s => s.zone?.id === zid && (!s.archived || used.has(s.id)))
+    .sort((a, b) => a.material.name.localeCompare(b.material.name, 'ru'));
+  const fns = [...db.fn.values()].sort((a, b) => fnIdx(a.code) - fnIdx(b.code) || a.code.localeCompare(b.code));
+  const others = db.list.filter(x => x.id !== p.id).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+
+  // строки базы → группы, как на карточке
+  let seq = 0;
+  const groups = [];
+  const byKey = new Map();
+  const sorted = [...p.apps].sort((a, b) => (a.code || '').localeCompare(b.code || ''));
+  for (const a of sorted) {
+    const zid = a.surface?.zone?.id ?? 0;
+    const key = [zid, a.function_code, a.role, a.replaces_id ?? '', a.is_rtu, a.ratio_weak ?? '', a.ratio_strong ?? '',
+      a.ratio_note ?? '', a.start_hint ?? '', a.comment ?? ''].join('|');
+    let g = byKey.get(key);
+    if (!g) {
+      g = { k: ++seq, zid, fn: a.function_code, role: a.role, rep: a.replaces_id ? String(a.replaces_id) : '',
+        rtu: !!a.is_rtu, w: a.ratio_weak != null ? String(a.ratio_weak) : '', s: a.ratio_strong != null ? String(a.ratio_strong) : '',
+        note: a.ratio_note || '', start: a.start_hint || '', comment: a.comment || '',
+        src: a.source || '', ver: !!a.verified, surf: new Map() };
+      byKey.set(key, g); groups.push(g);
+    } else {
+      if (g.src !== MIXED && g.src !== (a.source || '')) g.src = MIXED;
+      if (g.ver !== MIXED && g.ver !== !!a.verified) g.ver = MIXED;
+    }
+    g.surf.set(a.surface_id, a.id);                          // поверхность → запись базы
+  }
+  const ord = (a, b) => zoneRank(a.zid) - zoneRank(b.zid) || ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || fnIdx(a.fn) - fnIdx(b.fn);
+  groups.sort(ord);
+  const f = { groups, substantive: false };
+  const snapG = g => ({ ...g, k: 0, t: 0, src: g.src === MIXED ? '~' : g.src, ver: g.ver === MIXED ? '~' : g.ver, surf: [...g.surf.keys()].sort() });
+  const snap = () => JSON.stringify(f.groups.map(snapG).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const start = snap();
+  dirty = () => snap() !== start;
+  const known = p.apps.map(a => ({ id: a.id, updated_at: a.updated_at }));
+  const mainFn = (() => {
+    const c = new Map(); for (const a of p.apps) c.set(a.function_code, (c.get(a.function_code) || 0) + 1);
+    return [...c].sort((a, b) => b[1] - a[1])[0]?.[0] || p.codes?.[0] || fns[0]?.code;
+  })();
+  const isRtuProd = p.form === 'Готов к применению (RTU)' || p.dilutable === false;
+  const newGroup = (zid, from = null) => from
+    ? { ...from, k: ++seq, surf: new Map([...from.surf.keys()].map(sid => [sid, null])),
+        src: from.src === MIXED ? '' : from.src, ver: from.ver === MIXED ? false : from.ver }
+    : { k: ++seq, zid, fn: mainFn, role: 'основной', rep: '', rtu: isRtuProd, w: '', s: '', note: '', start: '', comment: '',
+        src: '', ver: false, surf: new Map() };
+
+  const usedZones = () => [...new Set(f.groups.map(g => g.zid))].sort((a, b) => zoneRank(a) - zoneRank(b));
+  const allZones = [...new Set(db.surfaces.filter(s => !s.archived && s.zone).map(s => s.zone.id))].sort((a, b) => zoneRank(a) - zoneRank(b));
+
+  $view.innerHTML = `
+    <a class="back" href="${back}">← ${esc(p.name)}</a>
+    <form class="pedit appsedit" id="af" autocomplete="off">
+      <div class="pcodebig">${esc(p.name)} <span class="muted">· Применение</span></div>
+      <div class="hint">Строка — функция, роль и пропорция; галочки — материалы зоны, где так. Разные пропорции на разных материалах — разные строки («копия»).
+        На одно место (функция × материал зоны) — одна строка. Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.</div>
+      <div class="asum muted" id="a-sum"></div>
+      <div id="a-zones"></div>
+      <div class="aadd">
+        <select id="a-zone" aria-label="Зона"><option value="">+ строка в зону…</option>${allZones.map(z => `<option value="${z}">${esc(zoneName(z))}</option>`).join('')}</select>
+      </div>
+      <label class="check sub"><input type="checkbox" id="a-subst"><span>Правка по существу — дата «ред.» на печатной карточке станет сегодняшней, карточку перепечатать
+        <span class="muted">(сейчас: ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'без даты'})</span></span></label>
+      <div class="actions">
+        <button class="btn" type="submit" id="a-save">Сохранить</button>
+        <a class="btn ghost" href="${back}">Отмена</a>
+      </div>
+      <div class="err" id="a-err"></div>
+    </form>`;
+
+  const $ = id => document.getElementById(id);
+  const form = $('af');
+  const restrHit = g => {
+    const out = [];
+    const sids = [...g.surf.keys()];
+    const mids = new Set(sids.map(id => surfById.get(id)?.material?.id));
+    const [, s] = nums(g);
+    for (const r of p.restr) {
+      const hit = r.surface_id ? sids.includes(r.surface_id) : r.material_id ? mids.has(r.material_id) : false;
+      if (!hit) continue;
+      const where = r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : r.material?.name;
+      if (r.kind === 'нельзя') out.push(`у средства «Не на: ${where}»`);
+      else if (r.max_strength && !g.rtu && s != null && !isNaN(s) && s < r.max_strength)
+        out.push(`крепче, чем «осторожно: ${where} — не крепче 1:${r.max_strength}»`);
+    }
+    return out;
+  };
+  const dupes = () => {
+    const seen = new Map(), out = new Set();
+    for (const g of f.groups) for (const sid of g.surf.keys()) {
+      const k = g.fn + '|' + sid;
+      if (seen.has(k) && seen.get(k) !== g.k) out.add(k); else seen.set(k, g.k);
+    }
+    return out;
+  };
+
+  function groupHtml(g, dup) {
+    const ss = zoneSurfs(g.zid);
+    const warn = restrHit(g);
+    const myDup = [...g.surf.keys()].filter(sid => dup.has(g.fn + '|' + sid)).map(sid => surfById.get(sid)?.material?.name);
+    return `<div class="rrow arow" data-k="${g.k}">
+      <div class="rtop">
+        <select data-f="fn" aria-label="Функция">${fns.map(x => `<option value="${esc(x.code)}"${x.code === g.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(x.name) : ''}</option>`).join('')}</select>
+        <span class="seg">${ROLES.map(r => `<button type="button" data-role="${r}" class="${g.role === r ? 'on' : ''}">${r}</button>`).join('')}</span>
+        <span class="abtn"><button type="button" class="acopy" title="копия — для другой пропорции на других материалах">копия</button><button type="button" class="rdel" title="убрать строку" aria-label="убрать строку">✕</button></span>
+      </div>
+      ${g.role === 'замена' ? `<div class="arep">вместо <select data-f="rep" aria-label="Вместо какого средства"><option value="">— выбрать средство —</option>${others.map(o => `<option value="${o.id}"${String(o.id) === g.rep ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="covmats">${ss.map(s => `<label class="check"><input type="checkbox" data-s="${s.id}"${g.surf.has(s.id) ? ' checked' : ''}> ${esc(s.material.name)}${s.archived ? ' <span class="muted">(в архиве)</span>' : ''}</label>`).join('')}</div>
+      <div class="aratio">
+        <span class="seg"><button type="button" data-rtu="0" class="${g.rtu ? '' : 'on'}">разбавляется</button><button type="button" data-rtu="1" class="${g.rtu ? 'on' : ''}">RTU</button></span>
+        ${g.rtu ? '' : `<span class="anum">1:<input type="text" data-f="w" inputmode="numeric" value="${esc(g.w)}" placeholder="30" aria-label="самая слабая 1:N"> … 1:<input type="text" data-f="s" inputmode="numeric" value="${esc(g.s)}" placeholder="5" aria-label="самая крепкая 1:N"></span>`}
+        <span class="aprev" data-prev>${esc(ratioPreview(g))}</span>
+      </div>
+      <input type="text" data-f="note" value="${esc(g.note)}" placeholder="пропорция словами — если в числа не укладывается (1:20 → 1:15 → 1:10 → 1:5); на карточке — вместо чисел">
+      <div class="two">
+        <input type="text" data-f="start" value="${esc(g.start)}" placeholder="начинать с (1:30, при сильной грязи крепче)">
+        <input type="text" data-f="comment" value="${esc(g.comment)}" placeholder="комментарий">
+      </div>
+      <details class="more"${g.src === MIXED || g.ver === MIXED ? '' : ''}><summary>служебное — источник, проверено${g.src === MIXED || g.ver === MIXED ? ' <span class="muted">(у материалов разное)</span>' : ''}</summary>
+        <input type="text" data-f="src" value="${g.src === MIXED ? '' : esc(g.src)}" placeholder="${g.src === MIXED ? 'разное — не трогать или вписать одно на все' : 'производитель / опыт / ссылка'}">
+        <div class="covmats"><label class="check"><input type="checkbox" data-f="ver"${g.ver === true ? ' checked' : ''}> проверено</label></div>
+      </details>
+      ${myDup.length ? `<div class="cwarn">Дважды одно место: ${esc(g.fn)} × ${esc(myDup.join(', '))} — уже в другой строке. Оставьте в одной.</div>` : ''}
+      ${!g.surf.size ? '<div class="cwarn">Не отмечено ни одного материала — строка не сохранится.</div>' : ''}
+      ${warn.map(w => `<div class="cwarn">⚠ ${esc(w)}</div>`).join('')}
+    </div>`;
+  }
+
+  function draw() {
+    const dup = dupes();
+    const zs = usedZones();
+    $('a-zones').innerHTML = zs.length ? zs.map(z => `
+      <section class="azone" data-z="${z}">
+        <div class="zone">${esc(zoneName(z))}</div>
+        ${f.groups.filter(g => g.zid === z).map(g => groupHtml(g, dup)).join('')}
+        <button class="btn ghost small" type="button" data-addz="${z}">+ строка — ${esc(zoneName(z))}</button>
+      </section>`).join('') : '<p class="muted">«Применения» нет. Добавьте строку — выберите зону ниже.</p>';
+    if (f.groups.some(g => g.src === MIXED || g.ver === MIXED)) {
+      $('a-zones').querySelectorAll('[data-f=ver]').forEach(cb => {
+        const g = f.groups.find(x => x.k === +cb.closest('.arow').dataset.k);
+        if (g?.ver === MIXED) cb.indeterminate = true;
+      });
+    }
+    summary();
+  }
+  function summary() {
+    const rows = f.groups.reduce((n, g) => n + g.surf.size, 0);
+    $('a-sum').textContent = `Строк в форме: ${f.groups.length} · мест (функция × материал): ${rows} · было ${p.apps.length}`;
+  }
+  const G = el => f.groups.find(g => g.k === +el.closest('.arow')?.dataset.k);
+  const redrawRow = g => {
+    if (!document.body.contains(form)) return;                // ушли со страницы, пока ждал таймер
+    const el = $('a-zones').querySelector(`.arow[data-k="${g.k}"]`);
+    const keep = document.activeElement && el?.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+    draw();
+    const inp = keep && $('a-zones').querySelector(`.arow[data-k="${g.k}"] [data-f="${keep}"]`);
+    if (inp) { inp.focus(); if (inp.setSelectionRange) { const n = inp.value.length; inp.setSelectionRange(n, n); } }
+  };
+
+  $('a-zones').onclick = e => {
+    const add = e.target.closest('[data-addz]');
+    if (add) { const g = newGroup(+add.dataset.addz); f.groups.push(g); f.groups.sort(ord); draw(); focusRow(g); return; }
+    const g = G(e.target); if (!g) return;
+    const rb = e.target.closest('[data-role]');
+    if (rb) { g.role = rb.dataset.role; if (g.role !== 'замена') g.rep = ''; f.groups.sort(ord); draw(); return; }
+    const tb = e.target.closest('[data-rtu]');
+    if (tb) { g.rtu = tb.dataset.rtu === '1'; draw(); return; }
+    if (e.target.closest('.acopy')) {
+      const c = newGroup(g.zid, g); c.surf = new Map();
+      f.groups.splice(f.groups.indexOf(g) + 1, 0, c); draw(); focusRow(c); return;
+    }
+    if (e.target.closest('.rdel')) {
+      const has = [...g.surf.values()].some(Boolean);
+      if (has && !confirm(`Убрать строку ${g.fn} · ${g.role} (${[...g.surf.keys()].map(s => surfById.get(s)?.material?.name).join(', ')})?`)) return;
+      f.groups.splice(f.groups.indexOf(g), 1); draw();
+    }
+  };
+  $('a-zones').onchange = e => {
+    const g = G(e.target); if (!g) return;
+    const sid = e.target.dataset.s;
+    if (sid) { e.target.checked ? g.surf.set(+sid, null) : g.surf.delete(+sid); draw(); return; }
+    const k = e.target.dataset.f;
+    if (k === 'fn') { g.fn = e.target.value; f.groups.sort(ord); draw(); return; }
+    if (k === 'rep') { g.rep = e.target.value; return; }
+    if (k === 'ver') { g.ver = e.target.checked; return; }
+  };
+  $('a-zones').oninput = e => {
+    const g = G(e.target); const k = e.target.dataset.f; if (!g || !k) return;
+    if (['w', 's', 'note', 'start', 'comment', 'src'].includes(k)) g[k] = e.target.value;
+    if (k === 'w' || k === 's' || k === 'note') {
+      e.target.closest('.arow').querySelector('[data-prev]').textContent = ratioPreview(g);
+      clearTimeout(g.t); g.t = setTimeout(() => redrawRow(g), 600);   // предупреждения «не крепче» — после паузы
+    }
+  };
+  $('a-zone').onchange = e => {
+    const z = +e.target.value; e.target.value = ''; if (!z) return;
+    const g = newGroup(z); f.groups.push(g); f.groups.sort(ord); draw(); focusRow(g);
+  };
+  $('a-subst').onchange = e => { f.substantive = e.target.checked; };
+  function focusRow(g) {
+    const el = $('a-zones').querySelector(`.arow[data-k="${g.k}"]`);
+    el?.scrollIntoView({ block: 'center' }); el?.querySelector('select')?.focus();
+  }
+  draw();
+
+  $('af').onsubmit = async ev => {
+    ev.preventDefault();
+    const $err = $('a-err'), $b = $('a-save');
+    const gs = f.groups.filter(g => g.surf.size);
+    let err = '';
+    for (const g of gs) {
+      const [w, s] = nums(g);
+      const where = `${g.fn} · ${zoneName(g.zid)}`;
+      if (g.role === 'замена' && !g.rep) { err = `${where}: у «замены» выберите, вместо какого средства.`; break; }
+      if (!g.rtu && (isNaN(w) || isNaN(s))) { err = `${where}: пропорция — число N из 1:N (0 — без разбавления).`; break; }
+      if (!g.rtu && w == null && s == null) { err = `${where}: нужна пропорция — или RTU.`; break; }
+    }
+    if (!err && dupes().size) err = 'Одно и то же место в двух строках — см. красное.';
+    if (err) { $err.textContent = err; return; }
+    if (!dirty()) { location.hash = back; return; }
+
+    // группы → строки базы; материал, переехавший в другую строку, сохраняет свою запись
+    const rows = [];
+    for (const g of gs) {
+      const [w, s] = nums(g);
+      for (const [sid, id] of g.surf) {
+        const r = { id, function_code: g.fn, surface_id: sid, role: g.role, replaces_id: g.role === 'замена' ? +g.rep : null,
+          is_rtu: g.rtu, ratio_weak: g.rtu ? null : w, ratio_strong: g.rtu ? null : s,
+          ratio_note: g.note, start_hint: g.start, comment: g.comment };
+        if (g.src !== MIXED) r.source = g.src;
+        if (g.ver !== MIXED) r.verified = g.ver;
+        rows.push(r);
+      }
+    }
+    const kept = new Set(rows.map(r => r.id).filter(Boolean));
+    const orphan = new Map();                                   // поверхность → освободившаяся запись
+    for (const a of p.apps) if (!kept.has(a.id)) orphan.set(a.surface_id, [...(orphan.get(a.surface_id) || []), a.id]);
+    for (const r of rows) if (!r.id && orphan.get(r.surface_id)?.length) {
+      r.id = orphan.get(r.surface_id).shift();
+    }
+
+    $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+    const { data, error } = await ctx.sb.rpc('save_applications', { p: { product_id: p.id, known, rows, substantive: f.substantive } });
+    if (error) {
+      $b.disabled = false; $b.textContent = 'Сохранить';
+      $err.textContent = /save_applications|function .* does not exist|schema cache/i.test(error.message)
+        ? 'В базе нет функции сохранения — запустить 17_applications_edit.sql.' : error.message;
+      return;
+    }
+    dirty = () => false;
+    await ctx.reload();
+    const bits = [data.added ? `добавлено ${data.added}` : '', data.changed ? `изменено ${data.changed}` : '', data.removed ? `убрано ${data.removed}` : '']
+      .filter(Boolean).join(', ');
+    ctx.flash(`«Применение» сохранено${bits ? ': ' + bits : ''}${data.codes?.length ? ` (${data.codes.join(', ')})` : ''}.`);
+    ctx.go(back);
+  };
+  window.scrollTo(0, 0);
+}

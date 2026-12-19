@@ -570,3 +570,28 @@ table.jitems tr.marked .nm { color: var(--muted); }
 .rprev { margin: 12px 0 0; }
 .rprev .no, .rprev .careful { margin-top: 6px; }
 @media (max-width: 560px) { .rrow .rbot { grid-template-columns: 1fr; } }
+
+/* 0.20 · правка «Применения» (apps.js) */
+.appsedit .asum { font-size: 13px; margin: 10px 0 4px; }
+.appsedit .azone { margin-top: 18px; }
+.appsedit .azone > .zone { margin-bottom: 8px; }
+.appsedit .arow { gap: 10px; }
+.appsedit .arow .rtop { flex-wrap: wrap; justify-content: flex-start; }
+.appsedit .arow .rtop select { min-width: 0; flex: 1 1 200px; }
+.appsedit .arow .abtn { display: inline-flex; gap: 6px; margin-left: auto; }
+.appsedit .acopy { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); height: 30px; padding: 0 10px; cursor: pointer; font-size: 13px; }
+.appsedit .acopy:hover { color: var(--fg); border-color: #666; }
+.appsedit .arep { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.appsedit .arep select { flex: 1; min-width: 0; }
+.appsedit .covmats { margin: 0; }
+.appsedit .aratio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.appsedit .anum { color: var(--muted); display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.pedit .appsedit .anum input, .appsedit .anum input { width: 4.4em; padding: 8px 6px; text-align: center; }
+.appsedit .aprev { font-weight: 600; }
+.appsedit .two { grid-template-columns: 1fr 1fr; gap: 8px; }
+.appsedit details.more { margin-top: 0; }
+.appsedit details.more input[type=text] { margin-top: 6px; }
+.appsedit .aadd { margin-top: 16px; }
+.appsedit .aadd select { min-width: 220px; }
+.appsedit .cwarn { font-size: 14px; }
+@media (max-width: 560px) { .appsedit .two { grid-template-columns: 1fr; } }

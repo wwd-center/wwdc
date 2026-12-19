@@ -5,7 +5,7 @@
 //   * код средства задаётся при создании (предлагается из названия) и потом не меняется — на нём адрес карточки и QR;
 //   * модератор: правит, вносит, «в архив» / «вернуть»; удалить — только владелец, только из архива,
 //     с причиной и только если средство никто не держит (полка, отзывы, лестницы…) — проверяет база;
-//   * «Применение», замены и место в лестницах — шаги 2 и 3, здесь не трогаются;
+//   * «Применение» — отдельной страницей (apps.js, 0.20); замены и место в лестницах — шаг 3, здесь не трогаются;
 //   * цены и поставщики — не трогать, пока не попросит пользователь.
 // Новое средство из заявки друга: #/cat/new/<№ заявки> — название, бренд и ссылка подставляются.
 
@@ -21,6 +21,7 @@ const isOwner = () => ctx.role === 'владелец';
 
 let flash = '';                      // сообщение на карточке после сохранения / архива
 export function prodFlash() { const m = flash; flash = ''; return m; }
+export function setProdFlash(m) { flash = m; }
 
 // несохранённое: app.js спрашивает перед уходом со страницы
 let dirty = () => false;
@@ -117,7 +118,7 @@ export async function showProdEdit($view, code, reqId = null) {
         <div><label for="f-form">Форма</label><select id="f-form" class="full">${FORMS.map(x => `<option${x === f.form ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
         <div><label for="f-ratio">Пропорция производителя</label><input type="text" id="f-ratio" value="${esc(f.maker_ratio)}" placeholder="1:5 – 1:50"></div>
       </div>
-      <div class="hint">Пропорция производителя — текстом, как на бутылке. Свои пропорции по зонам — в «Применении» (следующий шаг).</div>
+      <div class="hint">Пропорция производителя — текстом, как на бутылке. Пропорции по зонам — в «Применении» (с карточки: «Применение» › «править»).</div>
       <div class="covmats">
         <label class="check"><input type="checkbox" id="f-dil"${f.dilutable ? ' checked' : ''}> разбавляется водой</label>
         <label class="check"><input type="checkbox" id="f-disc"${f.discontinued ? ' checked' : ''}> снято с производства</label>
@@ -261,7 +262,7 @@ export async function showProdEdit($view, code, reqId = null) {
     }
     dirty = () => false;
     await ctx.reload();
-    flash = isNew ? `Внесено.${req ? ` <a href="#/req/${req.id}">Заявка № ${req.id}</a> — поставьте решение.` : ' «Применение» по зонам — следующим шагом (пока SQL).'}` : 'Сохранено.';
+    flash = isNew ? `Внесено.${req ? ` <a href="#/req/${req.id}">Заявка № ${req.id}</a> — поставьте решение.` : ` Теперь «Применение» по зонам: <a href="#/p/${data.code}/apps">заполнить</a>.`}` : 'Сохранено.';
     ctx.go('#/p/' + data.code);
   };
 

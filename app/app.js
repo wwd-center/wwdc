@@ -14,6 +14,7 @@
 // 0.16: чек-лист «функции + средства» (jobtools.js) — средства с полки по функции и материалу пункта, лестницы, «нельзя».
 // 0.18: заявки (req.js, #/req) — друг предлагает, владелец и модераторы разбирают; заявка — записка (SQL не нужен).
 // 0.19: правка средств (prod.js) — паспорт и ограничения, новое, в архив, удалить (нужен 16_products_edit.sql).
+// 0.20: правка «Применения» (apps.js, #/p/<код>/apps) — строки по зонам, добавить / убрать (нужен 17_applications_edit.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -27,7 +28,8 @@ import { mountShelfEditor, showShelf, setShelfCtx, shelfCanLeave } from './shelf
 import { showJobList, showJobCard, showJobEdit, setJobsCtx, jobsReset, jobsCanLeave } from './jobs.js';
 import { showJobPrint, showVif, setPrintCtx, printReset } from './jobprint.js';
 import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave, reqCount } from './req.js';
-import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, cardActions, bindCardActions } from './prod.js';
+import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardActions, bindCardActions } from './prod.js';
+import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -68,7 +70,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -122,6 +124,8 @@ async function enter() {
   setJobsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   printReset(); setPrintCtx({ sb: st.sb, all, role: me.role, db: () => st.db });
   setProdCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, targetText,
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setAppsCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   reqReset(); setReqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, onCount: setReqBadge,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -328,6 +332,7 @@ function route() {
   }
   if (/^\/cat\/new(\/\d+)?\/?$/.test(h)) return showProdEdit($v, null, +(h.match(/^\/cat\/new\/(\d+)/)?.[1] || 0) || null);
   if (m && /^\/p\/[a-z0-9-]+\/edit\/?$/.test(h)) return showProdEdit($v, m[1]);
+  if (m && /^\/p\/[a-z0-9-]+\/apps\/?$/.test(h)) return showAppsEdit($v, m[1]);
   if (m) return showCard(m[1]);
   showList();
 }
@@ -448,6 +453,7 @@ function showCard(code) {
       ${r.body ? `<div class="text">${esc(r.body)}</div>` : ''}</div>`).join('') : '<div class="muted">Отзывов пока нет.</div>';
 
   const msg = prodFlash();
+  const canEdit = ['владелец', 'модератор'].includes(st.me?.role) && !p.archived_at;
   $view.innerHTML = `
     <a class="back" href="#/cat">← Средства</a>
     ${msg ? `<div class="flash no-print">${msg}</div>` : ''}
@@ -463,7 +469,8 @@ function showCard(code) {
       <div class="actions no-print"><button class="btn ghost" onclick="window.print()">Печать A4</button>${cardActions(p)}</div>
       <div class="err no-print" id="p-err" style="margin-top:4px"></div>
 
-      ${p.apps.length ? `<h2>Применение</h2>${zoneHtml}` : ''}
+      ${p.apps.length ? `<h2>Применение${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">править</a>` : ''}</h2>${zoneHtml}`
+        : canEdit ? `<div class="no-print"><h2>Применение <a class="h2link" href="#/p/${esc(p.code)}/apps">добавить</a></h2><p class="muted">Пока нет — по зонам и материалам, с пропорциями.</p></div>` : ''}
       ${p.procs?.length ? `<h2>Процедуры</h2><ul class="eq">${p.procs.map(x =>
         `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${esc(x.name)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}
       ${p.description ? `<h2>Описание</h2><div class="text">${esc(p.description)}</div>` : ''}
