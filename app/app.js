@@ -13,6 +13,7 @@
 // 0.15: печать наряда (jobprint.js, #/jobs/N/print) — лист осмотра + чек-лист «только функции»; схемы — #/jobs/vif (нужен 15_vif_storage.sql).
 // 0.16: чек-лист «функции + средства» (jobtools.js) — средства с полки по функции и материалу пункта, лестницы, «нельзя».
 // 0.18: заявки (req.js, #/req) — друг предлагает, владелец и модераторы разбирают; заявка — записка (SQL не нужен).
+// 0.19: правка средств (prod.js) — паспорт и ограничения, новое, в архив, удалить (нужен 16_products_edit.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -26,6 +27,7 @@ import { mountShelfEditor, showShelf, setShelfCtx, shelfCanLeave } from './shelf
 import { showJobList, showJobCard, showJobEdit, setJobsCtx, jobsReset, jobsCanLeave } from './jobs.js';
 import { showJobPrint, showVif, setPrintCtx, printReset } from './jobprint.js';
 import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave, reqCount } from './req.js';
+import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, cardActions, bindCardActions } from './prod.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1, 'замена': 2 };
@@ -66,7 +68,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -119,6 +121,8 @@ async function enter() {
   setShelfCtx({ sb: st.sb, db: st.db, reload: reloadShelf });
   setJobsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   printReset(); setPrintCtx({ sb: st.sb, all, role: me.role, db: () => st.db });
+  setProdCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, targetText,
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
   reqReset(); setReqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, onCount: setReqBadge,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
@@ -182,6 +186,16 @@ async function reloadProcedures() {
   return st.db.proc;
 }
 
+// после правки средства: перечитать каталог и связи с процедурами; st.db — тот же объект
+// (машины, полка держат на него ссылку), меняется содержимое
+async function reloadCatalog() {
+  try {
+    const fresh = await loadCatalog();
+    fresh.proc = await loadProcedures(all, fresh);
+    Object.assign(st.db, fresh);
+  } catch (e) { showError(e); }
+}
+
 // ---------------------------------------------------------------- данные
 async function all(table, cols = '*', tweak = q => q) {
   const out = [];
@@ -230,7 +244,7 @@ async function loadCatalog() {
   const list = [...prod.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const usedCodes = [...new Set(list.flatMap(p => p.codes))].sort(byFn);
   const zoneOrder = [...zones].sort((a, b) => a.id - b.id).map(z => z.name);
-  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, surfaces: [...surf.values()], who, loadedAt: new Date() };
+  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, surfaces: [...surf.values()], materials: mats, who, loadedAt: new Date() };
 }
 
 // полка: мои строки → p.mine, чужие «показывать группе» → p.group; «на полке» = в наличии и кол-во > 0
@@ -312,6 +326,8 @@ function route() {
     if (pc) return showProcCard($v, st.db.proc, pc[1].toUpperCase());
     return showProcList($v, st.db.proc);
   }
+  if (/^\/cat\/new(\/\d+)?\/?$/.test(h)) return showProdEdit($v, null, +(h.match(/^\/cat\/new\/(\d+)/)?.[1] || 0) || null);
+  if (m && /^\/p\/[a-z0-9-]+\/edit\/?$/.test(h)) return showProdEdit($v, m[1]);
   if (m) return showCard(m[1]);
   showList();
 }
@@ -343,7 +359,7 @@ function showList() {
         ${db.usedCodes.map(c => `<button type="button" class="code${f.codes.includes(c) ? ' on' : ''}" data-c="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)}</button>`).join('')}
         <button type="button" class="code toggle${f.shelf ? ' on' : ''}" id="shelf">моя полка</button>
       </div>
-      <div class="count"><span id="n"></span><button type="button" class="link" id="reset">сбросить</button></div>
+      <div class="count"><span id="n"></span><span class="links"><button type="button" class="link" id="reset">сбросить</button>${st.me.role === 'владелец' || st.me.role === 'модератор' ? '<a class="link" href="#/cat/new">новое средство</a>' : ''}</span></div>
     </div>
     <ul class="list" id="list"></ul>`;
   const q = document.getElementById('q');
@@ -431,8 +447,10 @@ function showCard(code) {
       <div class="who">${esc(r.who)}${r.rating ? ' · ' + '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating) : ''}${r.private ? ' · только себе' : ''}</div>
       ${r.body ? `<div class="text">${esc(r.body)}</div>` : ''}</div>`).join('') : '<div class="muted">Отзывов пока нет.</div>';
 
+  const msg = prodFlash();
   $view.innerHTML = `
     <a class="back" href="#/cat">← Средства</a>
+    ${msg ? `<div class="flash no-print">${msg}</div>` : ''}
     <article class="card">
       <div>${p.discontinued ? '<span class="badge">снято с производства</span>' : ''}${p.archived_at ? '<span class="badge">в архиве</span>' : ''}</div>
       <h1>${esc(p.name)}</h1>
@@ -442,7 +460,8 @@ function showCard(code) {
       ${no.length ? `<div class="no"><b>Не на:</b> ${no.map(r => esc(targetText(r))).join('; ')}</div>` : ''}
       ${careful.map(r => `<div class="careful">Осторожно: ${esc(targetText(r))}</div>`).join('')}
       ${p.note ? `<p class="text">${esc(p.note)}</p>` : ''}
-      <div class="actions"><button class="btn ghost" onclick="window.print()">Печать A4</button></div>
+      <div class="actions no-print"><button class="btn ghost" onclick="window.print()">Печать A4</button>${cardActions(p)}</div>
+      <div class="err no-print" id="p-err" style="margin-top:4px"></div>
 
       ${p.apps.length ? `<h2>Применение</h2>${zoneHtml}` : ''}
       ${p.procs?.length ? `<h2>Процедуры</h2><ul class="eq">${p.procs.map(x =>
@@ -458,6 +477,7 @@ function showCard(code) {
       <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
     </article>`;
   mountShelfEditor(document.getElementById('shelfbox'), p);
+  bindCardActions(p, document.getElementById('p-err'));
   window.scrollTo(0, 0);
 }
 

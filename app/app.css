@@ -558,3 +558,15 @@ table.jitems tr.marked .nm { color: var(--muted); }
 .pedit textarea#rq-com { min-height: 64px; }
 .rqcard .cform textarea { background: var(--bg); }
 .rqcard h1::first-letter, .rql .name::first-letter { text-transform: uppercase; }
+
+/* ---------------------------------------------------------------- правка средства (0.19) */
+.rrow { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 8px; }
+.rrow .rtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rrow .rdel { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); width: 34px; height: 30px; cursor: pointer; }
+.rrow .rdel:hover { color: var(--fg); border-color: #666; }
+.rrow .rbot { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.rrow .rmax { color: var(--muted); font-size: 14px; white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
+.pedit .rrow .rmax input { width: 4.2em; padding: 8px 6px; text-align: center; }
+.rprev { margin: 12px 0 0; }
+.rprev .no, .rprev .careful { margin-top: 6px; }
+@media (max-width: 560px) { .rrow .rbot { grid-template-columns: 1fr; } }
