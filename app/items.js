@@ -137,8 +137,9 @@ export function showItemEdit($view, code, kindKey = '', retried = false) {
       fns: [...f.fns].sort(), methods: [...f.methods].sort(), codes: [...f.codes].sort() });
     const start = snap();
     dirty = () => snap() !== start;
-    const back = isNew ? '#/items' + ((KINDS.find(k => k[1] === f.kind) || KINDS[0])[0] ? '/' + KINDS.find(k => k[1] === f.kind)[0] : '') : '#/items/' + it.code;
+    // 0.31.1: #/items/R012 — это сама форма; «Отмена» и «Сохранить» без правок ведут в список (раньше — на себя же)
     const backList = '#/items' + ((KINDS.find(k => k[1] === f.kind) || KINDS[0])[0] ? '/' + KINDS.find(k => k[1] === f.kind)[0] : '');
+    const back = backList;
 
     $view.innerHTML = `
       <a class="back" href="${backList}">← Общий перечень</a>
