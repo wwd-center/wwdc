@@ -36,6 +36,7 @@ import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave
 import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardActions, bindCardActions, phText } from './prod.js';
 import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
 import { strHtml } from './strength.js';
+import { productTodo, todoHtml, todoLine, fieldState, naOf } from './gaps.js';
 import { showPick } from './pick.js';
 import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
 import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword } from './members.js';
@@ -398,12 +399,16 @@ function showHome() {
 // ---------------------------------------------------------------- список
 function showList() {
   const f = st.filter, db = st.db;
+  // 0.27: «в работе» — у средства что-то «в процессе» или нет «Применения»; видят все
+  for (const p of db.list) p.todo = productTodo(p);
+  const nWip = db.list.filter(p => p.todo.length).length;
   $view.innerHTML = `
     <div class="tools">
       <input type="search" id="q" placeholder="Название, бренд, зона, материал" value="${esc(f.q)}" autocomplete="off">
       <div class="codes" id="codes">
         ${db.usedCodes.map(c => `<button type="button" class="code${f.codes.includes(c) ? ' on' : ''}" data-c="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)}</button>`).join('')}
         <button type="button" class="code toggle${f.shelf ? ' on' : ''}" id="shelf">моя полка</button>
+        <button type="button" class="code toggle${f.gaps ? ' on' : ''}" data-g="wip" title="что-то ещё «в процессе»: «Применение», меры безопасности, описание, способ применения, pH или ограничения">в работе · ${nWip}</button>
       </div>
       <div class="count"><span id="n"></span><span class="links"><button type="button" class="link" id="reset">сбросить</button>${st.me.role === 'владелец' || st.me.role === 'модератор' ? '<a class="link" href="#/cat/new">новое средство</a>' : ''}</span></div>
     </div>
@@ -413,10 +418,11 @@ function showList() {
   document.getElementById('codes').onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.id === 'shelf') f.shelf = !f.shelf;
+    else if (b.dataset.g) f.gaps = f.gaps ? '' : 'wip';      // «в работе»
     else { const c = b.dataset.c; f.codes = f.codes.includes(c) ? f.codes.filter(x => x !== c) : [...f.codes, c]; }
     b.classList.toggle('on'); saveFilter(); draw();
   };
-  document.getElementById('reset').onclick = () => { st.filter = { q: '', codes: [], shelf: false }; saveFilter(); showList(); };
+  document.getElementById('reset').onclick = () => { st.filter = { q: '', codes: [], shelf: false, gaps: '' }; saveFilter(); showList(); };
   draw();
 
   function draw() {
@@ -424,13 +430,15 @@ function showList() {
     const rows = db.list.filter(p =>
       words.every(w => p.hay.includes(w)) &&
       f.codes.every(c => p.codes.includes(c)) &&           // все выбранные коды сразу
-      (!f.shelf || p.onShelf));
+      (!f.shelf || p.onShelf) &&
+      (!f.gaps || p.todo.length > 0));
     document.getElementById('n').textContent = `${rows.length} из ${db.list.length}`;
     document.getElementById('list').innerHTML = rows.length ? rows.map(p => `
       <li><a href="#/p/${esc(p.code)}">
-        <div class="name">${esc(p.name)}${p.onShelf ? '<span class="tag mine">на полке</span>' : ''}${p.discontinued ? '<span class="tag">снято</span>' : ''}${p.archived_at ? '<span class="tag">в архиве</span>' : ''}</div>
+        <div class="name">${esc(p.name)}${p.onShelf ? '<span class="tag mine">на полке</span>' : ''}${p.discontinued ? '<span class="tag">снято</span>' : ''}${p.archived_at ? '<span class="tag">в архиве</span>' : ''}${p.todo.length ? '<span class="tag wip">в работе</span>' : ''}</div>
         <div class="meta">${esc([p.form === 'Концентрат' ? 'концентрат' : 'RTU', phText(p) ? 'pH ' + phText(p) : '', p.maker_ratio].filter(Boolean).join(' · '))}</div>
         <div class="codes" style="margin:0">${p.codes.map(c => `<span class="code">${esc(c)}</span>`).join('')}</div>
+        ${f.gaps ? todoLine(p.todo) : ''}
       </a></li>`).join('') : '<li class="empty">Ничего не нашлось.</li>';
   }
 }
@@ -478,12 +486,17 @@ function showCard(code) {
       </tbody></table>`;
   }).join('');
 
+  // 0.27: поля с тремя состояниями — текст / «в процессе» / «не применимо» (gaps.js); видят все, и на бумаге
+  const todo = productTodo(p);
+  const stateText = k => fieldState(p, k) === 'na' ? naOf(k) : 'в процессе';
   const facts = [
     ['Форма', p.form],
     ['Пропорция производителя', p.maker_ratio],
-    ['pH', phText(p) || null],
+    ['pH', phText(p) || stateText('ph'), !phText(p)],
     ['Код', p.code],
   ].filter(([, v]) => v);
+  const textSec = (k, t) => p[k]?.trim() ? `<h2>${t}</h2><div class="text">${esc(p[k])}</div>`
+    : `<h2>${t}</h2><div class="text state">${esc(stateText(k))}</div>`;
 
   const groupHtml = p.group.length
     ? `<div class="muted" style="margin-top:10px">Есть у: ${p.group.map(s => esc(s.who + (s.volume ? ` (${s.volume})` : ''))).join(', ')}</div>` : '';
@@ -495,24 +508,26 @@ function showCard(code) {
     <a class="back" href="#/cat">← Средства</a>
     ${msg ? `<div class="flash no-print">${msg}</div>` : ''}
     <article class="card">
-      <div>${p.discontinued ? '<span class="badge">снято с производства</span>' : ''}${p.archived_at ? '<span class="badge">в архиве</span>' : ''}</div>
+      <div>${p.discontinued ? '<span class="badge">снято с производства</span>' : ''}${p.archived_at ? '<span class="badge">в архиве</span>' : ''}${todo.length && !p.archived_at ? '<span class="badge">в работе</span>' : ''}</div>
       <h1>${esc(p.name)}</h1>
       ${p.maker ? `<p class="maker">${esc(p.maker)}</p>` : ''}
       <div class="fn">${p.codes.map(c => `<span class="code">${esc(c)}</span><span>${esc(fn.get(c)?.name || '')}</span>`).join('')}</div>
-      <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      <dl class="facts">${facts.map(([k, v, st]) => `<dt>${esc(k)}</dt><dd${st ? ' class="state"' : ''}>${esc(v)}</dd>`).join('')}</dl>
       ${no.length ? `<div class="no"><b>Не на:</b> ${no.map(r => esc(targetText(r))).join('; ')}</div>` : ''}
       ${careful.map(r => `<div class="careful">Осторожно: ${esc(targetText(r))}</div>`).join('')}
+      ${p.restr.length ? '' : `<div class="rstate">Ограничения: <span class="state">${esc(stateText('restrictions'))}</span></div>`}
       ${p.note ? `<p class="text">${esc(p.note)}</p>` : ''}
+      ${todo.length && !p.archived_at ? todoHtml(todo, { links: canEdit, why: p.apps.length ? '' : '«Подбор», стена и чек-лист наряда покажут средство, когда будет внесено «Применение».' }) : ''}
       <div class="actions no-print"><button class="btn ghost" onclick="window.print()">Печать A4</button>${cardActions(p)}</div>
       <div class="err no-print" id="p-err" style="margin-top:4px"></div>
 
       ${p.apps.length ? `<h2>Применение <a class="h2link no-print" href="#/p/${esc(p.code)}/my">мои пропорции</a>${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">править базу</a>` : ''}</h2>${zoneHtml}`
-        : canEdit ? `<div class="no-print"><h2>Применение <a class="h2link" href="#/p/${esc(p.code)}/apps">добавить</a></h2><p class="muted">Пока нет — по зонам и материалам, с пропорциями.</p></div>` : ''}
+        : `<h2>Применение${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">добавить</a>` : ''}</h2><div class="text state">в процессе</div>`}
       ${p.procs?.length ? `<h2>Процедуры</h2><ul class="eq">${p.procs.map(x =>
         `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${esc(x.name)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}
-      ${p.description ? `<h2>Описание</h2><div class="text">${esc(p.description)}</div>` : ''}
-      ${p.usage ? `<h2>Способ применения</h2><div class="text">${esc(p.usage)}</div>` : ''}
-      ${p.safety ? `<h2>Меры безопасности</h2><div class="text">${esc(p.safety)}</div>` : ''}
+      ${textSec('description', 'Описание')}
+      ${textSec('usage', 'Способ применения')}
+      ${textSec('safety', 'Меры безопасности')}
 
       <div class="no-print">
         <h2>Моя полка <a class="h2link" href="#/shelf">вся полка</a></h2><div id="shelfbox"></div>${groupHtml}

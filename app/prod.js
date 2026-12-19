@@ -12,6 +12,8 @@
 // (бренд + название) собирает база. pH — число, диапазон «12–14» или «нейтральный» (neutral).
 // Код из формы убран в строку «адрес: … · изменить» — собирается из бренда и названия.
 
+import { NA_FIELDS, fieldState, naOf } from './gaps.js';
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FORMS = ['Концентрат', 'Готов к применению (RTU)'];
@@ -118,7 +120,10 @@ export async function showProdEdit($view, code, reqId = null) {
       t: r.surface_id ? 's:' + r.surface_id : r.material_id ? 'm:' + r.material_id : '',
       max: r.max_strength ? String(r.max_strength) : '', note: r.note || '' })),
     substantive: false,
+    // 0.27: текст / в процессе / не применимо (gaps.js; «не применимо» — products.na, 22_not_applicable.sql)
+    st: Object.fromEntries(NA_FIELDS.map(x => [x.k, p ? fieldState(p, x.k) : 'wip'])),
   };
+  const hasNa = (p && 'na' in p) || db.list.some(x => 'na' in x);
   const taken = new Set(db.list.map(x => x.code));
   const brandName = () => f.brand === 'new' ? f.newBrand.trim() : brandById.get(+f.brand)?.name || '';
   const fullName = () => [brandName(), f.title.trim()].filter(Boolean).join(' ');
@@ -143,6 +148,13 @@ export async function showProdEdit($view, code, reqId = null) {
     return out;
   };
 
+  // шапка поля с переключателем: текст / в процессе / не применимо
+  function stHead(k, title, forId, note = '') {
+    const first = k === 'ph' ? 'значение' : k === 'restrictions' ? 'есть' : 'текст';
+    const opts = [['text', first], ['wip', 'в процессе'], ['na', naOf(k)]];
+    return `<div class="sthead">${title ? `<label${forId ? ` for="${forId}"` : ''}>${title}${note ? ` <span class="muted">— ${note}</span>` : ''}</label>` : ''}
+      <span class="seg st" data-st="${k}">${opts.map(([v, t]) => `<button type="button" data-v="${v}" class="${f.st[k] === v ? 'on' : ''}">${t}</button>`).join('')}</span></div>`;
+  }
   $view.innerHTML = `
     <a class="back" href="${back}">← ${isNew ? 'Средства' : esc(p.name)}</a>
     <form class="pedit prodedit" id="pf" autocomplete="off">
@@ -171,28 +183,38 @@ export async function showProdEdit($view, code, reqId = null) {
       ${isNew ? `<div id="f-codew" hidden>
         <label for="f-code">Адрес карточки и QR <span class="muted">— латиницей; потом не меняется</span></label>
         <input type="text" id="f-code" value="${esc(f.code)}" spellcheck="false" autocapitalize="off"></div>` : ''}
+      ${hasNa ? '' : '<div class="flash">«Не применимо» у полей сохранится только после 22_not_applicable.sql (SQL Editor, роль postgres).</div>'}
       <div class="two">
         <div><label for="f-form">Форма</label><select id="f-form" class="full">${FORMS.map(x => `<option${x === f.form ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
-        <div><label for="f-ph">pH</label><input type="text" id="f-ph" value="${esc(f.ph)}" placeholder="12,5 · 12–14 · нейтральный"></div>
+        <div><label for="f-ratio">Пропорция производителя</label><input type="text" id="f-ratio" value="${esc(f.maker_ratio)}" placeholder="1:5 – 1:50"></div>
       </div>
-      <div class="hint" id="f-phh"></div>
-      <label for="f-ratio">Пропорция производителя</label><input type="text" id="f-ratio" value="${esc(f.maker_ratio)}" placeholder="1:5 – 1:50">
       <div class="hint">Пропорция производителя — текстом, как на бутылке. Пропорции по зонам — в «Применении» (с карточки: «Применение» › «править»).</div>
+      ${stHead('ph', 'pH', '')}
+      <div data-stbody="ph"${f.st.ph === 'text' ? '' : ' hidden'}>
+        <input type="text" id="f-ph" value="${esc(f.ph)}" placeholder="12,5 · 12–14 · нейтральный" aria-label="pH">
+        <div class="hint" id="f-phh"></div>
+      </div>
       <div class="covmats">
         <label class="check"><input type="checkbox" id="f-dil"${f.dilutable ? ' checked' : ''}> разбавляется водой</label>
         <label class="check"><input type="checkbox" id="f-disc"${f.discontinued ? ' checked' : ''}> снято с производства</label>
       </div>
 
       <h2>Ограничения</h2>
-      <div class="hint" style="margin:0 0 10px">«Нельзя» — на розовом («Не на»), на этикетке и стене. «Осторожно» — жирным строкой. Поверхность — зона и материал; материал — везде; словами — когда ни то ни другое («поликарбонат», «весь салон»).</div>
-      <div id="f-restr"></div>
-      <button class="btn ghost small" type="button" id="f-radd">+ ограничение</button>
-      <div class="rprev" id="f-rprev"></div>
+      ${stHead('restrictions', '', '')}
+      <div data-stbody="restrictions"${f.st.restrictions === 'text' ? '' : ' hidden'}>
+        <div class="hint" style="margin:0 0 10px">«Нельзя» — на розовом («Не на»), на этикетке и стене. «Осторожно» — жирным строкой. Поверхность — зона и материал; материал — везде; словами — когда ни то ни другое («поликарбонат», «весь салон»).</div>
+        <div id="f-restr"></div>
+        <button class="btn ghost small" type="button" id="f-radd">+ ограничение</button>
+        <div class="rprev" id="f-rprev"></div>
+      </div>
 
       <h2>Тексты</h2>
-      <label for="f-desc">Описание</label><textarea id="f-desc" rows="2">${esc(f.description)}</textarea>
-      <label for="f-usage">Способ применения</label><textarea id="f-usage" rows="2">${esc(f.usage)}</textarea>
-      <label for="f-safety">Меры безопасности / СИЗ <span class="muted">— текст производителя целиком</span></label><textarea id="f-safety" rows="2">${esc(f.safety)}</textarea>
+      ${stHead('description', 'Описание', 'f-desc')}
+      <div data-stbody="description"${f.st.description === 'text' ? '' : ' hidden'}><textarea id="f-desc" rows="2">${esc(f.description)}</textarea></div>
+      ${stHead('usage', 'Способ применения', 'f-usage')}
+      <div data-stbody="usage"${f.st.usage === 'text' ? '' : ' hidden'}><textarea id="f-usage" rows="2">${esc(f.usage)}</textarea></div>
+      ${stHead('safety', 'Меры безопасности / СИЗ', 'f-safety', 'текст производителя целиком')}
+      <div data-stbody="safety"${f.st.safety === 'text' ? '' : ' hidden'}><textarea id="f-safety" rows="2">${esc(f.safety)}</textarea></div>
       <label for="f-note">Примечание <span class="muted">— общее, видно всем на карточке</span></label><textarea id="f-note" rows="1">${esc(f.note)}</textarea>
 
       <details class="more"${f.source || f.verified ? ' open' : ''}><summary>служебное — источник, проверено</summary>
@@ -216,6 +238,17 @@ export async function showProdEdit($view, code, reqId = null) {
   const bindText = (id, key) => { const t = $(id); if (t.tagName === 'TEXTAREA') fit(t); t.oninput = () => { f[key] = t.value; if (t.tagName === 'TEXTAREA') fit(t); }; };
   bindText('f-ratio', 'maker_ratio');
   bindText('f-desc', 'description'); bindText('f-usage', 'usage'); bindText('f-safety', 'safety'); bindText('f-note', 'note'); bindText('f-src', 'source');
+  document.querySelectorAll('#pf .seg.st').forEach(seg => seg.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const k = seg.dataset.st, v = b.dataset.v;
+    if (k === 'restrictions' && v !== 'text' && f.restr.some(r => r.t || r.note.trim())
+        && !confirm('Строки ограничений уберутся при сохранении. Дальше?')) return;
+    f.st[k] = v;
+    seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    const body = document.querySelector(`#pf [data-stbody="${k}"]`);
+    body.hidden = v !== 'text';
+    if (v === 'text') { const t = body.querySelector('textarea, input'); if (t) { if (t.tagName === 'TEXTAREA') fit(t); t.focus(); } }
+  });
 
   // бренд, название, адрес: строка под названием показывает, как средство будет называться
   let stripped = '', lastHint = '';
@@ -340,7 +373,10 @@ export async function showProdEdit($view, code, reqId = null) {
   $('pf').onsubmit = async ev => {
     ev.preventDefault();
     const $err = $('f-err'), $b = $('f-save');
-    const title = f.title.trim(), name = fullName(), ph = parsePh(f.ph);
+    const title = f.title.trim(), name = fullName();
+    const on = k => f.st[k] === 'text';
+    const ph = on('ph') ? parsePh(f.ph) : { ph: null, ph_high: null, ph_neutral: false };
+    const na = NA_FIELDS.map(x => x.k).filter(k => f.st[k] === 'na');
     const err = !brands ? 'В базе нет списка брендов — запустить 21_brands.sql.'
       : !f.brand ? 'Выберите бренд (или «+ новый бренд…»).'
       : f.brand === 'new' && !f.newBrand.trim() ? 'Впишите новый бренд — коротко, как в названии.'
@@ -349,8 +385,9 @@ export async function showProdEdit($view, code, reqId = null) {
       : isNew && taken.has(f.code.trim()) ? 'Такой адрес уже есть — «изменить» под названием.'
       : db.list.some(x => x !== p && lc(x.name) === lc(name)) ? `«${name}» уже есть в базе.`
       : ph.err ? ph.err
-      : f.restr.some(r => !r.t && !r.note.trim()) ? 'В ограничении без поверхности и материала нужны слова (или уберите строку).'
-      : f.restr.some(r => r.max.trim() && !/^[1-9]\d*$/.test(r.max.trim())) ? '«Не крепче 1:N» — N целое больше нуля.'
+      : na.length && !hasNa ? '«Не применимо» сохранится только после 22_not_applicable.sql — запустить его (или выбрать «в процессе»).'
+      : on('restrictions') && f.restr.some(r => !r.t && !r.note.trim()) ? 'В ограничении без поверхности и материала нужны слова (или уберите строку).'
+      : on('restrictions') && f.restr.some(r => r.max.trim() && !/^[1-9]\d*$/.test(r.max.trim())) ? '«Не крепче 1:N» — N целое больше нуля.'
       : '';
     if (err) { $err.textContent = err; return; }
     if (!isNew && !dirty()) { location.hash = back; return; }
@@ -360,9 +397,11 @@ export async function showProdEdit($view, code, reqId = null) {
       ph: ph.ph, ph_high: ph.ph_high, ph_neutral: ph.ph_neutral,
       ...(f.brand === 'new' ? { brand: { name: f.newBrand.trim(), full_name: f.brandFull.trim() || null } }
         : { brand_id: +f.brand, brand_full_name: f.brandFull.trim() }),
-      description: f.description, usage: f.usage, safety: f.safety, note: f.note, source: f.source, verified: f.verified,
+      description: on('description') ? f.description : '', usage: on('usage') ? f.usage : '', safety: on('safety') ? f.safety : '',
+      note: f.note, source: f.source, verified: f.verified,
       discontinued: f.discontinued, substantive: f.substantive,
-      restrictions: f.restr.map(r => {
+      ...(hasNa ? { na } : {}),
+      restrictions: (on('restrictions') ? f.restr : []).map(r => {
         const [k, id] = r.t ? r.t.split(':') : ['', ''];
         return { id: r.id, kind: r.kind, surface_id: k === 's' ? +id : null, material_id: k === 'm' ? +id : null,
           max_strength: r.max.trim() ? +r.max.trim() : null, note: r.note };

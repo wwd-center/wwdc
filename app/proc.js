@@ -7,6 +7,7 @@
 // В карточку средства (app.js) кладётся p.procs — процедуры, где средство подходит.
 
 import { strHtml } from './strength.js';
+import { procGaps, todoHtml, todoLine, procWhy } from './gaps.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -130,13 +131,19 @@ function usingHtml(p, db) {
 
 // ---------------------------------------------------------------- список
 let q = '';
+let onlyGaps = (() => { try { return sessionStorage.getItem('wwdc.procgaps') === '1'; } catch { return false; } })();
 try { q = sessionStorage.getItem('wwdc.procq') || ''; } catch {}
 
 export function showProcList($view, db) {
   const n = db.list.length, tba = db.list.filter(isTBA).length, ed = isEditor();
+  // 0.27: полнота — только у владельца и модераторов
+  for (const p of db.list) p.gaps = ed ? procGaps(p) : [];
+  const nGaps = db.list.filter(p => p.gaps.length).length;
+  if (!ed) onlyGaps = false;
   $view.innerHTML = `
     <div class="tools">
       <input type="search" id="pq" placeholder="Код, название, шаг, оборудование" value="${esc(q)}" autocomplete="off">
+      ${ed ? `<div class="codes"><button type="button" class="code toggle${onlyGaps ? ' on' : ''}" id="pgaps" title="TBA, без шагов или без привязки функция × поверхность (тогда «Чем» пусто)">не готовы · ${nGaps}</button></div>` : ''}
       <div class="count"><span id="pn"></span><span class="links">${ed ? '<a class="link" href="#/proc/new">новая процедура</a>' : ''}<a class="link" href="#/proc/all">печать всех</a></span></div>
     </div>
     <ul class="list" id="pl"></ul>
@@ -144,16 +151,19 @@ export function showProcList($view, db) {
       <li><a href="#/proc/${esc(p.code)}"><div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}<span class="tag">в архиве</span></div></a></li>`).join('')}</ul></details>` : ''}`;
   const $q = document.getElementById('pq');
   $q.oninput = () => { q = $q.value; try { sessionStorage.setItem('wwdc.procq', q); } catch {} draw(); };
+  const $g = document.getElementById('pgaps');
+  if ($g) $g.onclick = () => { onlyGaps = !onlyGaps; $g.classList.toggle('on', onlyGaps); try { sessionStorage.setItem('wwdc.procgaps', onlyGaps ? '1' : ''); } catch {} draw(); };
   draw();
 
   function draw() {
     const words = norm(q).split(/\s+/).filter(Boolean);
-    const rows = db.list.filter(p => words.every(w => p.hay.includes(w)));
+    const rows = db.list.filter(p => words.every(w => p.hay.includes(w)) && (!onlyGaps || p.gaps.length));
     document.getElementById('pn').textContent = `${rows.length} из ${n}` + (tba ? ` · TBA ${tba}` : '');
     document.getElementById('pl').innerHTML = rows.length ? rows.map(p => `
       <li><a href="#/proc/${esc(p.code)}">
         <div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}${isTBA(p) ? '<span class="tag">TBA</span>' : ''}${p.status === 'проверено' ? '<span class="tag mine">проверено</span>' : ''}</div>
         ${p.covers ? `<div class="meta">${esc(p.covers)}</div>` : ''}
+        ${onlyGaps ? todoLine(p.gaps, 'не готово') : ''}
       </a></li>`).join('') : '<li class="empty">Ничего не нашлось.</li>';
   }
 }
@@ -187,6 +197,7 @@ export function showProcCard($view, db, code) {
   $view.innerHTML = `
     <a class="back" href="#/proc">← Процедуры</a>
     ${cardHtml(p, db)}
+    ${ed ? todoHtml(procGaps(p), { title: 'Не готово:', links: true, why: procWhy(p), print: false }) : ''}
     <div class="actions no-print">
       <button class="btn ghost" type="button" onclick="window.print()">Печать A4</button>
       ${ed && !p.archived_at ? `<a class="btn ghost" href="#/proc/${esc(p.code)}/edit">Править</a>` : ''}

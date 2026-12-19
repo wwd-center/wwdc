@@ -681,3 +681,22 @@ table.apps td.r .base { display: block; color: var(--muted); font-weight: 400; f
 @media print {
   table.apps.no-start .c-start, table.apps.no-comment .c-comment { display: none !important; }
 }
+
+/* 0.27 · полнота: «Не хватает: …» на карточке и в списке (владелец и модераторы) */
+.gaps { border: 1px dashed var(--line); border-radius: 8px; padding: 10px 12px; margin: 14px 0 0; font-size: 15px; line-height: 1.5; }
+.gaps b { font-weight: 600; }
+.gaps a { color: var(--muted); }
+.gaps a.main { color: var(--fg); font-weight: 600; }
+.gaps .why { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
+.gapsline { color: var(--muted); font-style: italic; }
+.proc + .gaps { margin-top: 18px; }
+/* 0.27 · три состояния поля: «в процессе» / «не применимо» — серым курсивом; метка «в работе» */
+.card .state, .facts dd.state { color: var(--muted); font-style: italic; }
+.card .rstate { margin-top: 10px; color: var(--muted); }
+.tag.wip { border-style: dashed; }
+.gaps .main { color: var(--fg); font-weight: 600; }
+@media print { .card .state, .facts dd.state, .card .rstate { color: #555; } .gaps { border-color: #999; } }
+.pedit .sthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 18px; }
+.pedit .sthead label { margin: 0; }
+.pedit .sthead .seg.st button { font-size: 13px; padding: 5px 10px; }
+.pedit [data-stbody] { margin-top: 8px; }
