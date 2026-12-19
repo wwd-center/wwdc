@@ -1,4 +1,4 @@
-// WWDC · «Знания» (kb.js, 0.32): производители, магазины, каналы и сайты, цены.
+// WWDC · «Знания» (kb.js, 0.32): производители, магазины, каналы и сайты, цены. 0.34: вкладки разделов — в шапке.
 // Нужен 24_knowledge.sql (channels, kb_links; у brands — url, note; у prices — unit, наличие в магазине).
 // Решено с пользователем 19.12:
 //   * вносят и правят владелец и модераторы, друг смотрит;
@@ -100,11 +100,11 @@ function draw($v, msg = '') {
   const ed = isEditor() && data.has24;
   const counts = { '': data.brands.length, shops: data.sups.filter(s => !s.archived_at).length, channels: data.chans.length,
     prices: (ctx.db()?.list || []).filter(p => !p.archived_at).length };
-  const tabs = SECT.map(([k, t]) => `<a href="#/kb${k ? '/' + k : ''}"${k === sect ? ' class="on"' : ''}>${t} · ${counts[k]}</a>`).join('');
+  // 0.34: разделы «Знаний» — второй строкой шапки (app.js, NAV); здесь — заголовок раздела с числом
+  const title = (SECT.find(([k]) => k === sect) || SECT[0])[1];
   const body = sect === 'shops' ? shopsHtml(ed) : sect === 'channels' ? channelsHtml(ed) : sect === 'prices' ? pricesHtml(ed) : brandsHtml(ed);
   $v.innerHTML = `<div class="kb">
-    <h1 class="ph">Знания</h1>
-    <nav class="kinds kb-tabs">${tabs}</nav>
+    <h1 class="ph">${title} <span class="muted">· ${counts[sect]}</span></h1>
     ${!data.has24 ? `<div class="cwarn">В базе ещё нет «Знаний»: запустить <b>24_knowledge.sql</b> (SQL Editor, роль postgres). До этого — только просмотр${ctx.role === 'друг' ? '' : ', правка выключена'}.</div>` : ''}
     ${msg ? `<div class="flash">${msg}</div>` : ''}
     ${body}

@@ -28,13 +28,16 @@ button, input { font: inherit; color: inherit; }
 .muted { color: var(--muted); }
 .pad { padding: 16px; }
 
-/* главная — плитки разделов */
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; padding: 16px 0; }
-.tile { display: flex; align-items: flex-end; min-height: 96px; padding: 14px 16px; border: 1px solid var(--line);
-  border-radius: 10px; background: var(--panel); text-decoration: none; font-weight: 600; font-size: 18px; }
-.tile:hover, .tile:focus-visible { border-color: var(--muted); }
-.tile:active { background: #1a1a1a; }
-@media (max-width: 560px) { .tiles { grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 0; } .tile { min-height: 84px; } }
+/* главная — 4 плитки групп (0.34): название — в группу, ниже разделы мелкими ссылками */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; padding: 16px 0; }
+.tile { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; min-height: 132px; padding: 14px 16px 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.tile:hover, .tile:focus-within { border-color: var(--muted); }
+.tile .tt { text-decoration: none; font-weight: 600; font-size: 20px; padding-bottom: 6px; }
+.tile .ts { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 14px; }
+.tile .ts a { color: var(--muted); text-decoration: none; padding: 5px 0; }
+.tile .ts a:hover, .tile .ts a:active, .tile .tt:active { color: var(--fg); }
+@media (max-width: 560px) { .tiles { grid-template-columns: 1fr; gap: 10px; padding: 12px 0; } .tile { min-height: 0; } .tile .ts a { padding: 7px 0; } }
 
 /* шапка */
 header#top {
@@ -46,6 +49,12 @@ header#top {
 header nav { display: flex; gap: 14px; flex: 1; }
 header nav a { text-decoration: none; color: var(--muted); }
 header nav a.on { color: var(--fg); }
+/* 0.34: вторая строка — разделы текущей группы */
+header#top { flex-wrap: wrap; row-gap: 6px; }
+header nav.sects { order: 9; flex: 1 0 100%; gap: 18px; font-size: 14px; padding-top: 6px; border-top: 1px solid var(--line);
+  overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+header nav.sects::-webkit-scrollbar { display: none; }
+header nav.sects a.on { color: var(--fg); border-bottom: 1px solid var(--fg); }
 .me { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 button.link { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; text-decoration: underline; font-size: 14px; }
 
@@ -723,7 +732,6 @@ table.apps td.r .base { display: block; color: var(--muted); font-weight: 400; f
 
 /* ---------------------------------------------------------------- «Знания» (kb.js, 0.32) */
 .kb h1.ph { font-size: 26px; margin: 4px 0 14px; }
-.kb-tabs { flex-wrap: wrap; gap: 6px 18px; margin-bottom: 14px; }
 .kb-top { margin: 0 0 8px; }
 .kb-list { list-style: none; margin: 0; padding: 0; }
 .kb-e { padding: 12px 0; border-top: 1px solid var(--line); }

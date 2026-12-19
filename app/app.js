@@ -21,6 +21,7 @@
 // 0.24: отзывы (rev.js) — свои в карточке средства.
 // 0.25: «Мои пропорции» (myratio.js, #/p/<код>/my) — своя пропорция поверх строки «Применения»; действует везде (карточка, «Подбор», «Чем», чек-лист, стена), список — в Профиле.
 // 0.32: «Знания» (kb.js, #/kb) — производители, магазины, каналы и сайты, цены; «Где купить» в карточке средства (нужен 24_knowledge.sql).
+// 0.34: плитки по схеме — 4 группы (Гараж · База · Знания · Клуб), у всех ролей одинаковые; в шапке группы + вторая строка разделов; адреса не менялись.
 // 0.33: «Забыли пароль?» на входе — письмо со ссылкой (своя SMTP в Supabase); ссылка открывает форму нового пароля.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
@@ -147,7 +148,8 @@ async function enter() {
   }
   st.me = me;
   $me.innerHTML = `<span>${esc(me.display_name)}</span><span class="rl"> · ${esc(me.role)}</span>`;
-  document.querySelectorAll('header nav a[data-owner]').forEach(a => { a.hidden = me.role !== 'владелец'; });
+  navRole = me.role;
+  markNav('');
   setMembersCtx({ sb: st.sb, me, user: st.user, go: h => { if (location.hash === h) route(); else location.hash = h; },
     onPassword: u => { if (u) st.user = u; } });
   $top.hidden = false;
@@ -429,7 +431,8 @@ function route() {
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
-  document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
+  const kbSub = (h.match(/^\/kb\/(shops|channels|prices)/) || [])[1];
+  markNav(sect === 'kb' && kbSub ? 'kb-' + kbSub : sect);
   leaveWall();
   window.wwdcPrintName = null;
   document.body.classList.remove('jpmode');
@@ -498,20 +501,52 @@ function route() {
   showList();
 }
 
-// число на вкладке «Заявки» (и на плитке): у редакторов — на рассмотрении, у всех — новые решения по своим
+// ---------------------------------------------------------------- шапка и «Главная» (0.34)
+// Схема (20.12, пользователь): «Гараж» — всё моё, «База» — всё общее; 4 группы у всех ролей одинаковые,
+// по роли меняется только содержимое (Участники — у владельца). Адреса разделов прежние.
+// Новый раздел — строкой сюда: появится и в шапке, и на плитке.
+const NAV = [
+  { k: 'garage', t: 'Гараж', items: [['jobs', '#/jobs', 'Наряды'], ['cars', '#/cars', 'Машины'], ['sched', '#/sched', 'Регламент'],
+    ['shelf', '#/shelf', 'Полка'], ['wall', '#/wall', 'Стена']] },
+  { k: 'base', t: 'База', items: [['catalog', '#/cat', 'Средства'], ['proc', '#/proc', 'Процедуры'], ['pick', '#/pick', 'Подбор']] },
+  { k: 'kb', t: 'Знания', items: [['kb', '#/kb', 'Производители'], ['kb-shops', '#/kb/shops', 'Магазины'], ['kb-prices', '#/kb/prices', 'Цены'],
+    ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
+  { k: 'club', t: 'Клуб', items: [['req', '#/req', 'Заявки'], ['members', '#/members', 'Участники', 'owner']] },
+];
+let navRole = '', navKey = '', reqN = null;
+const $groups = document.getElementById('groups'), $sects = document.getElementById('sects');
+const navItems = g => g.items.filter(i => i[3] !== 'owner' || navRole === 'владелец');
+const itemLabel = i => i[0] === 'req' && reqN?.n ? `${i[2]} · ${reqN.n}` : i[2];
+const groupLabel = g => g.k === 'club' && reqN?.n ? `${g.t} · ${reqN.n}` : g.t;
+const itemLink = (i, cls = '') => `<a href="${esc(i[1])}"${i[3] === 'ext' ? ' target="_blank" rel="noopener"' : ''}${cls ? ` class="${cls}"` : ''}${i[0] === 'req' && reqN?.n ? ` title="${esc(reqTitle())}"` : ''}>${esc(itemLabel(i))}</a>`;
+const reqTitle = () => [reqN?.pend ? `на рассмотрении: ${reqN.pend}` : '', reqN?.news ? `новые решения по моим: ${reqN.news}` : ''].filter(Boolean).join('; ');
+// вкладка группы ведёт в раздел, где был последний раз (в этой вкладке браузера); иначе — в первый
+function groupHref(g) {
+  let h = ''; try { h = sessionStorage.getItem('wwdc.grp.' + g.k) || ''; } catch {}
+  return navItems(g).some(i => i[1] === h) ? h : navItems(g)[0][1];
+}
+function markNav(key) {
+  navKey = key;
+  const g = NAV.find(x => x.items.some(i => i[0] === key));
+  if (g) { const i = g.items.find(x => x[0] === key); try { sessionStorage.setItem('wwdc.grp.' + g.k, i[1]); } catch {} }
+  $groups.innerHTML = NAV.map(x => `<a href="${esc(groupHref(x))}"${x === g ? ' class="on"' : ''}>${esc(groupLabel(x))}</a>`).join('');
+  $sects.hidden = !g;
+  $sects.innerHTML = g ? navItems(g).map(i => itemLink(i, i[0] === key ? 'on' : '')).join('') : '';
+}
+
+// число у «Заявок» (и у «Клуба», и на плитке): у редакторов — на рассмотрении, у всех — новые решения по своим
 function setReqBadge(c) {
-  const a = document.querySelector('header nav a[data-nav="req"]');
-  if (!a) return;
-  a.textContent = c?.n ? `Заявки · ${c.n}` : 'Заявки';
-  a.title = c?.n ? [c.pend ? `на рассмотрении: ${c.pend}` : '', c.news ? `новые решения по моим: ${c.news}` : ''].filter(Boolean).join('; ') : '';
+  reqN = c || null;
+  markNav(navKey);
   if (!location.hash.replace(/^#/, '').replace(/^\/$/, '')) showHome();     // на «Главной» — обновить плитку
 }
 
-// ---------------------------------------------------------------- главная
-// Плитки — те же разделы и в том же порядке, что вкладки шапки (берутся из неё же).
+// «Главная» — 4 плитки: название ведёт в группу, ниже разделы мелкими ссылками (один тап). Сводки нет.
 function showHome() {
-  const tiles = [...document.querySelectorAll('header nav a[data-nav]:not([hidden])')]
-    .map(a => `<a class="tile" href="${esc(a.getAttribute('href'))}">${esc(a.textContent)}</a>`).join('');
+  const tiles = NAV.map(g => `<div class="tile">
+      <a class="tt" href="${esc(groupHref(g))}">${esc(groupLabel(g))}</a>
+      <div class="ts">${navItems(g).map(i => itemLink(i)).join('')}</div>
+    </div>`).join('');
   $view.innerHTML = (isTempPassword() ? `<a class="cwarn tempwarn" href="#/me">Пароль временный — нажмите здесь и смените на свой.</a>` : '')
     + `<nav class="tiles" aria-label="Разделы">${tiles}</nav>`;
 }
