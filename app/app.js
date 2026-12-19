@@ -72,6 +72,17 @@ function loadFilter() {
   try { const f = JSON.parse(sessionStorage.getItem('wwdc.filter')); if (f) return f; } catch {}
   return { q: '', codes: [], shelf: false };
 }
+// ---------------------------------------------------------------- имя PDF (0.28)
+// Окно печати берёт имя файла из заголовка страницы. Каждый экран, который печатается,
+// ставит своё имя через window.wwdcPrintName; переход на другой экран его сбрасывает.
+// Работает и для кнопки «Печать», и для Ctrl+P. Схема: WWDC_<ГГГГ-ММ-ДД>_<что> —
+// как у наряда со времён AppSheet (WWDC_2026-12-19_508).
+const isoDay = d => { const x = d ? new Date(d) : new Date(); return new Date(x.getTime() - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+window.wwdcPrintFile = (what, day) => `WWDC_${day ? String(day).slice(0, 10) : isoDay()}_${String(what).replace(/[\\/:*?"<>|\s]+/g, '-')}`;
+let titleBeforePrint = null;
+addEventListener('beforeprint', () => { if (window.wwdcPrintName) { titleBeforePrint = document.title; document.title = window.wwdcPrintName; } });
+addEventListener('afterprint', () => { if (titleBeforePrint != null) { document.title = titleBeforePrint; titleBeforePrint = null; } });
+
 function saveFilter() { try { sessionStorage.setItem('wwdc.filter', JSON.stringify(st.filter)); } catch {} }
 
 // ---------------------------------------------------------------- запуск
@@ -313,6 +324,7 @@ function route() {
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
   leaveWall();
+  window.wwdcPrintName = null;
   document.body.classList.remove('jpmode');
   // Каждый переход — свой новый контейнер: запоздалая отрисовка прежнего раздела
   // (данные пришли после ухода) пишет в отцепленный элемент и экран не затирает.
@@ -535,6 +547,7 @@ function showCard(code) {
       </div>
       <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
     </article>`;
+  window.wwdcPrintName = wwdcPrintFile(p.code, p.changed_on);       // WWDC_<ред.>_koch-green-star
   mountShelfEditor(document.getElementById('shelfbox'), p);
   mountReviews(document.getElementById('revbox'), p);
   bindCardActions(p, document.getElementById('p-err'));
@@ -571,6 +584,7 @@ async function showWall() {
       <div class="hint">${prodCount ? `${prodCount} средств с разбавлением · «Нельзя» — со всех средств ${st.wallAll ? 'базы' : 'полки'}. ` : ''}Печать — масштаб 100 %, поля — «по умолчанию» (лист держит поля сам); один лист — «Страницы» в окне печати.</div>
     </div>
     <div class="sheets" id="sheets"></div>`;
+  window.wwdcPrintName = wwdcPrintFile(st.wallAll ? 'Стена_вся-база' : 'Стена');
   document.getElementById('wprint').onclick = () => window.print();
   document.getElementById('wall-all').onchange = ev => { st.wallAll = ev.target.checked; showWall(); };
 

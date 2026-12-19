@@ -183,8 +183,9 @@ export async function showJobPrint($view, id) {
     const { error } = await sb.from('jobs').update({ print_mode: mode }).eq('id', j.id);
     if (document.body.contains($s)) $s.textContent = error ? `Не запомнилось: ${error.message}` : 'запомнено в наряде';
   });
-  // имя PDF — как в AppSheet: WWDC_ГГГГ-ММ-ДД_<код> (окно печати берёт его из заголовка страницы)
-  $('jp-print').onclick = () => { const t = document.title; document.title = `WWDC_${j.date}_${c.code}`; window.print(); document.title = t; };
+  // имя PDF — как в AppSheet: WWDC_ГГГГ-ММ-ДД_<код> (заголовок ставит app.js перед печатью, и для Ctrl+P)
+  window.wwdcPrintName = window.wwdcPrintFile?.(c.code, j.date);
+  $('jp-print').onclick = () => window.print();
 
   // схемы: грузим, ждём, пока картинки встанут, — потом «Печать»
   const secs = [...document.querySelectorAll('.jp-vif')];

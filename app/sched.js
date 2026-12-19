@@ -209,6 +209,8 @@ function render($view, carId, kindKey, data) {
   if (lv) lv.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; view.level = +b.dataset.l; showSched($view, carId, kindKey, true); };
   const so = document.getElementById('showoff');
   if (so) so.onchange = () => { view.off = so.checked; showSched($view, carId, kindKey, true); };
+  // WWDC_<сегодня>_Регламент_508 (весна / осень — _Весна / _Осень)
+  window.wwdcPrintName = window.wwdcPrintFile?.(`Регламент_${car.code}${isReg ? '' : '_' + kind[2]}`);
   document.getElementById('sprint').onclick = () => window.print();
   window.scrollTo(0, 0);
 }

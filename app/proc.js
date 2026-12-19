@@ -209,6 +209,7 @@ export function showProcCard($view, db, code) {
       ${prev ? `<a href="#/proc/${prev.code}">← ${esc(prev.code)} ${esc(prev.name)}</a>` : '<span></span>'}
       ${next ? `<a href="#/proc/${next.code}">${esc(next.code)} ${esc(next.name)} →</a>` : '<span></span>'}
     </nav>`;
+  window.wwdcPrintName = window.wwdcPrintFile?.(p.code, p.changed_on);   // WWDC_<ред.>_P21
   const $err = document.getElementById('perr');
   const un = document.getElementById('unarch');
   if (un) un.onclick = async () => {
@@ -243,6 +244,7 @@ export function showProcAll($view, db) {
       <div class="hint">${rows.length} процедур, каждая — с нового листа A4. Одну перепечатать — «Страницы» в окне печати или из её карточки.</div>
     </div>
     <div class="procall">${rows.map(p => cardHtml(p, db)).join('')}</div>`;
+  window.wwdcPrintName = window.wwdcPrintFile?.('Процедуры' + (withTBA ? '_с-TBA' : ''));
   document.getElementById('pprint').onclick = () => window.print();
   const t = document.getElementById('ptba');
   if (t) t.onchange = () => { withTBA = t.checked; showProcAll($view, db); };
