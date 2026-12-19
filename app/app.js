@@ -16,6 +16,7 @@
 // 0.19: правка средств (prod.js) — паспорт и ограничения, новое, в архив, удалить (нужен 16_products_edit.sql).
 // 0.20: правка «Применения» (apps.js, #/p/<код>/apps) — строки по зонам, добавить / убрать (нужен 17_applications_edit.sql).
 // 0.21: острота у строки «Применения» (strength.js) вместо замен и лестниц; лестница в чек-листе — сортировка по остроте (нужен 19_strength.sql).
+// 0.22: «Подбор» (pick.js, #/pick) — зона × материал (× функция) → средства по остроте с моей полки и полок группы, «в базе», «нельзя».
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -32,6 +33,7 @@ import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave
 import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardActions, bindCardActions } from './prod.js';
 import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
 import { strHtml } from './strength.js';
+import { showPick } from './pick.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
@@ -276,7 +278,7 @@ function route() {
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
   const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
-    : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
+    : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sect));
@@ -289,6 +291,10 @@ function route() {
   if (sect === 'home') return showHome();
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') return showShelf($v);
+  if (sect === 'pick') {
+    const pp = h.match(/^\/pick(?:\/(\d+)(?:\/(\d+)(?:\/([A-Z]{1,5}))?)?)?\/?$/) || [];
+    return showPick($v, st.db, pp[1] ? [+pp[1], pp[2] ? +pp[2] : null, pp[3] || null] : []);
+  }
   if (sect === 'req') {
     const rm = h.match(/^\/req\/(new|\d+)(\/edit)?\/?$/);
     if (rm && rm[1] === 'new') return showReqEdit($v, null);
