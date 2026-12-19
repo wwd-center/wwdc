@@ -115,6 +115,14 @@ table.apps td.r { white-space: nowrap; font-weight: 600; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 0; }
 .review { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .review .who { color: var(--muted); font-size: 14px; }
+.review.mine { border-left: 2px solid var(--fg); padding-left: 10px; }
+.review .stars, .rstars .rs.on { color: var(--fg); }
+.review .rb { margin-top: 4px; display: flex; gap: 14px; }
+.revsum { margin-bottom: 4px; }
+.rstars { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.rstars .rs { background: none; border: 0; padding: 4px 6px; font-size: 26px; line-height: 1; color: #555; cursor: pointer; }
+.rstars .link { margin-left: 10px; }
+.rform textarea { min-height: 96px; }
 .printfoot { display: none; }
 .badge { display: inline-block; font-size: 13px; border: 1px solid var(--fg); border-radius: 4px; padding: 0 6px; margin-right: 6px; }
 

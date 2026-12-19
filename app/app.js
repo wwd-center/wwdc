@@ -35,6 +35,7 @@ import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardAc
 import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
 import { strHtml } from './strength.js';
 import { showPick } from './pick.js';
+import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
 import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword } from './members.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
@@ -76,7 +77,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -130,6 +131,7 @@ async function enter() {
   setSchedCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setItemsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setShelfCtx({ sb: st.sb, db: st.db, reload: reloadShelf });
+  setRevCtx({ sb: st.sb, uid: st.user.id, role: me.role, db: () => st.db, reload: reloadReviews });
   setJobsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   printReset(); setPrintCtx({ sb: st.sb, all, role: me.role, db: () => st.db });
   setProdCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, targetText,
@@ -244,10 +246,7 @@ async function loadCatalog() {
     p.restr.push(r);
   }
   applyShelf([...prod.values()], shelf, who);        // 0.21: массив — итератор prod.values() второй цикл видел пустым (onShelf не ставился до первой правки полки)
-  for (const r of reviews) {
-    const p = prod.get(r.product_id); if (!p) continue;
-    p.reviews.push({ ...r, who: who.get(r.author_id) || '—', own: r.author_id === st.user.id });
-  }
+  applyReviews([...prod.values()], reviews, who);
   for (const p of prod.values()) {
     p.codes = [...new Set(p.apps.map(a => a.function_code))].sort(byFn);
     const words = [p.name, p.maker, p.code, ...p.codes,
@@ -270,6 +269,20 @@ function applyShelf(prods, shelf, who) {
     else if (s.show_to_group) p.group.push({ ...s, who: who.get(s.owner_id) || '—' });
   }
   for (const p of prods) p.onShelf = p.mine.some(s => s.status === 'в наличии' && s.qty > 0);
+}
+
+function applyReviews(prods, reviews, who) {
+  const byId = new Map();
+  for (const p of prods) { p.reviews = []; byId.set(p.id, p); }
+  for (const r of reviews) {
+    const p = byId.get(r.product_id); if (!p) continue;
+    p.reviews.push({ ...r, who: who.get(r.author_id) || '—', own: r.author_id === st.user.id });
+  }
+}
+
+// после правки отзыва: перечитать только отзывы
+async function reloadReviews() {
+  applyReviews(st.db.list, await all('reviews'), st.db.who);
 }
 
 // после правки полки: перечитать только полку (каталог, стена, «Чем» берут её из st.db)
@@ -463,10 +476,6 @@ function showCard(code) {
   const groupHtml = p.group.length
     ? `<div class="muted" style="margin-top:10px">Есть у: ${p.group.map(s => esc(s.who + (s.volume ? ` (${s.volume})` : ''))).join(', ')}</div>` : '';
 
-  const revs = p.reviews.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
-  const revHtml = revs.length ? revs.map(r => `<div class="review">
-      <div class="who">${esc(r.who)}${r.rating ? ' · ' + '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating) : ''}${r.private ? ' · только себе' : ''}</div>
-      ${r.body ? `<div class="text">${esc(r.body)}</div>` : ''}</div>`).join('') : '<div class="muted">Отзывов пока нет.</div>';
 
   const msg = prodFlash();
   const canEdit = ['владелец', 'модератор'].includes(st.me?.role) && !p.archived_at;
@@ -495,11 +504,12 @@ function showCard(code) {
 
       <div class="no-print">
         <h2>Моя полка <a class="h2link" href="#/shelf">вся полка</a></h2><div id="shelfbox"></div>${groupHtml}
-        <h2>Отзывы</h2>${revHtml}
+        <h2>Отзывы</h2><div id="revbox"></div>
       </div>
       <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
     </article>`;
   mountShelfEditor(document.getElementById('shelfbox'), p);
+  mountReviews(document.getElementById('revbox'), p);
   bindCardActions(p, document.getElementById('p-err'));
   window.scrollTo(0, 0);
 }
