@@ -33,7 +33,7 @@ import { mountShelfEditor, showShelf, setShelfCtx, shelfCanLeave } from './shelf
 import { showJobList, showJobCard, showJobEdit, setJobsCtx, jobsReset, jobsCanLeave } from './jobs.js';
 import { showJobPrint, showVif, setPrintCtx, printReset } from './jobprint.js';
 import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave, reqCount } from './req.js';
-import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardActions, bindCardActions } from './prod.js';
+import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardActions, bindCardActions, phText } from './prod.js';
 import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
 import { strHtml } from './strength.js';
 import { showPick } from './pick.js';
@@ -228,17 +228,21 @@ async function all(table, cols = '*', tweak = q => q) {
 }
 
 async function loadCatalog() {
-  const [products, apps, restr, fns, zones, mats, surfs, shelf, reviews, members, myr] = await Promise.all([
+  const [products, apps, restr, fns, zones, mats, surfs, shelf, reviews, members, myr, brands] = await Promise.all([
     all('products'), all('applications'), all('restrictions'), all('functions', 'code, name, note'),
     all('zones', 'id, name'), all('materials', 'id, name'), all('surfaces', 'id, zone_id, material_id, archived_at'),
-    all('shelf'), all('reviews'), all('members', 'user_id, display_name'), all('my_ratios')
+    all('shelf'), all('reviews'), all('members', 'user_id, display_name'), all('my_ratios'),
+    all('brands').catch(() => null)                  // 0.26: нет таблицы (21_brands.sql не запущен) — работаем как раньше
   ]);
+  const brand = new Map((brands || []).map(b => [b.id, b]));
   const zone = new Map(zones.map(z => [z.id, z]));
   const mat = new Map(mats.map(m => [m.id, m]));
   const surf = new Map(surfs.map(s => [s.id, { id: s.id, zone: zone.get(s.zone_id), material: mat.get(s.material_id), archived: !!s.archived_at }]));
   const fn = new Map(fns.map(f => [f.code, f]));
   const who = new Map(members.map(m => [m.user_id, m.display_name]));
-  const prod = new Map(products.map(p => [p.id, Object.assign(p, { apps: [], restr: [], mine: [], group: [], reviews: [] })]));
+  // p.maker — полное имя производителя под названием (Koch-Chemie); у бренда без полного имени — пусто (бренд и так в названии)
+  const prod = new Map(products.map(p => [p.id, Object.assign(p, { apps: [], restr: [], mine: [], group: [], reviews: [],
+    brand: brand.get(p.brand_id) || null, maker: brands ? brand.get(p.brand_id)?.full_name || '' : p.maker })]));
 
   for (const a of apps) {
     const p = prod.get(a.product_id); if (!p) continue;
@@ -262,7 +266,8 @@ async function loadCatalog() {
   const list = [...prod.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const usedCodes = [...new Set(list.flatMap(p => p.codes))].sort(byFn);
   const zoneOrder = [...zones].sort((a, b) => a.id - b.id).map(z => z.name);
-  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, surfaces: [...surf.values()], materials: mats, who, loadedAt: new Date() };
+  const brandList = brands ? [...brands].sort((a, b) => a.name.localeCompare(b.name, 'ru')) : null;
+  return { list, byCode: new Map(list.map(p => [p.code, p])), fn, usedCodes, zoneOrder, surfaces: [...surf.values()], materials: mats, who, brands: brandList, loadedAt: new Date() };
 }
 
 // полка: мои строки → p.mine, чужие «показывать группе» → p.group; «на полке» = в наличии и кол-во > 0
@@ -424,13 +429,12 @@ function showList() {
     document.getElementById('list').innerHTML = rows.length ? rows.map(p => `
       <li><a href="#/p/${esc(p.code)}">
         <div class="name">${esc(p.name)}${p.onShelf ? '<span class="tag mine">на полке</span>' : ''}${p.discontinued ? '<span class="tag">снято</span>' : ''}${p.archived_at ? '<span class="tag">в архиве</span>' : ''}</div>
-        <div class="meta">${esc([p.form === 'Концентрат' ? 'концентрат' : 'RTU', p.ph != null ? 'pH ' + fmtPh(p.ph) : '', p.maker_ratio].filter(Boolean).join(' · '))}</div>
+        <div class="meta">${esc([p.form === 'Концентрат' ? 'концентрат' : 'RTU', phText(p) ? 'pH ' + phText(p) : '', p.maker_ratio].filter(Boolean).join(' · '))}</div>
         <div class="codes" style="margin:0">${p.codes.map(c => `<span class="code">${esc(c)}</span>`).join('')}</div>
       </a></li>`).join('') : '<li class="empty">Ничего не нашлось.</li>';
   }
 }
 
-const fmtPh = v => String(v).replace('.', ',');
 
 // ---------------------------------------------------------------- карточка
 function targetText(r) {
@@ -461,8 +465,9 @@ function showCard(code) {
   const zoneHtml = [...zones.values()].sort((a, b) => a.id - b.id).map(z => {
     const rows = [...z.rows.values()].sort((a, b) =>
       ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || byFn(a.function_code, b.function_code) || (a.strength || 1) - (b.strength || 1));
+    const cls = [rows.some(a => a.start_hint) ? '' : 'no-start', rows.some(a => a.comment) ? '' : 'no-comment'].filter(Boolean).join(' ');
     return `<div class="zone">${esc(z.name)}</div>
-      <table class="apps"><thead><tr><th>Функция</th><th>Материал</th><th>Роль</th><th>Пропорция</th><th class="c-start">Начинать с</th><th class="c-comment">Комментарий</th></tr></thead><tbody>
+      <table class="apps${cls ? ' ' + cls : ''}"><thead><tr><th>Функция</th><th>Материал</th><th>Роль</th><th>Пропорция</th><th class="c-start">Начинать с</th><th class="c-comment">Комментарий</th></tr></thead><tbody>
       ${rows.map(a => `<tr class="role-${esc(a.role)}">
         <td><span class="code">${esc(a.function_code)}</span></td>
         <td>${esc(a.mats.join(', '))}</td>
@@ -476,7 +481,7 @@ function showCard(code) {
   const facts = [
     ['Форма', p.form],
     ['Пропорция производителя', p.maker_ratio],
-    ['pH', p.ph != null ? fmtPh(p.ph) : null],
+    ['pH', phText(p) || null],
     ['Код', p.code],
   ].filter(([, v]) => v);
 
@@ -548,7 +553,7 @@ async function showWall() {
     <div class="walltools no-print">
       <button class="btn" id="wprint" type="button">Печать</button>
       <label class="check"><input type="checkbox" id="wall-all"${st.wallAll ? ' checked' : ''}> вся база, не только моя полка</label>
-      <div class="hint">${prodCount ? `${prodCount} средств с разбавлением · «Нельзя» — со всех средств ${st.wallAll ? 'базы' : 'полки'}. ` : ''}Печать — 100 %, без полей; один лист — «Страницы» в окне печати.</div>
+      <div class="hint">${prodCount ? `${prodCount} средств с разбавлением · «Нельзя» — со всех средств ${st.wallAll ? 'базы' : 'полки'}. ` : ''}Печать — масштаб 100 %, поля — «по умолчанию» (лист держит поля сам); один лист — «Страницы» в окне печати.</div>
     </div>
     <div class="sheets" id="sheets"></div>`;
   document.getElementById('wprint').onclick = () => window.print();

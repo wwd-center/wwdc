@@ -8,6 +8,9 @@
 //   * «Применение» — отдельной страницей (apps.js, 0.20); острота и лестница — в «Применении» (0.21), здесь не трогаются;
 //   * цены и поставщики — не трогать, пока не попросит пользователь.
 // Новое средство из заявки друга: #/cat/new/<№ заявки> — название, бренд и ссылка подставляются.
+// 0.26 (21_brands.sql): бренд — из списка (или новый), название — без бренда; полное имя
+// (бренд + название) собирает база. pH — число, диапазон «12–14» или «нейтральный» (neutral).
+// Код из формы убран в строку «адрес: … · изменить» — собирается из бренда и названия.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -42,6 +45,33 @@ export function slug(name) {
   s = s.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return s.slice(0, 60).replace(/-+$/, '');
 }
+// pH из поля: '' → пусто; «нейтральный» / «нейтр» / «neutral» → нейтральный; 7 / 5,5 / «pH 12–14»
+export function parsePh(raw) {
+  const t = String(raw || '').trim().replace(/^ph\s*/i, '').trim();
+  if (!t) return { ph: null, ph_high: null, ph_neutral: false };
+  if (/^(нейтр|neutr)/i.test(t)) return { ph: null, ph_high: null, ph_neutral: true };
+  const num = x => /^\d{1,2}([.,]\d)?$/.test(x) ? +x.replace(',', '.') : NaN;
+  const m = t.match(/^(\S+?)\s*[–—-]\s*(\S+)$/);
+  const lo = num(m ? m[1] : t), hi = m ? num(m[2]) : null;
+  if (Number.isNaN(lo) || Number.isNaN(hi) || lo > 14 || hi > 14)
+    return { err: 'pH — число от 0 до 14 (один знак после запятой), диапазон «12–14» или «нейтральный».' };
+  if (hi != null && hi <= lo) return { err: 'pH диапазоном — сначала меньшее: «12–14».' };
+  return { ph: lo, ph_high: hi, ph_neutral: false };
+}
+export function phText(p) {
+  if (!p) return '';
+  if (p.ph_neutral) return 'нейтральный';
+  if (p.ph == null) return '';
+  const f = v => String(+v).replace('.', ',');
+  return p.ph_high != null ? `${f(p.ph)}–${f(p.ph_high)}` : f(p.ph);
+}
+const lc = s => String(s || '').trim().toLowerCase();
+// название начинается с бренда («Koch Green Star») — убрать бренд
+function stripBrand(title, brand) {
+  const t = String(title || '').trim(), b = String(brand || '').trim();
+  return b && lc(t).startsWith(lc(b) + ' ') ? t.slice(b.length).trim() : t;
+}
+
 function freeCode(base, taken) {
   if (!base) return '';
   if (!taken.has(base)) return base;
@@ -65,11 +95,22 @@ export async function showProdEdit($view, code, reqId = null) {
     req = data;
   }
   const pl = req?.payload || {};
+  const brands = db.brands;                         // null — 21_brands.sql не запущен
+  const brandById = new Map((brands || []).map(b => [b.id, b]));
+  // из заявки: бренд — по имени или полному имени; нет такого — новый
+  let b0 = p?.brand_id ? brandById.get(p.brand_id) : null;
+  if (!p && brands && (pl.maker || pl.name)) {
+    b0 = brands.find(b => pl.maker && (lc(b.name) === lc(pl.maker) || lc(b.full_name) === lc(pl.maker)))
+      || brands.filter(b => lc(pl.name).startsWith(lc(b.name) + ' ')).sort((a, c) => c.name.length - a.name.length)[0] || null;
+  }
   const f = {
     code: '', codeTouched: false,
-    name: p?.name || pl.name || '', maker: p?.maker || pl.maker || '',
+    brand: b0 ? String(b0.id) : (!p && pl.maker ? 'new' : ''),
+    newBrand: !b0 && !p && pl.maker ? String(pl.maker).trim() : '',
+    brandFull: b0?.full_name || '',
+    title: p ? (p.title ?? p.name) : stripBrand(pl.name || '', b0?.name || pl.maker || ''),
     form: p?.form || 'Концентрат', dilutable: p ? !!p.dilutable : true,
-    maker_ratio: p?.maker_ratio || '', ph: p?.ph != null ? String(p.ph).replace('.', ',') : '',
+    maker_ratio: p?.maker_ratio || '', ph: phText(p),
     discontinued: !!p?.discontinued,
     description: p?.description || '', usage: p?.usage || '', safety: p?.safety || '', note: p?.note || '',
     source: p?.source || pl.url || '', verified: !!p?.verified,
@@ -79,7 +120,9 @@ export async function showProdEdit($view, code, reqId = null) {
     substantive: false,
   };
   const taken = new Set(db.list.map(x => x.code));
-  if (isNew) f.code = freeCode(slug(f.name), taken);
+  const brandName = () => f.brand === 'new' ? f.newBrand.trim() : brandById.get(+f.brand)?.name || '';
+  const fullName = () => [brandName(), f.title.trim()].filter(Boolean).join(' ');
+  if (isNew) f.code = freeCode(slug(fullName()), taken);
   const snap = () => JSON.stringify({ ...f, codeTouched: 0, substantive: 0 });
   const start = snap();
   dirty = () => snap() !== start;
@@ -105,19 +148,35 @@ export async function showProdEdit($view, code, reqId = null) {
     <form class="pedit prodedit" id="pf" autocomplete="off">
       <div class="pcodebig">${isNew ? 'Новое средство' : esc(p.code) + ' <span class="muted">· код не меняется</span>'}</div>
       ${req ? `<div class="flash">Из заявки № ${req.id}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}. После сохранения — поставьте решение в заявке.</div>` : ''}
-      <label for="f-name">Название <span class="muted">— как на этикетке; бренд — в начале</span></label>
-      <input type="text" id="f-name" value="${esc(f.name)}" placeholder="Koch Green Star (GS)" required>
-      ${isNew ? `<label for="f-code">Код <span class="muted">— адрес карточки и QR; потом не меняется</span></label>
-        <input type="text" id="f-code" value="${esc(f.code)}" placeholder="koch-green-star" spellcheck="false" autocapitalize="off">
-        <div class="hint" id="f-codeh"></div>` : ''}
+      ${brands ? '' : '<div class="flash">В базе нет списка брендов — сначала запустить 21_brands.sql (SQL Editor, роль postgres). До этого средство не сохранится.</div>'}
       <div class="two">
-        <div><label for="f-maker">Бренд / производитель</label><input type="text" id="f-maker" value="${esc(f.maker)}" placeholder="Koch-Chemie"></div>
-        <div><label for="f-ph">pH</label><input type="text" id="f-ph" inputmode="decimal" value="${esc(f.ph)}" placeholder="12,5"></div>
+        <div><label for="f-brand">Бренд</label>
+          <select id="f-brand" class="full">
+            <option value=""${f.brand === '' ? ' selected' : ''}>— выбрать</option>
+            ${(brands || []).filter(b => !b.archived_at || +f.brand === b.id).map(b =>
+              `<option value="${b.id}"${String(b.id) === f.brand ? ' selected' : ''}>${esc(b.name)}${b.full_name ? ' · ' + esc(b.full_name) : ''}</option>`).join('')}
+            <option value="new"${f.brand === 'new' ? ' selected' : ''}>+ новый бренд…</option>
+          </select>
+          <div id="f-newb"${f.brand === 'new' ? '' : ' hidden'}>
+            <label for="f-nbname">Новый бренд <span class="muted">— коротко, как в названии</span></label>
+            <input type="text" id="f-nbname" value="${esc(f.newBrand)}" placeholder="Koch" maxlength="40">
+          </div></div>
+        <div><label for="f-bfull">Производитель полностью <span class="muted">— если длиннее</span></label>
+          <input type="text" id="f-bfull" value="${esc(f.brandFull)}" placeholder="Koch-Chemie"></div>
       </div>
+      <div class="hint" id="f-bfullh"></div>
+      <label for="f-title">Название <span class="muted">— без бренда, как на этикетке</span></label>
+      <input type="text" id="f-title" value="${esc(f.title)}" placeholder="Green Star (GS)" required>
+      <div class="hint" id="f-nameh"></div>
+      ${isNew ? `<div id="f-codew" hidden>
+        <label for="f-code">Адрес карточки и QR <span class="muted">— латиницей; потом не меняется</span></label>
+        <input type="text" id="f-code" value="${esc(f.code)}" spellcheck="false" autocapitalize="off"></div>` : ''}
       <div class="two">
         <div><label for="f-form">Форма</label><select id="f-form" class="full">${FORMS.map(x => `<option${x === f.form ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
-        <div><label for="f-ratio">Пропорция производителя</label><input type="text" id="f-ratio" value="${esc(f.maker_ratio)}" placeholder="1:5 – 1:50"></div>
+        <div><label for="f-ph">pH</label><input type="text" id="f-ph" value="${esc(f.ph)}" placeholder="12,5 · 12–14 · нейтральный"></div>
       </div>
+      <div class="hint" id="f-phh"></div>
+      <label for="f-ratio">Пропорция производителя</label><input type="text" id="f-ratio" value="${esc(f.maker_ratio)}" placeholder="1:5 – 1:50">
       <div class="hint">Пропорция производителя — текстом, как на бутылке. Пропорции по зонам — в «Применении» (с карточки: «Применение» › «править»).</div>
       <div class="covmats">
         <label class="check"><input type="checkbox" id="f-dil"${f.dilutable ? ' checked' : ''}> разбавляется водой</label>
@@ -155,23 +214,74 @@ export async function showProdEdit($view, code, reqId = null) {
   const $ = id => document.getElementById(id);
   const fit = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
   const bindText = (id, key) => { const t = $(id); if (t.tagName === 'TEXTAREA') fit(t); t.oninput = () => { f[key] = t.value; if (t.tagName === 'TEXTAREA') fit(t); }; };
-  bindText('f-maker', 'maker'); bindText('f-ph', 'ph'); bindText('f-ratio', 'maker_ratio');
+  bindText('f-ratio', 'maker_ratio');
   bindText('f-desc', 'description'); bindText('f-usage', 'usage'); bindText('f-safety', 'safety'); bindText('f-note', 'note'); bindText('f-src', 'source');
-  $('f-name').oninput = e => {
-    f.name = e.target.value;
-    if (isNew && !f.codeTouched) { f.code = freeCode(slug(f.name), taken); $('f-code').value = f.code; codeHint(); }
+
+  // бренд, название, адрес: строка под названием показывает, как средство будет называться
+  let stripped = '', lastHint = '';
+  function nameHint() {
+    const n = fullName(), c = f.code.trim();
+    const dup = n && db.list.some(x => x !== p && lc(x.name) === lc(n));
+    const codeBad = isNew && c && (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(c) || taken.has(c));
+    const html = [
+      !brandName() ? '<span class="cwarn">Выберите бренд.</span>' : '',
+      n ? `На карточке: <b>${esc(n)}</b>` : '',
+      dup ? '<span class="cwarn">такое средство уже есть</span>' : '',
+      isNew ? (c ? `адрес: <span class="${codeBad ? 'cwarn' : ''}">${esc(c)}</span>${codeBad ? (taken.has(c) ? ' — занят' : ' — только латинские строчные, цифры, дефис') : ''}` : '')
+              + (c || f.codeTouched ? ` · <a href="#" id="f-codeedit">${f.codeTouched ? 'вернуть из названия' : 'изменить'}</a>` : '')
+            : `адрес: ${esc(p.code)} — не меняется`,
+      stripped ? `<span class="muted">бренд «${esc(stripped)}» убран из названия — он добавится сам</span>` : '',
+    ].filter(Boolean).join(' · ');
+    // тот же текст — не перерисовывать: иначе клик по «изменить» сразу после ввода названия
+    // теряется (уход из поля перерисовывает строку между нажатием и отпусканием кнопки мыши)
+    if (html === lastHint) return;
+    lastHint = html; $('f-nameh').innerHTML = html;
+    const ce = $('f-codeedit');
+    if (ce) ce.onclick = ev => {
+      ev.preventDefault();
+      if (f.codeTouched) { f.codeTouched = false; $('f-codew').hidden = true; recode(); }
+      else { f.codeTouched = true; $('f-codew').hidden = false; $('f-code').focus(); nameHint(); }
+    };
+  }
+  function recode() {
+    if (isNew && !f.codeTouched) { f.code = freeCode(slug(fullName()), taken); $('f-code').value = f.code; }
+    nameHint();
+  }
+  // бренд в начале названия: выбран бренд — убрать его; не выбран — узнать по списку и выбрать
+  function tidyTitle() {
+    let t = f.title.trim();
+    if (!f.brand && brands) {
+      const b = brands.filter(x => !x.archived_at && lc(t).startsWith(lc(x.name) + ' ')).sort((a, c) => c.name.length - a.name.length)[0];
+      if (b) { f.brand = String(b.id); $('f-brand').value = f.brand; f.brandFull = b.full_name || ''; $('f-bfull').value = f.brandFull; }
+    }
+    const bn = brandName(), t2 = stripBrand(t, bn);
+    if (t2 !== t && t2) { stripped = bn; f.title = t2; $('f-title').value = t2; }
+    recode(); fullHint();
+  }
+  function fullHint() {
+    const b = brandById.get(+f.brand);
+    $('f-bfullh').textContent = b && lc(f.brandFull) !== lc(b.full_name) ? `Полное имя поменяется у бренда ${b.name} — у всех его средств.` : '';
+  }
+  $('f-brand').onchange = e => {
+    f.brand = e.target.value;
+    $('f-newb').hidden = f.brand !== 'new';
+    f.brandFull = f.brand === 'new' ? '' : brandById.get(+f.brand)?.full_name || '';
+    $('f-bfull').value = f.brandFull;
+    if (f.brand === 'new') $('f-nbname').focus();
+    tidyTitle();
   };
-  function codeHint() {
-    const c = f.code.trim();
-    $('f-codeh').innerHTML = !c ? 'Код появится из названия; можно вписать свой.'
-      : !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(c) ? '<span class="cwarn">Только латинские строчные, цифры и дефис между ними.</span>'
-      : taken.has(c) ? '<span class="cwarn">Такой код уже есть.</span>'
-      : `Адрес карточки: #/p/${esc(c)}`;
-  }
-  if (isNew) {
-    $('f-code').oninput = e => { f.code = e.target.value.trim().toLowerCase(); f.codeTouched = true; codeHint(); };
-    codeHint();
-  }
+  $('f-nbname').oninput = e => { f.newBrand = e.target.value; recode(); };
+  $('f-nbname').onchange = () => tidyTitle();
+  $('f-bfull').oninput = e => { f.brandFull = e.target.value; fullHint(); };
+  $('f-title').oninput = e => { f.title = e.target.value; stripped = ''; recode(); };
+  $('f-title').onchange = () => tidyTitle();
+  if (isNew) $('f-code').oninput = e => { f.code = e.target.value.trim().toLowerCase(); nameHint(); };
+  $('f-ph').oninput = e => {
+    f.ph = e.target.value;
+    const r = parsePh(f.ph);
+    $('f-phh').innerHTML = r.err ? `<span class="cwarn">${esc(r.err)}</span>` : r.ph_neutral ? 'На карточке: pH нейтральный' : '';
+  };
+  if (isNew && f.title) tidyTitle(); else { nameHint(); fullHint(); }
   $('f-form').onchange = e => { f.form = e.target.value; f.dilutable = f.form === 'Концентрат'; $('f-dil').checked = f.dilutable; };
   $('f-dil').onchange = e => { f.dilutable = e.target.checked; };
   $('f-disc').onchange = e => { f.discontinued = e.target.checked; };
@@ -230,12 +340,15 @@ export async function showProdEdit($view, code, reqId = null) {
   $('pf').onsubmit = async ev => {
     ev.preventDefault();
     const $err = $('f-err'), $b = $('f-save');
-    const name = f.name.trim(), ph = f.ph.trim().replace(',', '.');
-    const err = !name ? 'Нет названия.'
-      : isNew && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.code.trim()) ? 'Код — латинские строчные, цифры и дефис (koch-green-star).'
-      : isNew && taken.has(f.code.trim()) ? 'Такой код уже есть — поправьте.'
-      : db.list.some(x => x !== p && x.name.trim().toLowerCase() === name.toLowerCase()) ? `«${name}» уже есть в базе.`
-      : ph && !(/^\d+(\.\d)?$/.test(ph) && +ph <= 14) ? 'pH — число от 0 до 14 (один знак после запятой).'
+    const title = f.title.trim(), name = fullName(), ph = parsePh(f.ph);
+    const err = !brands ? 'В базе нет списка брендов — запустить 21_brands.sql.'
+      : !f.brand ? 'Выберите бренд (или «+ новый бренд…»).'
+      : f.brand === 'new' && !f.newBrand.trim() ? 'Впишите новый бренд — коротко, как в названии.'
+      : !title ? 'Нет названия.'
+      : isNew && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.code.trim()) ? 'Адрес — латинские строчные, цифры и дефис (koch-green-star): «изменить» под названием.'
+      : isNew && taken.has(f.code.trim()) ? 'Такой адрес уже есть — «изменить» под названием.'
+      : db.list.some(x => x !== p && lc(x.name) === lc(name)) ? `«${name}» уже есть в базе.`
+      : ph.err ? ph.err
       : f.restr.some(r => !r.t && !r.note.trim()) ? 'В ограничении без поверхности и материала нужны слова (или уберите строку).'
       : f.restr.some(r => r.max.trim() && !/^[1-9]\d*$/.test(r.max.trim())) ? '«Не крепче 1:N» — N целое больше нуля.'
       : '';
@@ -243,7 +356,10 @@ export async function showProdEdit($view, code, reqId = null) {
     if (!isNew && !dirty()) { location.hash = back; return; }
     $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
     const payload = {
-      name, maker: f.maker, form: f.form, dilutable: f.dilutable, maker_ratio: f.maker_ratio, ph: ph || null,
+      title, form: f.form, dilutable: f.dilutable, maker_ratio: f.maker_ratio,
+      ph: ph.ph, ph_high: ph.ph_high, ph_neutral: ph.ph_neutral,
+      ...(f.brand === 'new' ? { brand: { name: f.newBrand.trim(), full_name: f.brandFull.trim() || null } }
+        : { brand_id: +f.brand, brand_full_name: f.brandFull.trim() }),
       description: f.description, usage: f.usage, safety: f.safety, note: f.note, source: f.source, verified: f.verified,
       discontinued: f.discontinued, substantive: f.substantive,
       restrictions: f.restr.map(r => {
@@ -257,7 +373,8 @@ export async function showProdEdit($view, code, reqId = null) {
     if (error) {
       $b.disabled = false; $b.textContent = isNew ? 'Внести' : 'Сохранить';
       $err.textContent = /save_product|function .* does not exist|schema cache/i.test(error.message)
-        ? 'В базе нет функции сохранения — запустить 16_products_edit.sql.' : error.message;
+        ? 'В базе нет функции сохранения — запустить 21_brands.sql.'
+        : /^Нет названия/.test(error.message) ? 'В базе ещё старая функция сохранения (до 21) — запустить 21_brands.sql.' : error.message;
       return;
     }
     dirty = () => false;
