@@ -654,3 +654,22 @@ a.me:hover { color: var(--fg); }
 .mbpw input { flex: 1; font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; }
 .mbpage input[type=password] { max-width: 340px; display: block; }
 a.tempwarn { display: block; margin: 16px 0 0; border: 1px solid var(--no); border-radius: 8px; padding: 10px 14px; text-decoration: none; font-size: 15px; }
+
+/* ---------------------------------------------------------------- мои пропорции (0.25) */
+table.apps td.r .my { display: block; }
+table.apps td.r .base { display: block; color: var(--muted); font-weight: 400; font-size: 12px; white-space: normal; }
+.myall { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.pedit .myall input, .pedit .myin input { width: 4.2em; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: inherit; font: inherit; outline: none; text-align: center; }
+.pedit .myall input:focus, .pedit .myin input:focus { border-color: #666; }
+.myrow { padding: 10px 0; border-top: 1px solid var(--line); }
+.mylist .myrow:first-child { border-top: 0; }
+.myh { font-size: 15px; }
+.myb { font-size: 13px; margin-top: 2px; }
+.myin { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.mywarn { font-size: 13px; margin-top: 4px; }
+.mywarn:empty { display: none; }
+.mylistp h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 32px 0 8px; font-weight: 600; }
+.mypp { padding: 8px 0; border-top: 1px solid var(--line); }
+.mypp ul { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; }
+.mypp li { margin: 3px 0; }
+.mypp a { color: var(--fg); }

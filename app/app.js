@@ -18,6 +18,8 @@
 // 0.21: острота у строки «Применения» (strength.js) вместо замен и лестниц; лестница в чек-листе — сортировка по остроте (нужен 19_strength.sql).
 // 0.22: «Подбор» (pick.js, #/pick) — зона × материал (× функция) → средства по остроте с моей полки и полок группы, «в базе», «нельзя».
 // 0.23: участники (members.js, #/members — владелец) без своей почты: заводит владелец через серверную функцию members-admin; «Профиль» (#/me) — сменить пароль.
+// 0.24: отзывы (rev.js) — свои в карточке средства.
+// 0.25: «Мои пропорции» (myratio.js, #/p/<код>/my) — своя пропорция поверх строки «Применения»; действует везде (карточка, «Подбор», «Чем», чек-лист, стена), список — в Профиле.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -37,6 +39,7 @@ import { strHtml } from './strength.js';
 import { showPick } from './pick.js';
 import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
 import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword } from './members.js';
+import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios } from './myratio.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
@@ -77,7 +80,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -137,6 +140,8 @@ async function enter() {
   setProdCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, targetText,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setAppsCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setMyCtx({ sb: st.sb, uid: st.user.id, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   reqReset(); setReqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, onCount: setReqBadge,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -223,10 +228,10 @@ async function all(table, cols = '*', tweak = q => q) {
 }
 
 async function loadCatalog() {
-  const [products, apps, restr, fns, zones, mats, surfs, shelf, reviews, members] = await Promise.all([
+  const [products, apps, restr, fns, zones, mats, surfs, shelf, reviews, members, myr] = await Promise.all([
     all('products'), all('applications'), all('restrictions'), all('functions', 'code, name, note'),
     all('zones', 'id, name'), all('materials', 'id, name'), all('surfaces', 'id, zone_id, material_id, archived_at'),
-    all('shelf'), all('reviews'), all('members', 'user_id, display_name')
+    all('shelf'), all('reviews'), all('members', 'user_id, display_name'), all('my_ratios')
   ]);
   const zone = new Map(zones.map(z => [z.id, z]));
   const mat = new Map(mats.map(m => [m.id, m]));
@@ -240,6 +245,7 @@ async function loadCatalog() {
     a.surface = surf.get(a.surface_id);
     p.apps.push(a);
   }
+  applyMyRatios(apps, myr);                          // 0.25: своя пропорция подменяет базовую (база — в a.base)
   for (const r of restr) {
     const p = prod.get(r.product_id); if (!p) continue;
     r.surface = surf.get(r.surface_id); r.material = mat.get(r.material_id);
@@ -308,7 +314,7 @@ function route() {
   $view.replaceChildren($v);
   if (sect === 'home') return showHome();
   if (sect === 'members') return showMembers($v);
-  if (sect === 'me') return showProfile($v);
+  if (sect === 'me') { showProfile($v); mountMyList($v.querySelector('.mbpage') || $v); return; }
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') return showShelf($v);
   if (sect === 'pick') {
@@ -361,6 +367,7 @@ function route() {
   if (/^\/cat\/new(\/\d+)?\/?$/.test(h)) return showProdEdit($v, null, +(h.match(/^\/cat\/new\/(\d+)/)?.[1] || 0) || null);
   if (m && /^\/p\/[a-z0-9-]+\/edit\/?$/.test(h)) return showProdEdit($v, m[1]);
   if (m && /^\/p\/[a-z0-9-]+\/apps\/?$/.test(h)) return showAppsEdit($v, m[1]);
+  if (m && /^\/p\/[a-z0-9-]+\/my\/?$/.test(h)) return showMyRatios($v, m[1]);
   if (m) return showCard(m[1]);
   showList();
 }
@@ -446,7 +453,7 @@ function showCard(code) {
   for (const a of p.apps) {
     const z = a.surface?.zone; const zk = z ? z.id : 0;
     if (!zones.has(zk)) zones.set(zk, { name: z?.name || '—', id: zk, rows: new Map() });
-    const key = [a.function_code, a.role, a.strength ?? '', ratioText(a), a.start_hint, a.comment].join('|');
+    const key = [a.function_code, a.role, a.strength ?? '', ratioText(a), a.base ? ratioText(a.base) : '', a.start_hint, a.comment].join('|');
     const rows = zones.get(zk).rows;
     if (!rows.has(key)) rows.set(key, { ...a, mats: [] });
     const m = a.surface?.material?.name; if (m && !rows.get(key).mats.includes(m)) rows.get(key).mats.push(m);
@@ -460,7 +467,7 @@ function showCard(code) {
         <td><span class="code">${esc(a.function_code)}</span></td>
         <td>${esc(a.mats.join(', '))}</td>
         <td>${esc(a.role)}${a.strength ? ' ' + strHtml(a.strength) : ''}</td>
-        <td class="r">${esc(ratioText(a))}${a.start_hint ? `<span class="sub">начинать с ${esc(a.start_hint)}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
+        <td class="r">${a.base ? `<span class="my">моя ${esc(ratioText(a))}</span><span class="base">база ${esc(ratioText(a.base))}</span>` : esc(ratioText(a))}${a.start_hint ? `<span class="sub">начинать с ${esc(a.start_hint)}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
         <td class="c-start">${esc(a.start_hint || '')}</td>
         <td class="c-comment">${esc(a.comment || '')}</td></tr>`).join('')}
       </tbody></table>`;
@@ -494,7 +501,7 @@ function showCard(code) {
       <div class="actions no-print"><button class="btn ghost" onclick="window.print()">Печать A4</button>${cardActions(p)}</div>
       <div class="err no-print" id="p-err" style="margin-top:4px"></div>
 
-      ${p.apps.length ? `<h2>Применение${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">править</a>` : ''}</h2>${zoneHtml}`
+      ${p.apps.length ? `<h2>Применение <a class="h2link no-print" href="#/p/${esc(p.code)}/my">мои пропорции</a>${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">править базу</a>` : ''}</h2>${zoneHtml}`
         : canEdit ? `<div class="no-print"><h2>Применение <a class="h2link" href="#/p/${esc(p.code)}/apps">добавить</a></h2><p class="muted">Пока нет — по зонам и материалам, с пропорциями.</p></div>` : ''}
       ${p.procs?.length ? `<h2>Процедуры</h2><ul class="eq">${p.procs.map(x =>
         `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${esc(x.name)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}

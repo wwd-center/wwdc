@@ -93,10 +93,10 @@ export async function loadProcedures(all, cat) {
 // Строка средства в «Чем»: одна пропорция — просто она; разные — по зонам:
 // «моторный отсек, проёмы дверей 1:20; колёса 1:10». Зона делится на материалы, только если
 // у её материалов пропорции разные: «колёса (резина) 1:5; колёса (ЛКП, металл) 1:10».
-function usingLine(it) {
+function ratioLine(apps, rt) {
   const by = new Map(), zoneRatios = new Map();
-  for (const a of it.apps) {
-    const r = ratioText(a), z = a.surface?.zone?.name || '', m = a.surface?.material?.name || '';
+  for (const a of apps) {
+    const r = rt(a), z = a.surface?.zone?.name || '', m = a.surface?.material?.name || '';
     if (!by.has(r)) by.set(r, new Map());
     const zm = by.get(r);
     if (!zm.has(z)) zm.set(z, []);
@@ -107,7 +107,13 @@ function usingLine(it) {
   const ratio = by.size === 1 ? [...by.keys()][0]
     : [...by].map(([r, zm]) => [...zm].map(([z, ms]) =>
         zoneRatios.get(z).size > 1 ? `${z.toLowerCase()} (${ms.join(', ')})` : z.toLowerCase()).join(', ') + ' ' + r).join('; ');
-  return `<a href="#/p/${esc(it.prod.code)}">${esc(it.prod.name)}</a> — <b>${esc(ratio)}</b>${it.role ? ' <span class="muted">· допустимый</span>' : ''}${it.rated ? ' ' + strHtml(it.rated) : ''}`;
+  return ratio;
+}
+// 0.25: своя пропорция — жирным, база (если отличается) — мелко
+function usingLine(it) {
+  const ratio = ratioLine(it.apps, ratioText);
+  const base = it.apps.some(a => a.base) ? ratioLine(it.apps, a => ratioText(a.base || a)) : '';
+  return `<a href="#/p/${esc(it.prod.code)}">${esc(it.prod.name)}</a> — <b>${esc(ratio)}</b>${base && base !== ratio ? ` <span class="muted">· база ${esc(base)}</span>` : ''}${it.role ? ' <span class="muted">· допустимый</span>' : ''}${it.rated ? ' ' + strHtml(it.rated) : ''}`;
 }
 
 function usingHtml(p, db) {

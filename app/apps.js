@@ -80,7 +80,8 @@ export function showAppsEdit($view, code) {
   const groups = [];
   const byKey = new Map();
   const sorted = [...p.apps].sort((a, b) => (a.code || '').localeCompare(b.code || ''));
-  for (const a of sorted) {
+  for (const a0 of sorted) {
+    const a = a0.base ? { ...a0, ...a0.base } : a0;           // 0.25: правим базу, а не свою пропорцию
     const zid = a.surface?.zone?.id ?? 0;
     const key = [zid, a.function_code, a.role, a.strength ?? '', a.is_rtu, a.ratio_weak ?? '', a.ratio_strong ?? '',
       a.ratio_note ?? '', a.start_hint ?? '', a.comment ?? ''].join('|');

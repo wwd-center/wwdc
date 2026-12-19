@@ -164,7 +164,7 @@ function rowHtml(r) {
   const care = r.care.map(c => [c.note, c.max_strength ? `не крепче 1:${c.max_strength}` : null].filter(Boolean).join(', ')).filter(Boolean);
   return `<li class="pk-row s${r.str}">
     <div class="pk-top"><a href="#/p/${esc(p.code)}" class="pk-n">${esc(p.name)}</a>${a.strength ? ' ' + strHtml(a.strength) : ''}${a.role === 'допустимый' ? ' <span class="muted">· допустимый</span>' : ''}</div>
-    <div class="pk-meta">${rt ? `<b>${esc(rt)}</b>` : ''}${a.start_hint ? ` <span class="muted">· начинать с ${esc(a.start_hint)}</span>` : ''}${where ? ` ${where}` : ''}</div>
+    <div class="pk-meta">${rt ? `<b>${a.base ? 'моя ' : ''}${esc(rt)}</b>` : ''}${a.base ? ` <span class="muted">· база ${esc(ratioText(a.base) || '—')}</span>` : ''}${a.start_hint ? ` <span class="muted">· начинать с ${esc(a.start_hint)}</span>` : ''}${where ? ` ${where}` : ''}</div>
     ${care.length ? `<div class="careful">Осторожно: ${esc(care.join('; '))}</div>` : ''}
     ${a.comment ? `<div class="muted pk-c">${esc(a.comment)}</div>` : ''}
   </li>`;
