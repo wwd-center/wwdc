@@ -1,0 +1,299 @@
+// WWDC · участники (members.js, 0.23). Своей почты (SMTP) нет — решено 19.12: участника заводит владелец
+// прямо в приложении: почта, имя, роль, временный пароль → серверная функция members-admin (Supabase
+// Edge Function, секретный ключ только там) заводит приглашение и аккаунт одним вызовом; база сама делает
+// его участником (триггер приглашений, 02 — раздел 7). Пароль и адрес владелец пересылает мессенджером
+// (готовый текст — «Скопировать»). Временный пароль помечен (user_metadata.temp_password): у участника на
+// «Главной» и в «Профиле» — «смените пароль», пока не сменит.
+// #/members — только владелец: список (имя, роль, почта, входил ли, пароль временный), «править» (имя, роль —
+// друг / модератор; прямо в members, права владельца уже в базе), «новый пароль», «удалить» (аккаунт и всё
+// личное — каскадом; перед этим функция называет, что уйдёт). Невостребованные приглашения — «отменить».
+// #/me — у всех: кто я, «Сменить пароль».
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+const FN = 'members-admin';
+const APP_URL = 'https://wwd-center.github.io/wwdc/app/';
+const ROLE_ORD = { 'владелец': 0, 'модератор': 1, 'друг': 2 };
+
+const ctx = { sb: null, me: null, user: null, go: h => { location.hash = h; }, onPassword: () => {} };
+export function setMembersCtx(c) { Object.assign(ctx, c); }
+let flash = null;          // {text, msg?} — после заведения / нового пароля: текст для мессенджера
+
+// ---------------------------------------------------------------- несохранённое
+let dirty = () => false;
+const isDirty = () => { try { return dirty(); } catch { return false; } };
+export function membersCanLeave() {
+  if (!isDirty()) return true;
+  if (!confirm('Форма не сохранена. Уйти?')) return false;
+  dirty = () => false;
+  return true;
+}
+
+// ---------------------------------------------------------------- пароль и текст для мессенджера
+// 10 знаков без похожих (0/O, 1/l/I): читается с экрана и диктуется
+export function genPassword() {
+  const A = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const r = crypto.getRandomValues(new Uint32Array(10));
+  let p = [...r].map(x => A[x % A.length]).join('');
+  if (!/\d/.test(p)) p = p.slice(0, 9) + '7';     // хоть одна цифра
+  return p;
+}
+export function messengerText(email, pw, fresh) {
+  return [
+    fresh ? 'Привет! Это WWDC — наш справочник по автохимии, регламентам и нарядам.' : 'Новый пароль для WWDC.',
+    `Адрес: ${APP_URL}`,
+    `Почта: ${email}`,
+    `Пароль (временный): ${pw}`,
+    'После входа смените пароль: имя вверху справа (на телефоне — рядом с «Выйти») › «Сменить пароль».',
+    fresh ? 'На телефоне удобно поставить как приложение: Chrome › меню ⋮ › «Установить приложение».' : '',
+  ].filter(Boolean).join('\n');
+}
+
+// ---------------------------------------------------------------- вызов серверной функции
+async function call(action, body = {}) {
+  let res;
+  try { res = await ctx.sb.functions.invoke(FN, { body: { action, ...body } }); }
+  catch (e) { return { error: 'Функция не ответила: ' + (e?.message || e), missing: true }; }
+  if (!res.error) return res.data || {};
+  const e = res.error, st = e.context?.status;
+  let msg = '';
+  try { msg = (await e.context.json())?.error || ''; } catch {}
+  if (st === 404) return { error: `Серверной функции ${FN} нет — её нужно один раз создать в панели Supabase.`, missing: true };
+  if (!st) return { error: `Серверная функция ${FN} не отвечает (не создана или выключена проверка?).`, missing: true };
+  return { error: msg || `Сбой функции (${st})` };
+}
+
+async function copy(text, $btn) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+  if (!ok) {
+    const t = document.getElementById('mb-msg');
+    if (t) { t.select(); try { ok = document.execCommand('copy'); } catch {} }
+  }
+  if ($btn) { const was = $btn.textContent; $btn.textContent = ok ? 'Скопировано' : 'Выделите и скопируйте сами'; setTimeout(() => { $btn.textContent = was; }, 2000); }
+}
+
+// ---------------------------------------------------------------- список (#/members)
+export async function showMembers($view) {
+  dirty = () => false;
+  if (ctx.me?.role !== 'владелец') {
+    $view.innerHTML = '<div class="card"><h1>Участники</h1><p class="muted">Участников заводит владелец.</p></div>';
+    return;
+  }
+  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  let mem, inv, users = null, fnErr = '';
+  try {
+    const [m, i] = await Promise.all([
+      ctx.sb.from('members').select('user_id, role, display_name, joined_at'),
+      ctx.sb.from('invitations').select('*').order('created_at', { ascending: false }),
+    ]);
+    if (m.error) throw m.error;
+    if (i.error) throw i.error;
+    mem = m.data; inv = i.data;
+  } catch (e) { $view.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const r = await call('list');
+  if (r.error) fnErr = r.error; else users = new Map(r.users.map(u => [u.id, u]));
+  // почта: из аккаунта (функция) или из принятого приглашения
+  const mail = new Map(inv.filter(x => x.accepted_user).map(x => [x.accepted_user, x.email]));
+  mem.sort((a, b) => ROLE_ORD[a.role] - ROLE_ORD[b.role] || a.display_name.localeCompare(b.display_name, 'ru'));
+  const open = inv.filter(x => !x.accepted_at);
+  const f = flash; flash = null;
+
+  const row = m => {
+    const u = users?.get(m.user_id), self = m.user_id === ctx.user.id;
+    const email = u?.email || mail.get(m.user_id) || '';
+    const seen = u ? (u.last_sign_in_at ? 'входил ' + ruDate(u.last_sign_in_at) : '<b>ещё не входил</b>') : '';
+    return `<li class="mbrow" data-id="${esc(m.user_id)}">
+      <div class="name">${esc(m.display_name)} <span class="muted">· ${esc(m.role)}${self ? ' · это вы' : ''}</span></div>
+      <div class="meta">${esc(email)}${email ? ' · ' : ''}с ${ruDate(m.joined_at)}${seen ? ' · ' + seen : ''}${u?.temp ? ' · пароль временный' : ''}</div>
+      ${self ? '' : `<div class="actions mbact">
+        <button type="button" class="btn ghost small" data-a="edit">Править</button>
+        <button type="button" class="btn ghost small" data-a="pw"${users ? '' : ' disabled'}>Новый пароль</button>
+        <button type="button" class="btn ghost small danger" data-a="del"${users ? '' : ' disabled'}>Удалить</button>
+      </div>`}
+      <div class="mbedit"></div></li>`;
+  };
+
+  $view.innerHTML = `<div class="card mbpage">
+    <h1>Участники · ${mem.length}</h1>
+    <p class="muted">Завести участника: почта, имя, роль и временный пароль. Письма не нужны: адрес и пароль отправляете сами — готовый текст появится после «Завести». Машины, регламент и полку участник заводит себе сам.</p>
+    ${fnErr ? `<div class="cwarn mbwarn">${esc(fnErr)} Пока работают список, имя и роль; завести, новый пароль и удалить — после создания функции.</div>` : ''}
+    ${f ? doneHtml(f) : ''}
+    <div class="actions"><button type="button" class="btn small" id="mb-new"${users ? '' : ' disabled'}>Новый участник</button></div>
+    <div id="mb-form"></div>
+    <ul class="list mbl">${mem.map(row).join('')}</ul>
+    ${open.length ? `<h2>Приглашения без аккаунта · ${open.length}</h2>
+      <p class="muted small">Остались с прежних времён: адрес вписан, а аккаунта нет. Заведите человека заново («Новый участник») или отмените.</p>
+      <ul class="list">${open.map(x => `<li class="mbrow"><div class="name">${esc(x.display_name)} <span class="muted">· ${esc(x.role)}</span></div>
+        <div class="meta">${esc(x.email)} · вписано ${ruDate(x.created_at)}</div>
+        <div class="actions mbact"><button type="button" class="btn ghost small" data-inv="${x.id}">Отменить</button></div></li>`).join('')}</ul>` : ''}
+    <div class="err" id="mb-err"></div>
+  </div>`;
+
+  const $ = i => document.getElementById(i);
+  const err = t => { $('mb-err').textContent = t || ''; };
+  if ($('mb-copy')) $('mb-copy').onclick = () => copy($('mb-msg').value, $('mb-copy'));
+  $('mb-new').onclick = () => newForm($('mb-form'), mem, err, () => showMembers($view));
+
+  $view.querySelectorAll('.mbrow[data-id]').forEach($li => {
+    const id = $li.dataset.id, m = mem.find(x => x.user_id === id);
+    const u = users?.get(id), email = u?.email || mail.get(id) || '';
+    const $b = a => $li.querySelector(`[data-a="${a}"]`);
+    if (!$b('edit')) return;
+    $b('edit').onclick = () => editForm($li.querySelector('.mbedit'), m, err, () => showMembers($view));
+    $b('pw').onclick = async () => {
+      if (!email) return err('Почта не известна — функция не ответила.');
+      if (!confirm(`Задать ${m.display_name} новый временный пароль? Старый перестанет работать.`)) return;
+      const pw = genPassword();
+      $b('pw').disabled = true; err('');
+      const r = await call('password', { user_id: id, password: pw });
+      if (r.error) { $b('pw').disabled = false; return err(r.error); }
+      flash = { text: `${m.display_name}: новый пароль задан. Отправьте ему:`, msg: messengerText(email, pw, false) };
+      showMembers($view);
+    };
+    $b('del').onclick = async () => {
+      err('');
+      const p = await call('preview', { user_id: id });
+      if (p.error) return err(p.error);
+      const c = p.counts, parts = [['машин', c.cars], ['нарядов', c.jobs], ['строк полки', c.shelf], ['отзывов', c.reviews], ['заявок', c.requests]]
+        .filter(([, n]) => n).map(([t, n]) => `${t}: ${n}`);
+      const typed = prompt(`Удалить ${m.display_name} (${email}) совсем?\n` +
+        `Уйдёт аккаунт и всё личное: ${parts.length ? parts.join(', ') : 'личного пока нет'}; регламент, отсчёты и настройки тоже. Вернуть нельзя.\n\n` +
+        `Чтобы подтвердить, впишите имя: ${m.display_name}`);
+      if (typed === null) return;
+      if (typed.trim() !== m.display_name) return err('Имя не совпало — ничего не удалено.');
+      $b('del').disabled = true;
+      const r = await call('delete', { user_id: id });
+      if (r.error) { $b('del').disabled = false; return err(r.error); }
+      flash = { text: `${m.display_name} удалён(а).` };
+      showMembers($view);
+    };
+  });
+  $view.querySelectorAll('[data-inv]').forEach(b => b.onclick = async () => {
+    if (!confirm('Отменить приглашение?')) return;
+    const { error } = await ctx.sb.from('invitations').delete().eq('id', +b.dataset.inv);
+    if (error) return err('Не отменилось: ' + error.message);
+    showMembers($view);
+  });
+  window.scrollTo(0, 0);
+}
+
+const doneHtml = f => `<div class="okmsg mbdone">${esc(f.text)}${f.msg ? `
+    <textarea id="mb-msg" class="mbmsg" rows="7" readonly>${esc(f.msg)}</textarea>
+    <div class="actions"><button type="button" class="btn small" id="mb-copy">Скопировать</button></div>
+    <div class="hint">Пароль больше нигде не показывается — скопируйте сейчас. Потерялся — «Новый пароль».</div>` : ''}</div>`;
+
+// ---------------------------------------------------------------- новый участник
+function newForm($box, mem, err, reload) {
+  if ($box.innerHTML) { $box.innerHTML = ''; dirty = () => false; return; }
+  $box.innerHTML = `<form class="pedit cform" id="mb-nf" autocomplete="off">
+    <label for="mb-email">Почта <span class="muted">— ею он будет входить</span></label>
+    <input type="text" id="mb-email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="имя@gmail.com">
+    <div class="two">
+      <div><label for="mb-name">Имя <span class="muted">— так его видит группа</span></label><input type="text" id="mb-name" maxlength="60" placeholder="напр. Петя"></div>
+      <div><label for="mb-role">Роль</label><select id="mb-role"><option>друг</option><option>модератор</option></select></div>
+    </div>
+    <label for="mb-pw">Временный пароль</label>
+    <div class="mbpw"><input type="text" id="mb-pw" value="${esc(genPassword())}" autocapitalize="off" spellcheck="false">
+      <button type="button" class="link" id="mb-gen">другой</button></div>
+    <div class="hint">Друг — смотрит базу, своя полка, машины, наряды, отзывы, заявки. Модератор — ещё и правит общую базу (не удаляет и не приглашает).</div>
+    <div class="actions"><button class="btn small" type="submit" id="mb-save">Завести</button>
+      <button type="button" class="btn ghost small" id="mb-cancel">Отмена</button></div>
+  </form>`;
+  const $ = i => document.getElementById(i);
+  dirty = () => !!($('mb-email').value.trim() || $('mb-name').value.trim());
+  $('mb-email').focus();
+  $('mb-gen').onclick = () => { $('mb-pw').value = genPassword(); };
+  $('mb-cancel').onclick = () => { dirty = () => false; $box.innerHTML = ''; err(''); };
+  $('mb-nf').onsubmit = async ev => {
+    ev.preventDefault();
+    const email = $('mb-email').value.trim().toLowerCase(), name = $('mb-name').value.trim(),
+      role = $('mb-role').value, pw = $('mb-pw').value.trim();
+    const e = !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? 'Почта — целиком, вида имя@домен.'
+      : !name ? 'Впишите имя.'
+      : mem.some(m => m.display_name.toLowerCase() === name.toLowerCase()) ? 'Такое имя уже есть — сделайте различимым (Петя К.).'
+      : pw.length < 8 ? 'Пароль — не короче 8 знаков.' : /\s/.test(pw) ? 'В пароле не должно быть пробелов.' : '';
+    if (e) return err(e);
+    err('');
+    const $b = $('mb-save'); $b.disabled = true; $b.textContent = 'Завожу…';
+    const r = await call('create', { email, name, role, password: pw });
+    if (r.error) { $b.disabled = false; $b.textContent = 'Завести'; return err(r.error); }
+    dirty = () => false;
+    flash = { text: `${name} — ${role}, заведён(а)${r.existed ? ' (аккаунт на этот адрес уже был — пароль задан новый)' : ''}. Отправьте ему:`,
+      msg: messengerText(email, pw, true) };
+    reload();
+  };
+}
+
+// ---------------------------------------------------------------- править: имя и роль (прямо в members)
+function editForm($box, m, err, reload) {
+  if ($box.innerHTML) { $box.innerHTML = ''; dirty = () => false; return; }
+  $box.innerHTML = `<form class="pedit cform" autocomplete="off">
+    <div class="two">
+      <div><label>Имя</label><input type="text" name="n" maxlength="60" value="${esc(m.display_name)}"></div>
+      <div><label>Роль</label><select name="r">${['друг', 'модератор'].map(x => `<option${x === m.role ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+    </div>
+    <div class="actions"><button class="btn small" type="submit">Сохранить</button>
+      <button type="button" class="btn ghost small" data-x>Отмена</button></div></form>`;
+  const $f = $box.querySelector('form');
+  dirty = () => $f.n.value.trim() !== m.display_name || $f.r.value !== m.role;
+  $f.querySelector('[data-x]').onclick = () => { dirty = () => false; $box.innerHTML = ''; };
+  $f.onsubmit = async ev => {
+    ev.preventDefault();
+    const n = $f.n.value.trim(), r = $f.r.value;
+    if (!n) return err('Имя не может быть пустым.');
+    if (!dirty()) { $box.innerHTML = ''; return; }
+    const { data, error } = await ctx.sb.from('members').update({ display_name: n, role: r }).eq('user_id', m.user_id).select();
+    if (error || !data?.length) return err('Не сохранилось: ' + (error?.message || 'нет прав'));
+    dirty = () => false;
+    reload();
+  };
+}
+
+// ---------------------------------------------------------------- профиль (#/me)
+export function isTempPassword() { return !!ctx.user?.user_metadata?.temp_password; }
+
+export function showProfile($view) {
+  dirty = () => false;
+  const temp = isTempPassword();
+  $view.innerHTML = `<div class="card mbpage">
+    <h1>${esc(ctx.me.display_name)}</h1>
+    <p class="muted">${esc(ctx.me.role)} · ${esc(ctx.user.email)}</p>
+    ${temp ? '<div class="cwarn mbwarn">Пароль временный — его знает тот, кто вас заводил. Смените на свой.</div>' : ''}
+    <form class="pedit" id="mb-pf" autocomplete="on">
+      <h2>Сменить пароль</h2>
+      <input type="text" name="username" autocomplete="username" value="${esc(ctx.user.email)}" hidden>
+      <label for="mb-p1">Новый пароль <span class="muted">— не короче 8 знаков</span></label>
+      <input type="password" id="mb-p1" autocomplete="new-password">
+      <label for="mb-p2">Ещё раз</label>
+      <input type="password" id="mb-p2" autocomplete="new-password">
+      <div class="actions"><button class="btn small" type="submit" id="mb-ps">Сменить пароль</button></div>
+      <div class="err" id="mb-perr"></div>
+    </form>
+    <p class="muted small" style="margin-top:28px">Забыли пароль — напишите владельцу: он задаст временный.</p>
+  </div>`;
+  const $ = i => document.getElementById(i);
+  dirty = () => !!$('mb-p1').value;
+  $('mb-pf').onsubmit = async ev => {
+    ev.preventDefault();
+    const p1 = $('mb-p1').value, p2 = $('mb-p2').value;
+    const e = p1.length < 8 ? 'Не короче 8 знаков.' : p1.length > 72 ? 'Не длиннее 72 знаков.'
+      : /\s/.test(p1) ? 'Без пробелов.' : p1 !== p2 ? 'Пароли не совпадают.' : '';
+    if (e) { $('mb-perr').textContent = e; return; }
+    const $b = $('mb-ps'); $b.disabled = true; $b.textContent = 'Меняю…'; $('mb-perr').textContent = '';
+    const { data, error } = await ctx.sb.auth.updateUser({ password: p1, data: { temp_password: false } });
+    if (error) {
+      $b.disabled = false; $b.textContent = 'Сменить пароль';
+      $('mb-perr').textContent = /different|same/i.test(error.message) ? 'Новый пароль совпадает со старым.'
+        : /weak|short|characters/i.test(error.message) ? 'Пароль слишком простой: ' + error.message
+        : /reauth/i.test(error.message) ? 'Supabase просит войти заново: выйдите, войдите и смените ещё раз.'
+        : 'Не сменился: ' + error.message;
+      return;
+    }
+    dirty = () => false;
+    if (data?.user) ctx.user = data.user;
+    ctx.onPassword(data?.user);
+    $view.querySelector('form').outerHTML = '<div class="okmsg">Пароль сменён. В следующий раз входите с новым.</div>';
+    $view.querySelector('.mbwarn')?.remove();
+  };
+  window.scrollTo(0, 0);
+}

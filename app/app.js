@@ -17,6 +17,7 @@
 // 0.20: правка «Применения» (apps.js, #/p/<код>/apps) — строки по зонам, добавить / убрать (нужен 17_applications_edit.sql).
 // 0.21: острота у строки «Применения» (strength.js) вместо замен и лестниц; лестница в чек-листе — сортировка по остроте (нужен 19_strength.sql).
 // 0.22: «Подбор» (pick.js, #/pick) — зона × материал (× функция) → средства по остроте с моей полки и полок группы, «в базе», «нельзя».
+// 0.23: участники (members.js, #/members — владелец) без своей почты: заводит владелец через серверную функцию members-admin; «Профиль» (#/me) — сменить пароль.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -34,6 +35,7 @@ import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardAc
 import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
 import { strHtml } from './strength.js';
 import { showPick } from './pick.js';
+import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword } from './members.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
@@ -74,7 +76,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -111,7 +113,10 @@ async function enter() {
     return;
   }
   st.me = me;
-  $me.textContent = `${me.display_name} · ${me.role}`;
+  $me.innerHTML = `<span>${esc(me.display_name)}</span><span class="rl"> · ${esc(me.role)}</span>`;
+  document.querySelectorAll('header nav a[data-owner]').forEach(a => { a.hidden = me.role !== 'владелец'; });
+  setMembersCtx({ sb: st.sb, me, user: st.user, go: h => { if (location.hash === h) route(); else location.hash = h; },
+    onPassword: u => { if (u) st.user = u; } });
   $top.hidden = false;
   setProcCtx({ sb: st.sb, role: me.role, reload: reloadProcedures,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -277,7 +282,7 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const sect = h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
@@ -289,6 +294,8 @@ function route() {
   const $v = document.createElement('div');
   $view.replaceChildren($v);
   if (sect === 'home') return showHome();
+  if (sect === 'members') return showMembers($v);
+  if (sect === 'me') return showProfile($v);
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') return showShelf($v);
   if (sect === 'pick') {
@@ -357,9 +364,10 @@ function setReqBadge(c) {
 // ---------------------------------------------------------------- главная
 // Плитки — те же разделы и в том же порядке, что вкладки шапки (берутся из неё же).
 function showHome() {
-  const tiles = [...document.querySelectorAll('header nav a[data-nav]')]
+  const tiles = [...document.querySelectorAll('header nav a[data-nav]:not([hidden])')]
     .map(a => `<a class="tile" href="${esc(a.getAttribute('href'))}">${esc(a.textContent)}</a>`).join('');
-  $view.innerHTML = `<nav class="tiles" aria-label="Разделы">${tiles}</nav>`;
+  $view.innerHTML = (isTempPassword() ? `<a class="cwarn tempwarn" href="#/me">Пароль временный — нажмите здесь и смените на свой.</a>` : '')
+    + `<nav class="tiles" aria-label="Разделы">${tiles}</nav>`;
 }
 
 // ---------------------------------------------------------------- список

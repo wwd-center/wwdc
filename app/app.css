@@ -629,3 +629,20 @@ table.jitems tr.marked .nm { color: var(--muted); }
   .pk-step { flex-direction: column; gap: 4px; }
   .pk-l { flex-basis: auto; }
 }
+
+/* ---------------------------------------------------------------- участники и профиль (0.23) */
+a.me { text-decoration: none; }
+a.me:hover { color: var(--fg); }
+@media (max-width: 560px) { a.me { display: inline; max-width: 40vw; } a.me .rl { display: none; } }
+.mbrow { padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.mbrow .meta { margin-bottom: 0; }
+.mbact { margin-top: 8px; }
+.mbedit:empty { display: none; }
+.mbwarn { border: 1px solid var(--no); border-radius: 8px; padding: 8px 12px; margin: 12px 0 0; font-size: 14px; }
+.mbdone .mbmsg { width: 100%; margin-top: 10px; padding: 10px 12px; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 14px; line-height: 1.4; resize: vertical; }
+.mbdone .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+.mbpw { display: flex; gap: 12px; align-items: center; }
+.mbpw input { flex: 1; font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; }
+.mbpage input[type=password] { max-width: 340px; display: block; }
+a.tempwarn { display: block; margin: 16px 0 0; border: 1px solid var(--no); border-radius: 8px; padding: 10px 14px; text-decoration: none; font-size: 15px; }
