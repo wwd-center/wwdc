@@ -126,11 +126,15 @@ export function showItemEdit($view, code, kindKey = '', retried = false) {
     const f = {
       kind: it?.kind || (KINDS.find(k => k[0] === kindKey) || KINDS[0])[1],
       stage: it?.stage || '', sort: it ? String(it.sort) : '',
+      // 0.31: место — «^» в начало, код пункта — после него, '' — в конец; у правки — где стоит сейчас
+      after: '', newStage: false,
       zone_id: it?.zone_id || '', part_id: it?.part_id || '', action: it?.action || '', only_material_id: it?.only_material_id || '',
       m: it?.mandatory_from || 0, o: it?.optional_from || 0, s: it ? !!it.seasonal_mandatory : true,
       fns: it ? [...it.fns] : [], methods: it ? [...it.methods] : [], codes: it ? [...it.codes] : [], note: it?.note || '',
     };
-    const snap = () => JSON.stringify({ ...f, fns: [...f.fns].sort(), methods: [...f.methods].sort(), codes: [...f.codes].sort() });
+    let place0 = '';                                               // где пункт стоит сейчас (после drawPlace)
+    const snap = () => JSON.stringify({ ...f, after: 0, newStage: 0, moved: f.after !== place0,
+      fns: [...f.fns].sort(), methods: [...f.methods].sort(), codes: [...f.codes].sort() });
     const start = snap();
     dirty = () => snap() !== start;
     const back = isNew ? '#/items' + ((KINDS.find(k => k[1] === f.kind) || KINDS[0])[0] ? '/' + KINDS.find(k => k[1] === f.kind)[0] : '') : '#/items/' + it.code;
@@ -144,10 +148,10 @@ export function showItemEdit($view, code, kindKey = '', retried = false) {
           <div class="hint">После сохранения вид не меняется.</div>` : ''}
         <div class="iprev" id="i-prev"></div>
         <div class="two">
-          <div><label for="i-stage">Этап</label><input type="text" id="i-stage" list="i-stages" value="${esc(f.stage)}" placeholder="2. Мойка" required><datalist id="i-stages"></datalist></div>
-          <div><label for="i-sort">Порядок в этапе</label><input type="text" id="i-sort" inputmode="numeric" value="${esc(f.sort)}" placeholder="в конец"></div>
+          <div><label for="i-stagesel">Этап</label><select id="i-stagesel" class="full"></select>
+            <input type="text" id="i-stage" value="${esc(f.stage)}" placeholder="7. Новый этап — номер и название" hidden></div>
+          <div><label for="i-after">Место в этапе</label><select id="i-after" class="full"></select></div>
         </div>
-        <details class="more" id="i-near"><summary>пункты этапа и их порядок</summary><div class="muted small" id="i-nearl"></div></details>
         <div class="two">
           <div><label for="i-zone">Зона</label><select id="i-zone" class="full"><option value="">— без зоны</option>${d.zones.map(z => `<option value="${z.id}"${z.id === f.zone_id ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}</select></div>
           <div><label for="i-part">Деталь</label><select id="i-part" class="full"></select></div>
@@ -190,11 +194,34 @@ export function showItemEdit($view, code, kindKey = '', retried = false) {
     fit($('i-note'));
 
     const stagesOf = k => [...new Set(d.items.filter(i => i.kind === k).map(i => i.stage))].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+    const txt = i => { const lb = itemLabel(i); return (lb.zone ? lb.zone + ' · ' : '') + lb.text; };
+    const inStage = () => d.items.filter(i => i.kind === f.kind && i.stage === f.stage.trim() && i !== it)
+      .sort((a, b) => a.sort - b.sort || a.code.localeCompare(b.code));
+    // где пункт стоит сейчас: после соседа сверху (или в начале) — чтобы «не трогали» не двигало соседей
+    const placeNow = () => {
+      if (!it || it.kind !== f.kind || it.stage !== f.stage.trim()) return '';
+      const prev = inStage().filter(i => i.sort < it.sort || (i.sort === it.sort && i.code < it.code)).pop();
+      return prev ? prev.code : '^';
+    };
     function drawStage() {
-      $('i-stages').innerHTML = stagesOf(f.kind).map(s => `<option value="${esc(s)}">`).join('');
-      const same = d.items.filter(i => i.kind === f.kind && i.stage === f.stage.trim() && i !== it);
-      $('i-nearl').innerHTML = same.length ? same.map(i => `${esc(i.code)} · ${esc(i.sort)} — ${labelHtml(i)}`).join('<br>')
-        : (f.stage.trim() ? 'Этап новый — в нём пока ничего.' : 'Сначала этап.');
+      const ss = stagesOf(f.kind);
+      if (f.stage && !ss.includes(f.stage.trim())) f.newStage = true;
+      $('i-stagesel').innerHTML = (f.stage || f.newStage ? '' : '<option value="" selected>— выбрать</option>')
+        + ss.map(x => `<option value="${esc(x)}"${!f.newStage && x === f.stage ? ' selected' : ''}>${esc(x)}</option>`).join('')
+        + `<option value="\u0000new"${f.newStage ? ' selected' : ''}>+ новый этап…</option>`;
+      $('i-stage').hidden = !f.newStage;
+      drawPlace();
+    }
+    function drawPlace() {
+      const same = inStage();
+      place0 = placeNow();
+      if (f.after === undefined || f.after === null) f.after = '';
+      if (f.after && f.after !== '^' && !same.some(i => i.code === f.after)) f.after = '';
+      $('i-after').innerHTML = !f.stage.trim() ? '<option value="">— сначала этап</option>'
+        : `<option value="^"${f.after === '^' ? ' selected' : ''}>в начало</option>`
+          + same.map(i => `<option value="${esc(i.code)}"${f.after === i.code ? ' selected' : ''}>после: ${esc(i.code)} · ${esc(txt(i))}</option>`).join('')
+          + `<option value=""${f.after === '' ? ' selected' : ''}>в конец${same.length ? '' : ' (этап пуст)'}</option>`;
+      $('i-after').disabled = !f.stage.trim();
     }
     function drawParts() {
       const ps = d.parts.filter(p => String(p.zone_id) === String(f.zone_id));
@@ -230,8 +257,15 @@ export function showItemEdit($view, code, kindKey = '', retried = false) {
       f.kind = b.dataset.k; kindBox.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
       drawStage(); drawLv();
     };
-    $('i-stage').oninput = e => { f.stage = e.target.value; drawStage(); };
-    $('i-sort').oninput = e => { f.sort = e.target.value; };
+    $('i-stagesel').onchange = e => {
+      const v = e.target.value;
+      f.newStage = v === '\u0000new';
+      f.stage = f.newStage ? '' : v; $('i-stage').value = f.stage;
+      f.after = it && !f.newStage && v === it.stage && it.kind === f.kind ? placeNow() : '';
+      drawStage(); if (f.newStage) $('i-stage').focus();
+    };
+    $('i-stage').oninput = e => { f.stage = e.target.value; f.after = ''; drawPlace(); };
+    $('i-after').onchange = e => { f.after = e.target.value; };
     $('i-zone').onchange = e => { f.zone_id = e.target.value ? +e.target.value : ''; drawParts(); drawPrev(); };
     $('i-part').onchange = e => { f.part_id = e.target.value ? +e.target.value : ''; drawPrev(); };
     $('i-act').oninput = e => { f.action = e.target.value; drawPrev(); };
@@ -249,6 +283,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false) {
     };
     $('i-wm').onchange = e => { const w = +e.target.dataset.w; f.methods = e.target.checked ? [...f.methods, w] : f.methods.filter(x => x !== w); };
     $('i-ic').onchange = e => { const c = e.target.dataset.c; f.codes = e.target.checked ? [...f.codes, c] : f.codes.filter(x => x !== c); };
+    if (it) f.after = placeNow();                                 // правка: «где стоит сейчас»
     drawStage(); drawParts(); drawPrev(); drawLv();
 
     $('if').onsubmit = async ev => {
@@ -256,19 +291,25 @@ export function showItemEdit($view, code, kindKey = '', retried = false) {
       const $err = $('i-err'), $b = $('i-save');
       if (!f.stage.trim()) { $err.textContent = 'Нет этапа.'; return; }
       if (!f.action.trim()) { $err.textContent = 'Нет действия.'; return; }
-      if (f.sort.trim() && !/^\d+$/.test(f.sort.trim())) { $err.textContent = 'Порядок — целое число (или пусто — в конец этапа).'; return; }
+
       if (f.kind === 'регулярный' && !f.m && !f.o) { $err.textContent = 'Нужен хотя бы один уровень: ☐ или ◯.'; return; }
       if (!isNew && !dirty()) { location.hash = back; return; }
       $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
-      const p = { kind: f.kind, stage: f.stage.trim(), sort: f.sort.trim(), zone_id: f.zone_id || null, part_id: f.part_id || null,
+      // место: не трогали (тот же этап, то же место) — прежний порядок; иначе «в начало» / «после» / в конец
+      const keep = it && it.kind === f.kind && it.stage === f.stage.trim() && f.after === place0;
+      const p = { kind: f.kind, stage: f.stage.trim(), sort: keep ? String(it.sort) : '', zone_id: f.zone_id || null, part_id: f.part_id || null,
         action: f.action.trim(), only_material_id: f.only_material_id || null, note: f.note,
         functions: f.fns, methods: f.methods, codes: f.codes };
       if (f.kind === 'регулярный') { p.mandatory_from = f.m; p.optional_from = f.o; } else p.seasonal_mandatory = f.s;
       if (!isNew) { p.id = it.id; p.updated_at = it.updated_at; }
-      const { data: res, error } = await ctx.sb.rpc('save_schedule_item', { p });
+      const at = !keep && f.after;                                    // «в начало» / «после» — через 23
+      if (at) p.after = f.after;
+      const { data: res, error } = await ctx.sb.rpc(at ? 'save_schedule_item_at' : 'save_schedule_item', { p });
       if (error) {
         $b.disabled = false; $b.textContent = 'Сохранить';
-        $err.textContent = /save_schedule_item|function .* does not exist|schema cache/i.test(error.message)
+        $err.textContent = /save_schedule_item_at/i.test(error.message) && /does not exist|schema cache|Could not find/i.test(error.message)
+          ? 'В базе нет функции «место в этапе» — запустить 23_schedule_place.sql (или поставить «в конец»).'
+          : /save_schedule_item|function .* does not exist|schema cache/i.test(error.message)
           ? 'В базе нет функции сохранения — запустить 11_schedule_items_edit.sql.' : error.message;
         return;
       }
