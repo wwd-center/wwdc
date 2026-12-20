@@ -8,6 +8,8 @@
 //   * у цены: единица мл / г (г — «за кг»), наличие в магазине (есть / нет сейчас / нет вообще;
 //     у «нет вообще» цены может не быть), артикул необязателен, дата = когда проверены цена и наличие.
 // В карточке средства — «Где купить» (mountPrices): от дешёвого литра; «нет вообще» — внизу.
+// 0.35 (решено с пользователем 20.12, нужен 25_prices_experience.sql): цены вносит и правит любой участник;
+// убирают владелец и модераторы; у строки — дата проверки и кто сохранял последним (updated_by).
 // Решено Claude по умолчанию: удалить канал — только владелец (как всё общее); магазин и бренд
 // из «Знаний» не удаляются (на них держатся цены, средства, заказы); «интересное» и цены убирают
 // и модераторы (права — в 24); ссылка без http(s):// получает https:// сама.
@@ -33,6 +35,8 @@ const perText = r => r.per_l_eur == null ? '' : eur(r.per_l_eur) + (r.unit === '
 const ctx = { sb: null, all: null, role: null, db: () => null, go: h => { location.hash = h; } };
 export function setKbCtx(c) { Object.assign(ctx, c); }
 const isEditor = () => ['владелец', 'модератор'].includes(ctx.role);
+const isMember = () => ['владелец', 'модератор', 'друг'].includes(ctx.role);   // 0.35: цены правят все
+const whoName = id => (id && ctx.db()?.who?.get(id)) || '';
 
 // ---------------------------------------------------------------- несохранённое
 let dirty = () => false;
@@ -77,7 +81,7 @@ function priceRow(r, label, canEdit) {
       ${r.stock === 'нет сейчас' ? '<span class="kb-st">нет сейчас</span>' : r.stock === 'есть' ? '<span class="muted">есть</span>' : ''}`}
     ${r.sku ? `<span class="muted">арт. ${esc(r.sku)}</span>` : ''}
     ${r.url ? `<a class="muted" href="${esc(r.url)}" target="_blank" rel="noopener">ссылка</a>` : ''}
-    ${r.price_date ? `<span class="muted">${esc(ruDate(r.price_date))}</span>` : ''}
+    ${r.price_date || whoName(r.updated_by) ? `<span class="muted kb-who">${esc([ruDate(r.price_date), whoName(r.updated_by)].filter(Boolean).join(' · '))}</span>` : ''}
     ${canEdit ? '<button type="button" class="link kb-ped">править</button>' : ''}
   </li>`;
 }
@@ -98,6 +102,7 @@ export async function showKb($v, sect = '') {
 function draw($v, msg = '') {
   const { data, sect } = state;
   const ed = isEditor() && data.has24;
+  state.pe = isMember() && data.has24;              // 0.35: цены — все участники
   const counts = { '': data.brands.length, shops: data.sups.filter(s => !s.archived_at).length, channels: data.chans.length,
     prices: (ctx.db()?.list || []).filter(p => !p.archived_at).length };
   // 0.34: разделы «Знаний» — второй строкой шапки (app.js, NAV); здесь — заголовок раздела с числом
@@ -158,8 +163,8 @@ function shopsHtml(ed) {
         ${s.note ? `<div class="text kb-note">${esc(s.note)}</div>` : ''}
         <div class="kb-slot" data-slot="e-shop-${s.id}"></div>
         <details class="kb-det"${state.open === 's' + s.id ? ' open' : ''} data-open="s${s.id}"><summary>Цены · ${pr.length}</summary>
-          <ul class="kb-prices">${pr.map(r => priceRow(r, `<a href="#/p/${esc(prods.get(r.product_id).code)}">${esc(prods.get(r.product_id).name)}</a>`, ed)).join('')}</ul>
-          ${ed ? `<button type="button" class="link kb-padd" data-sup="${s.id}">+ цена</button>` : ''}
+          <ul class="kb-prices">${pr.map(r => priceRow(r, `<a href="#/p/${esc(prods.get(r.product_id).code)}">${esc(prods.get(r.product_id).name)}</a>`, state.pe)).join('')}</ul>
+          ${state.pe ? `<button type="button" class="link kb-padd" data-sup="${s.id}">+ цена</button>` : ''}
           <div class="kb-slot" data-slot="p-s${s.id}"></div>
         </details>
         ${state.data.has24 ? linksHtml('supplier_id', s.id, ed) : ''}
@@ -195,9 +200,9 @@ function pricesHtml(ed) {
       const rows = sortPrices(by.get(p.id) || [], supName);
       return `<li class="kb-e">
         <div class="kb-h"><a class="kb-n" href="#/p/${esc(p.code)}">${esc(p.name)}</a></div>
-        ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, nameLink(supName(r), sup.get(r.supplier_id)?.url), ed)).join('')}</ul>`
+        ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, nameLink(supName(r), sup.get(r.supplier_id)?.url), state.pe)).join('')}</ul>`
           : '<div class="muted kb-note">цены нет</div>'}
-        ${ed ? `<button type="button" class="link kb-padd" data-prod="${p.id}">+ цена</button>` : ''}
+        ${state.pe ? `<button type="button" class="link kb-padd" data-prod="${p.id}">+ цена</button>` : ''}
         <div class="kb-slot" data-slot="p-p${p.id}"></div>
       </li>`; }).join('')}</ul>`;
 }
@@ -358,7 +363,7 @@ function priceForm($slot, cur, data, after) {
     <div class="two"><div><label for="p-sku">Артикул <span class="muted">— необязательно</span></label><input type="text" id="p-sku" maxlength="80" value="${esc(cur.sku || '')}"></div>
       <div><label for="p-url">Ссылка на товар</label><input type="text" id="p-url" maxlength="500" value="${esc(cur.url || '')}"></div></div>
     <div class="actions"><button class="btn small" type="submit">Сохранить</button><button class="btn ghost small" type="button" id="p-cancel">Отмена</button>
-      ${!isNew ? '<button class="btn ghost small danger right" type="button" id="p-del">Убрать цену</button>' : ''}</div>
+      ${!isNew && isEditor() ? '<button class="btn ghost small danger right" type="button" id="p-del">Убрать цену</button>' : ''}</div>
     <div class="err" id="p-err"></div>
   </form>`;
   const $f = $slot.querySelector('form'), $ = id => $f.querySelector('#' + id);
@@ -398,11 +403,14 @@ function priceForm($slot, cur, data, after) {
     if (!okUrl(o.url)) { $e.textContent = 'Ссылка не похожа на адрес сайта.'; return; }
     if (!isNew && !dirty()) return closeForm($slot);
     const $b = $f.querySelector('[type=submit]'); $b.disabled = true; $b.textContent = 'Сохраняю…';
-    const { error } = isNew ? await ctx.sb.from('prices').insert(o) : await ctx.sb.from('prices').update(o).eq('id', cur.id);
+    let { data: saved, error } = isNew ? await ctx.sb.from('prices').insert(o).select('id') : await ctx.sb.from('prices').update(o).eq('id', cur.id).select('id');
+    if (!error && !saved?.length) error = { code: '42501', message: 'база не дала записать' };   // правка без прав — 0 строк без ошибки
     if (error) {
       $b.disabled = false; $b.textContent = 'Сохранить';
       $e.textContent = error.code === '23505' ? 'Такая цена (средство, магазин, объём) уже есть — поправьте её.'
-        : /unit|stock|prices_need/.test(error.message) ? 'База старая: запустить 24_knowledge.sql.' : 'Не сохранилось: ' + error.message;
+        : /unit|stock|prices_need/.test(error.message) ? 'База старая: запустить 24_knowledge.sql.'
+        : !isEditor() && (error.code === '42501' || /row-level security/i.test(error.message)) ? 'База ещё не пускает друзей к ценам: владельцу — запустить 25_prices_experience.sql.'
+        : 'Не сохранилось: ' + error.message;
       return;
     }
     after('Цена сохранена.');
@@ -414,7 +422,7 @@ export async function mountPrices($box, p) {
   const draw = async (msg = '') => {
     let data;
     try { data = await load(); } catch (e) { $box.innerHTML = `<div class="muted">Цены не загрузились: ${esc(e.message)}</div>`; return; }
-    const ed = isEditor() && data.has24;
+    const ed = isMember() && data.has24;                // 0.35: цены — все участники
     const sup = new Map(data.sups.map(s => [s.id, s]));
     const supName = r => sup.get(r.supplier_id)?.name || '—';
     const rows = sortPrices(data.prices.filter(r => r.product_id === p.id), supName);

@@ -181,7 +181,7 @@ export function showShelf($view) {
         <a class="sp" href="#/p/${esc(p.code)}">${esc(p.name)}</a>
         <span class="sv">${esc(shelfLine(s))}${s.running_low ? ' · <b>заканчивается</b>' : ''}${s.show_to_group ? '' : ' · <span class="muted">скрыто</span>'}</span>
         ${s.note ? `<span class="sn">${esc(s.note)}</span>` : ''}
-        <span class="sb">${s.status === 'в наличии'
+        <span class="sb">${p.apps.length ? `<a class="link" href="#/p/${esc(p.code)}/my">мой опыт</a>` : ''}${s.status === 'в наличии'
           ? `<button type="button" class="link" data-low="${s.id}">${s.running_low ? 'не заканчивается' : 'заканчивается'}</button>
              <button type="button" class="link" data-out="${s.id}">закончилось</button>`
           : s.status === 'закончилось' ? `<button type="button" class="link" data-in="${s.id}">снова есть</button>` : ''}</span>

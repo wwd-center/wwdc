@@ -43,7 +43,7 @@ import { productTodo, todoHtml, todoLine, fieldState, naOf } from './gaps.js';
 import { showPick } from './pick.js';
 import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
 import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword } from './members.js';
-import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios } from './myratio.js';
+import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios, applyGroupExp, expLine, myMark } from './myratio.js';
 import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
@@ -370,7 +370,8 @@ async function loadCatalog() {
     a.surface = surf.get(a.surface_id);
     p.apps.push(a);
   }
-  applyMyRatios(apps, myr);                          // 0.25: своя пропорция подменяет базовую (база — в a.base)
+  applyMyRatios(apps, myr, st.user.id);              // 0.25: своя пропорция подменяет базовую (база — в a.base); 0.35: только своя
+  applyGroupExp(apps, myr, who, st.user.id);         // 0.35: опыт группы — a.exp (чужие строки, не «только себе»)
   for (const r of restr) {
     const p = prod.get(r.product_id); if (!p) continue;
     r.surface = surf.get(r.surface_id); r.material = mat.get(r.material_id);
@@ -622,7 +623,7 @@ function showCard(code) {
   for (const a of p.apps) {
     const z = a.surface?.zone; const zk = z ? z.id : 0;
     if (!zones.has(zk)) zones.set(zk, { name: z?.name || '—', id: zk, rows: new Map() });
-    const key = [a.function_code, a.role, a.strength ?? '', ratioText(a), a.base ? ratioText(a.base) : '', a.start_hint, a.comment].join('|');
+    const key = [a.function_code, a.role, a.strength ?? '', ratioText(a), a.base ? ratioText(a.base) : '', a.start_hint, a.comment, myMark(a), expLine(a)].join('|');
     const rows = zones.get(zk).rows;
     if (!rows.has(key)) rows.set(key, { ...a, mats: [] });
     const m = a.surface?.material?.name; if (m && !rows.get(key).mats.includes(m)) rows.get(key).mats.push(m);
@@ -637,7 +638,7 @@ function showCard(code) {
         <td><span class="code">${esc(a.function_code)}</span></td>
         <td>${esc(a.mats.join(', '))}</td>
         <td>${esc(a.role)}${a.strength ? ' ' + strHtml(a.strength) : ''}</td>
-        <td class="r">${a.base ? `<span class="my">моя ${esc(ratioText(a))}</span><span class="base">база ${esc(ratioText(a.base))}</span>` : esc(ratioText(a))}${a.start_hint ? `<span class="sub">начинать с ${esc(a.start_hint)}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
+        <td class="r">${a.base ? `<span class="my">моя ${esc(ratioText(a))}</span><span class="base">база ${esc(ratioText(a.base))}</span>` : esc(ratioText(a))}${myMark(a) ? `<span class="xp mine">${esc(myMark(a))}</span>` : ''}${expLine(a) ? `<span class="xp no-print">${esc(expLine(a))}</span>` : ''}${a.start_hint ? `<span class="sub">начинать с ${esc(a.start_hint)}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
         <td class="c-start">${esc(a.start_hint || '')}</td>
         <td class="c-comment">${esc(a.comment || '')}</td></tr>`).join('')}
       </tbody></table>`;
@@ -678,7 +679,7 @@ function showCard(code) {
       <div class="actions no-print"><button class="btn ghost" onclick="window.print()">Печать A4</button>${cardActions(p)}</div>
       <div class="err no-print" id="p-err" style="margin-top:4px"></div>
 
-      ${p.apps.length ? `<h2>Применение <a class="h2link no-print" href="#/p/${esc(p.code)}/my">мои пропорции</a>${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">править базу</a>` : ''}</h2>${zoneHtml}`
+      ${p.apps.length ? `<h2>Применение <a class="h2link no-print" href="#/p/${esc(p.code)}/my">мой опыт</a>${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">править базу</a>` : ''}</h2>${zoneHtml}`
         : `<h2>Применение${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">добавить</a>` : ''}</h2><div class="text state">в процессе</div>`}
       ${p.procs?.length ? `<h2>Процедуры</h2><ul class="eq">${p.procs.map(x =>
         `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${esc(x.name)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}

@@ -771,3 +771,13 @@ a.kb-n:hover { text-decoration: underline; }
   .kb-pnum { grid-template-columns: 1fr 1fr; }
   .kb-ps { min-width: 0; flex-basis: 100%; }
 }
+
+/* 0.35: «Мой опыт» и опыт группы */
+.myedit .chk { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.myedit .chk input { width: 18px; height: 18px; margin: 0; accent-color: #F2F2F2; flex: none; }
+.myedit .mypriv { margin: 6px 0 10px; }
+.myedit .myexp { margin-top: 2px; }
+table.apps td.r .xp { display: block; color: var(--muted); font-weight: 400; font-size: 12px; white-space: normal; }
+table.apps td.r .xp.mine { color: var(--fg); }
+.pk-exp { font-size: 12px; }
+.kb-who { white-space: nowrap; }

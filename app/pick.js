@@ -11,6 +11,7 @@
 // Выбор живёт в адресе: #/pick/<зона>/<материал>/<функция>; без адреса — последний выбор (sessionStorage).
 
 import { strOf, strHtml, STR_MARK, STR_NAME } from './strength.js';
+import { expLine, myMark } from './myratio.js';   // 0.35: опыт группы под средством
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE = { 'основной': 0, 'допустимый': 1 };
@@ -166,6 +167,7 @@ function rowHtml(r) {
     <div class="pk-top"><a href="#/p/${esc(p.code)}" class="pk-n">${esc(p.name)}</a>${a.strength ? ' ' + strHtml(a.strength) : ''}${a.role === 'допустимый' ? ' <span class="muted">· допустимый</span>' : ''}</div>
     <div class="pk-meta">${rt ? `<b>${a.base ? 'моя ' : ''}${esc(rt)}</b>` : ''}${a.base ? ` <span class="muted">· база ${esc(ratioText(a.base) || '—')}</span>` : ''}${a.start_hint ? ` <span class="muted">· начинать с ${esc(a.start_hint)}</span>` : ''}${where ? ` ${where}` : ''}</div>
     ${care.length ? `<div class="careful">Осторожно: ${esc(care.join('; '))}</div>` : ''}
+    ${myMark(a) || expLine(a) ? `<div class="muted pk-c pk-exp">${esc([myMark(a), expLine(a)].filter(Boolean).join(' · '))}</div>` : ''}
     ${a.comment ? `<div class="muted pk-c">${esc(a.comment)}</div>` : ''}
   </li>`;
 }
