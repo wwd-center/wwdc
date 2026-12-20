@@ -23,6 +23,8 @@
 // 0.32: «Знания» (kb.js, #/kb) — производители, магазины, каналы и сайты, цены; «Где купить» в карточке средства (нужен 24_knowledge.sql).
 // 0.34: плитки по схеме — 4 группы (Гараж · База · Знания · Клуб), у всех ролей одинаковые; в шапке группы + вторая строка разделов; адреса не менялись.
 // 0.33: «Забыли пароль?» на входе — письмо со ссылкой (своя SMTP в Supabase); ссылка открывает форму нового пароля.
+// 0.38: «Первые шаги» на «Главной» (подсказка: профиль, машина, полка — пока не скрыта) и «Помощь» (#/help, Клуб) — help.js;
+//       своё имя (ник) в «Профиле» (нужен 27_my_name.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -46,6 +48,7 @@ import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPasswor
 import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios, applyGroupExp, expLine, myMark } from './myratio.js';
 import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
 import { notify } from './notify.js';     // 0.36: письма (серверная функция notify)
+import { showHelp, mountFirstSteps, setHelpCtx } from './help.js';   // 0.38
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
@@ -156,7 +159,12 @@ async function enter() {
   navRole = me.role;
   markNav('');
   setMembersCtx({ sb: st.sb, me, user: st.user, go: h => { if (location.hash === h) route(); else location.hash = h; },
-    onPassword: u => { if (u) st.user = u; } });
+    onPassword: u => { if (u) st.user = u; },
+    onName: n => {                                   // 0.38: своё имя — в шапке и в подписях группы
+      me.display_name = n;
+      $me.innerHTML = `<span>${esc(n)}</span><span class="rl"> · ${esc(me.role)}</span>`;
+      st.db?.who.set(st.user.id, n);
+    } });
   $top.hidden = false;
   setProcCtx({ sb: st.sb, role: me.role, reload: reloadProcedures,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -181,6 +189,8 @@ async function enter() {
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setKbCtx({ sb: st.sb, all, role: me.role, db: () => st.db,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setHelpCtx({ sb: st.sb, user: () => st.user, me, db: () => st.db, fnOrder: FN_ORDER,
+    onUser: u => { st.user = u; setMembersCtx({ user: u }); } });
   reqReset(); setReqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, onCount: setReqBadge,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
@@ -454,7 +464,7 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const sect = h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
@@ -469,6 +479,7 @@ function route() {
   $view.replaceChildren($v);
   if (sect === 'home') return showHome();
   if (sect === 'members') return showMembers($v);
+  if (sect === 'help') return showHelp($v, (h.match(/^\/help\/([a-z]+)/) || [])[1] || '');
   if (sect === 'kb') return showKb($v, (h.match(/^\/kb\/(shops|channels|prices)/) || [])[1] || '');
   if (sect === 'me') { showProfile($v); mountMyList($v.querySelector('.mbpage') || $v); return; }
   if (sect === 'wall') return showWall();
@@ -539,7 +550,7 @@ const NAV = [
   { k: 'base', t: 'База', items: [['catalog', '#/cat', 'Средства'], ['proc', '#/proc', 'Процедуры'], ['pick', '#/pick', 'Подбор']] },
   { k: 'kb', t: 'Знания', items: [['kb', '#/kb', 'Производители'], ['kb-shops', '#/kb/shops', 'Магазины'], ['kb-prices', '#/kb/prices', 'Цены'],
     ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
-  { k: 'club', t: 'Клуб', items: [['req', '#/req', 'Заявки'], ['members', '#/members', 'Участники', 'owner']] },
+  { k: 'club', t: 'Клуб', items: [['req', '#/req', 'Заявки'], ['help', '#/help', 'Помощь'], ['members', '#/members', 'Участники', 'owner']] },
 ];
 let navRole = '', navKey = '', reqN = null;
 const $groups = document.getElementById('groups'), $sects = document.getElementById('sects');
@@ -576,7 +587,8 @@ function showHome() {
       <div class="ts">${navItems(g).map(i => itemLink(i)).join('')}</div>
     </div>`).join('');
   $view.innerHTML = (isTempPassword() ? `<a class="cwarn tempwarn" href="#/me">Пароль временный — нажмите здесь и смените на свой.</a>` : '')
-    + `<nav class="tiles" aria-label="Разделы">${tiles}</nav>`;
+    + `<div id="steps"></div><nav class="tiles" aria-label="Разделы">${tiles}</nav>`;
+  mountFirstSteps(document.getElementById('steps'));
 }
 
 // ---------------------------------------------------------------- список

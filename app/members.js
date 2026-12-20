@@ -347,6 +347,13 @@ export function showProfile($view) {
     <h1>${esc(ctx.me.display_name)}</h1>
     <p class="muted">${esc(ctx.me.role)} · ${esc(ctx.user.email)}</p>
     ${temp ? '<div class="cwarn mbwarn">Пароль временный — его знает тот, кто вас заводил. Смените на свой.</div>' : ''}
+    <form class="pedit" id="mb-nf" autocomplete="off">
+      <h2>Имя в группе</h2>
+      <label for="mb-n">Так вас видят остальные — в отзывах, опыте, ценах, заявках. Можно ник.</label>
+      <input type="text" id="mb-n" maxlength="30" value="${esc(ctx.me.display_name)}">
+      <div class="actions"><button class="btn small" type="submit" id="mb-ns">Сохранить имя</button></div>
+      <div class="err" id="mb-nerr"></div>
+    </form>
     <form class="pedit" id="mb-pf" autocomplete="on">
       <h2>Сменить пароль</h2>
       <input type="text" name="username" autocomplete="username" value="${esc(ctx.user.email)}" hidden>
@@ -361,8 +368,28 @@ export function showProfile($view) {
     <p class="muted small" style="margin-top:28px">Забыли пароль — на экране входа «Забыли пароль?» (придёт письмо) или попросите владельца задать временный.</p>
   </div>`;
   const $ = i => document.getElementById(i);
-  dirty = () => !!$('mb-p1').value;
+  const nameNow = () => $('mb-n').value.trim().replace(/\s+/g, ' ');
+  dirty = () => !!$('mb-p1').value || nameNow() !== ctx.me.display_name;
   mountMail($('mb-mail'));
+  // 0.38: своё имя (ник) — функция базы set_my_name (27_my_name.sql); правила имени держит база
+  $('mb-nf').onsubmit = async ev => {
+    ev.preventDefault();
+    const n = nameNow(), $e = $('mb-nerr'), $b = $('mb-ns');
+    if (n === ctx.me.display_name) { $e.textContent = 'Имя то же самое.'; return; }
+    $b.disabled = true; $b.textContent = 'Сохраняю…'; $e.textContent = '';
+    const { data, error } = await ctx.sb.rpc('set_my_name', { p_name: n });
+    $b.disabled = false; $b.textContent = 'Сохранить имя';
+    if (error) {
+      $e.textContent = /set_my_name|schema cache|PGRST202|does not exist/i.test(error.message + ' ' + (error.code || ''))
+        ? 'Своё имя пока не сохраняется: владельцу — запустить 27_my_name.sql.' : error.message;
+      return;
+    }
+    ctx.me.display_name = data || n;
+    $('mb-n').value = ctx.me.display_name;
+    $view.querySelector('h1').textContent = ctx.me.display_name;
+    ctx.onName?.(ctx.me.display_name);
+    $e.innerHTML = '<span class="muted">Имя сохранено.</span>';
+  };
   $('mb-pf').onsubmit = async ev => {
     ev.preventDefault();
     const p1 = $('mb-p1').value, p2 = $('mb-p2').value;

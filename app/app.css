@@ -664,7 +664,7 @@ a.me:hover { color: var(--fg); }
 .mbdone .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
 .mbpw { display: flex; gap: 12px; align-items: center; }
 .mbpw input { flex: 1; font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; }
-.mbpage input[type=password] { max-width: 340px; display: block; }
+.mbpage input[type=password], .mbpage #mb-n { max-width: 340px; display: block; }
 a.tempwarn { display: block; margin: 16px 0 0; border: 1px solid var(--no); border-radius: 8px; padding: 10px 14px; text-decoration: none; font-size: 15px; }
 
 /* ---------------------------------------------------------------- мои пропорции (0.25) */
@@ -790,3 +790,33 @@ table.apps td.r .xp.mine { color: var(--fg); }
 .pintro { margin: 4px 0 14px; }
 .pfns { margin: 4px 0 12px; }
 .rqprod .facts { margin: 8px 0; }
+
+/* 0.38: «Первые шаги» на «Главной» и «Помощь» */
+.steps { margin: 16px 0 0; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 6px; }
+.steps .sh { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.steps .sh .sl { margin-left: auto; display: flex; gap: 14px; font-size: 14px; }
+.steps .sh .sl a { color: var(--muted); }
+.steps ol { margin: 8px 0 0; padding-left: 22px; }
+.steps li { margin: 0 0 10px; }
+.steps li > a { font-weight: 600; }
+.steps .sd { display: block; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.steps .err:empty { display: none; }
+.help section { scroll-margin-top: calc(var(--hdr, 49px) + 8px); }
+.help section p { margin: 0 0 10px; line-height: 1.5; }
+.help .htoc { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 14px 0 4px; font-size: 15px; }
+.help .htoc a { color: var(--muted); }
+.help .htab { width: 100%; border-collapse: collapse; font-size: 14px; margin: 0 0 10px; }
+.help .htab th { text-align: left; color: var(--muted); font-weight: 600; }
+.help .htab th, .help .htab td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.help .hcodes { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0 0 12px; align-items: baseline; }
+.help .hcodes dd { margin: 0; }
+.help .hback { margin-top: 28px; }
+@media (max-width: 560px) {
+  .help .htab, .help .htab tbody, .help .htab tr, .help .htab td { display: block; }
+  .help .htab thead { display: none; }
+  .help .htab tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .help .htab td { border: 0; padding: 1px 0; }
+  .help .htab td:first-child { font-weight: 600; }
+  .help .htab td:nth-child(2)::before { content: "видят: "; color: var(--muted); }
+  .help .htab td:nth-child(3)::before { content: "правят: "; color: var(--muted); }
+}
