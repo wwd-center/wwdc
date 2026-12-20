@@ -6,6 +6,7 @@
 // Решено 18.12: у новой строки «показывать группе» включено (пользователь); объём — выбор из списка + «другое»;
 // удалить строку — для ошибок; кончилось — статусом «закончилось» (строка остаётся, видно, что было).
 // «На полке» (фильтр каталога, стена, «Чем» в процедурах) = статус «в наличии» и кол-во > 0 — как было.
+// 0.43: на «Полке» — «−1» (одна упаковка пустая: 2 → 1, последняя — «закончилось»), ссылка в «Докупить».
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
@@ -16,7 +17,7 @@ const OTHER = 'другое';
 const ctx = { sb: null, db: null, reload: async () => {}, go: h => { location.hash = h; } };
 export function setShelfCtx(c) { Object.assign(ctx, c); }
 
-const volKey = v => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(',', '.');
+export const volKey = v => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(',', '.');
 const volSort = v => {                                // для порядка строк: в мл
   const m = String(v ?? '').replace(',', '.').match(/([\d.]+)\s*(мл|л)?/i);
   if (!m) return 1e9;
@@ -184,7 +185,8 @@ export function showShelf($page) {
         <span class="sv">${esc(shelfLine(s))}${s.running_low ? ' · <b>заканчивается</b>' : ''}${s.show_to_group ? '' : ' · <span class="muted">скрыто</span>'}</span>
         ${s.note ? `<span class="sn">${esc(s.note)}</span>` : ''}
         <span class="sb">${p.apps.length ? `<a class="link" href="#/p/${esc(p.code)}/my">мой опыт</a>` : ''}${s.status === 'в наличии'
-          ? `<button type="button" class="link" data-low="${s.id}">${s.running_low ? 'не заканчивается' : 'заканчивается'}</button>
+          ? `<button type="button" class="link" data-dec="${s.id}" title="одна упаковка пустая: ${s.qty > 1 ? 'станет ' + (s.qty - 1) : 'последняя — «закончилось»'}">−1</button>
+             <button type="button" class="link" data-low="${s.id}">${s.running_low ? 'не заканчивается' : 'заканчивается'}</button>
              <button type="button" class="link" data-out="${s.id}">закончилось</button>`
           : s.status === 'закончилось' ? `<button type="button" class="link" data-in="${s.id}">снова есть</button>` : ''}</span>
       </li>`;
@@ -195,9 +197,9 @@ export function showShelf($page) {
           ? `${all.filter(x => x.s.status === 'в наличии').length} в наличии · строк ${all.length} · группе видно ${all.length - hidden.length}`
           : 'Полка пуста.'}
           ${hidden.length ? ` · <button type="button" class="link" id="all-show">показать группе всё (${hidden.length})</button>` : ''}</div>
-        <div class="hint muted">Добавить средство — в его карточке («Средства» › средство › «Моя полка» › «На полку»). Там же — объём, статус, заметка.</div>
+        <div class="hint muted">Добавить средство — в его карточке («Средства» › средство › «Моя полка» › «На полку»). Там же — объём, статус, заметка. «−1» — одна упаковка пустая (последняя — «закончилось»). Что купить — «Докупить».</div>
         ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
-        ${low.length ? `<h2>Заканчивается — докупить</h2><ul class="shl">${low.map(row).join('')}</ul>` : ''}
+        ${low.length ? `<h2>Заканчивается <a class="h2link" href="#/buy">докупить</a></h2><ul class="shl">${low.map(row).join('')}</ul>` : ''}
         ${GROUPS.map(([k, t]) => {
           const g = all.filter(x => x.s.status === k);
           return g.length ? `<h2>${t} · ${g.length}</h2><ul class="shl">${g.map(row).join('')}</ul>` : '';
@@ -212,6 +214,11 @@ export function showShelf($page) {
       draw();
     };
     $view.querySelectorAll('[data-low]').forEach(b => b.onclick = () => { const s = find(+b.dataset.low); upd(s.id, { running_low: !s.running_low }); });
+    // 0.43: «−1» — одна упаковка пустая: 2 → 1; последняя — «закончилось»
+    $view.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => {
+      const s = find(+b.dataset.dec);
+      upd(s.id, s.qty > 1 ? { qty: s.qty - 1 } : { status: 'закончилось', running_low: false });
+    });
     $view.querySelectorAll('[data-out]').forEach(b => b.onclick = () => upd(+b.dataset.out, { status: 'закончилось', running_low: false }));
     $view.querySelectorAll('[data-in]').forEach(b => b.onclick = () => {
       const s = find(+b.dataset.in); upd(s.id, { status: 'в наличии', qty: s.qty || 1 });

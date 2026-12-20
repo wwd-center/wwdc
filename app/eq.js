@@ -210,7 +210,7 @@ export async function showEqCard($v, id) {
     if (!confirm(`Удалить «${e.name}» совсем?\nУйдут вместе с ним: ${bits.join(', ')}.\nЕсли просто не нужен — лучше «В архив».`)) return;
     $del.disabled = true;
     const { data, error } = await ctx.sb.from('equipment').delete().eq('id', e.id).select('id');
-    if (error || !data?.length) { $del.disabled = false; $err.textContent = 'Не удалилось: ' + (error?.message || 'база не дала'); return; }
+    if (error || !data?.length) { $del.disabled = false; $err.textContent = /order_lines/.test(error?.message || '') ? 'Инструмент есть в чьих-то заказах — удалить нельзя, только «В архив».' : 'Не удалилось: ' + (error?.message || 'база не дала'); return; }
     await ctx.reload();
     flash = `«${e.name}» удалён.`;
     ctx.go('#/eq');

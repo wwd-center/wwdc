@@ -28,6 +28,8 @@
 // 0.41: инструменты (eq.js, #/eq — «База › Инструменты»): список по группам, карточка, «есть / хочу» (и на «Полке»),
 //       цены инструментов, заявка «новый инструмент» (нужен 30_equipment.sql).
 // 0.42: бренд у инструмента, как у средства — обязателен (нужен 31_equipment_brands.sql).
+// 0.43: «Докупить» и заказы (buy.js, #/buy — «Гараж › Докупить»): список с полки и руками, галочки, три раскладки,
+//       заказы по магазинам; на «Полке» — «−1» (нужен 33_orders.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -52,6 +54,7 @@ import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios, applyGr
 import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
 import { notify } from './notify.js';     // 0.36: письма (серверная функция notify)
 import { showHelp, mountFirstSteps, setHelpCtx } from './help.js';   // 0.38
+import { showBuy, showOrder, setBuyCtx, buyCanLeave } from './buy.js';   // 0.43
 import { showEqList, showEqCard, showEqEdit, showEqPropose, showEqIntake, mountEqShelf, setEqCtx, eqCanLeave } from './eq.js';   // 0.41
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
@@ -104,7 +107,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave() || !buyCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -194,6 +197,8 @@ async function enter() {
   setKbCtx({ sb: st.sb, all, role: me.role, db: () => st.db, reloadCatalog,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setEqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadCatalog,   // 0.42: и список брендов
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setBuyCtx({ sb: st.sb, all, uid: st.user.id, db: () => st.db, reloadShelf,   // 0.43
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setHelpCtx({ sb: st.sb, user: () => st.user, me, db: () => st.db, fnOrder: FN_ORDER,
     onUser: u => { st.user = u; setMembersCtx({ user: u }); } });
@@ -470,7 +475,7 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const sect = /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
@@ -491,6 +496,10 @@ function route() {
   if (sect === 'me') { showProfile($v); mountMyList($v.querySelector('.mbpage') || $v); return; }
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') { showShelf($v); const $eq = document.createElement('div'); $eq.className = 'shelfpage eqshelf'; $v.append($eq); return mountEqShelf($eq); }
+  if (sect === 'buy') {                                             // 0.43: «Докупить» и заказы
+    const bo = h.match(/^\/buy\/o\/(\d+)\/?$/);
+    return bo ? showOrder($v, +bo[1]) : showBuy($v);
+  }
   if (sect === 'eq') {                                              // 0.41: инструменты
     const ep = h.match(/^\/eq\/propose(?:\/(\d+))?\/?$/);
     if (ep) return showEqPropose($v, ep[1] ? +ep[1] : null);
@@ -572,7 +581,7 @@ function route() {
 // Новый раздел — строкой сюда: появится и в шапке, и на плитке.
 const NAV = [
   { k: 'garage', t: 'Гараж', items: [['jobs', '#/jobs', 'Наряды'], ['cars', '#/cars', 'Машины'], ['sched', '#/sched', 'Регламент'],
-    ['shelf', '#/shelf', 'Полка'], ['wall', '#/wall', 'Стена']] },
+    ['shelf', '#/shelf', 'Полка'], ['wall', '#/wall', 'Стена'], ['buy', '#/buy', 'Докупить']] },
   { k: 'base', t: 'База', items: [['catalog', '#/cat', 'Средства'], ['eq', '#/eq', 'Инструменты'], ['proc', '#/proc', 'Процедуры'], ['pick', '#/pick', 'Подбор']] },
   { k: 'kb', t: 'Знания', items: [['kb', '#/kb', 'Производители'], ['kb-shops', '#/kb/shops', 'Магазины'], ['kb-prices', '#/kb/prices', 'Цены'],
     ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
@@ -597,6 +606,9 @@ function markNav(key) {
   $groups.innerHTML = NAV.map(x => `<a href="${esc(groupHref(x))}"${x === g ? ' class="on"' : ''}>${esc(groupLabel(x))}</a>`).join('');
   $sects.hidden = !g;
   $sects.innerHTML = g ? navItems(g).map(i => itemLink(i, i[0] === key ? 'on' : '')).join('') : '';
+  // 0.43: на телефоне разделы листаются вбок — текущий (напр. «Докупить», последний) должен быть виден
+  const on = $sects.querySelector('a.on');
+  if (on && $sects.scrollWidth > $sects.clientWidth) $sects.scrollLeft = Math.max(0, on.offsetLeft + on.offsetWidth - $sects.clientWidth + 16);
 }
 
 // число у «Заявок» (и у «Клуба», и на плитке): у редакторов — на рассмотрении, у всех — новые решения по своим
