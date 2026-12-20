@@ -42,7 +42,7 @@ import { strHtml } from './strength.js';
 import { productTodo, todoHtml, todoLine, fieldState, naOf, isRtu } from './gaps.js';
 import { showPick } from './pick.js';
 import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
-import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword } from './members.js';
+import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword, needsPassword, LINK_TEXT } from './members.js';
 import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios, applyGroupExp, expLine, myMark } from './myratio.js';
 import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
 import { notify } from './notify.js';     // 0.36: письма (серверная функция notify)
@@ -107,16 +107,17 @@ async function boot() {
     $view.innerHTML = `<div class="notice"><h2>Нет ключа</h2><p>В <code>config.js</code> не вписан publishable key Supabase.</p></div>`;
     return;
   }
-  // Ссылка из письма «сбросить пароль» возвращает сюда с #access_token=…&type=recovery (неявный поток —
-  // работает и если письмо открыто на другом устройстве). Разбирает её supabase-js при создании клиента
-  // и сам чистит адрес; здесь только запоминаем, что это был сброс. Ссылка устарела / уже нажата —
-  // в адресе #error=…: чистим сами и говорим по-человечески на экране входа.
+  // Ссылка из письма «сбросить пароль» возвращает сюда с #access_token=…&type=recovery, приглашение (0.37) —
+  // с type=invite (неявный поток — работает и если письмо открыто на другом устройстве). Разбирает её
+  // supabase-js при создании клиента и сам чистит адрес; здесь только запоминаем, что это было. Ссылка
+  // устарела / уже нажата — в адресе #error=…: чистим сами и говорим по-человечески на экране входа.
   const hp = new URLSearchParams(location.hash.replace(/^#/, ''));
   const recovery = hp.get('type') === 'recovery' && hp.has('access_token');
+  const invite = hp.get('type') === 'invite' && hp.has('access_token');
   let linkErr = '';
   if (hp.has('error') || hp.has('error_code') || hp.has('error_description')) {
     linkErr = /expired|invalid/i.test(hp.get('error_code') + ' ' + hp.get('error_description'))
-      ? 'Ссылка из письма устарела или уже использована. Запросите новую — «Забыли пароль?».'
+      ? 'Ссылка из письма устарела или уже использована. Приглашение — попросите владельца прислать ещё раз; пароль — запросите новую ссылку: «Забыли пароль?».'
       : 'Ссылка из письма не сработала: ' + (hp.get('error_description') || hp.get('error')) + '. Запросите новую.';
     history.replaceState(history.state, '', location.pathname + location.search);
   }
@@ -129,9 +130,12 @@ async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   const { data } = await st.sb.auth.getSession();
-  if (!data.session) return showLogin(recovery ? 'Ссылка из письма не сработала. Запросите новую — «Забыли пароль?».' : linkErr);
+  if (!data.session) return showLogin(
+    recovery ? 'Ссылка из письма не сработала. Запросите новую — «Забыли пароль?».'
+    : invite ? 'Ссылка-приглашение не сработала. Попросите владельца прислать её ещё раз.' : linkErr);
   st.user = data.session.user;
-  if (recovery) return showNewPassword();
+  // приглашён письмом и пароля ещё нет (в т. ч. закрыл форму и вернулся) — сначала пароль
+  if (recovery || invite || needsPassword(st.user)) return showNewPassword(invite || needsPassword(st.user));
   await enter();
 }
 
@@ -187,7 +191,7 @@ async function enter() {
 // 0.36: первый вход — письмо группе «новый участник» (один раз: members.greeted_at, ставит функция notify).
 // Нет столбца (26 не запущен) или функции — молча: здороваться не обязательно.
 async function greet() {
-  if (isTempPassword()) return;                      // сначала свой пароль — потом «здрасте»
+  if (isTempPassword() || needsPassword(st.user)) return;   // сначала свой пароль — потом «здрасте»
   try {
     const { data, error } = await st.sb.from('members').select('greeted_at').eq('user_id', st.user.id).maybeSingle();
     if (error || !data || data.greeted_at) return;
@@ -217,6 +221,7 @@ function showLogin(msg = '', email = '') {
     ev.preventDefault();
     const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Вход…';
     const { data, error } = await st.sb.auth.signInWithPassword({ email: f.e.value.trim(), password: f.p.value });
+    if (!error && needsPassword(data.user)) { st.user = data.user; return showNewPassword(true); }
     if (error) {
       btn.disabled = false; btn.textContent = 'Войти';
       document.getElementById('err').textContent =
@@ -238,7 +243,7 @@ function showForgot(email = '') {
     <form class="login" id="f" autocomplete="on">
       <h1>WWDC</h1>
       <p class="sub">Забыли пароль</p>
-      <p class="hint">Впишите почту, с которой входите. Придёт письмо со ссылкой (на английском — так задумано); по ссылке — новый пароль. Ссылка действует час.</p>
+      <p class="hint">Впишите почту, с которой входите. Придёт письмо со ссылкой (на английском — так задумано); по ссылке — новый пароль. Ссылка действует ${LINK_TEXT}.</p>
       <label for="e">Почта</label>
       <input type="email" id="e" name="email" autocomplete="username" required value="${esc(email)}">
       <button class="btn" type="submit">Прислать ссылку</button>
@@ -273,13 +278,20 @@ function showForgot(email = '') {
 }
 
 // Пришли по ссылке из письма: вход уже выполнен (временный, на сброс). Сначала новый пароль, потом — внутрь.
-function showNewPassword() {
+// 0.37: welcome — пришли по приглашению (или приглашены и пароля ещё нет): «Задайте пароль».
+async function showNewPassword(welcome = false) {
   $top.hidden = true;
+  let name = '';
+  if (welcome) {
+    $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+    try { name = (await st.sb.from('members').select('display_name').eq('user_id', st.user.id).maybeSingle()).data?.display_name || ''; } catch {}
+  }
   $view.innerHTML = `
     <form class="login" id="f" autocomplete="on">
       <h1>WWDC</h1>
-      <p class="sub">Новый пароль</p>
-      <p class="hint">${esc(st.user.email)}</p>
+      <p class="sub">${welcome ? 'Добро пожаловать' + (name ? ', ' + esc(name) : '') : 'Новый пароль'}</p>
+      ${welcome ? `<p class="hint">Вас пригласили в WWDC. Задайте себе пароль — им будете входить с почтой <b>${esc(st.user.email)}</b>.</p>`
+        : `<p class="hint">${esc(st.user.email)}</p>`}
       <input type="text" name="username" autocomplete="username" value="${esc(st.user.email)}" hidden>
       <label for="p1">Новый пароль <span class="muted">— не короче 8 знаков</span></label>
       <input type="password" id="p1" autocomplete="new-password" required>
@@ -287,7 +299,8 @@ function showNewPassword() {
       <input type="password" id="p2" autocomplete="new-password" required>
       <button class="btn" type="submit">Сохранить и войти</button>
       <div class="err" id="err"></div>
-      <p class="forgot"><button type="button" class="link" id="cancel">Отмена — выйти</button></p>
+      <p class="forgot"><button type="button" class="link" id="cancel">${welcome ? 'Позже — выйти' : 'Отмена — выйти'}</button></p>
+      ${welcome ? '<p class="hint">Ссылка из письма второй раз не сработает. Вышли без пароля — потом на входе «Забыли пароль?».</p>' : ''}
     </form>`;
   const f = document.getElementById('f'), $err = document.getElementById('err');
   document.getElementById('cancel').onclick = logout;
@@ -298,7 +311,7 @@ function showNewPassword() {
       : /\s/.test(p1) ? 'Без пробелов.' : p1 !== p2 ? 'Пароли не совпадают.' : '';
     if (e) { $err.textContent = e; return; }
     const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Сохраняю…'; $err.textContent = '';
-    const { data, error } = await st.sb.auth.updateUser({ password: p1, data: { temp_password: false } });
+    const { data, error } = await st.sb.auth.updateUser({ password: p1, data: { temp_password: false, need_password: false } });
     if (error) {
       btn.disabled = false; btn.textContent = 'Сохранить и войти';
       if (/different|same/i.test(error.message)) {
@@ -307,7 +320,7 @@ function showNewPassword() {
         return;
       }
       $err.textContent = /weak|short|characters/i.test(error.message) ? 'Пароль слишком простой: ' + error.message
-        : /session|jwt|expired/i.test(error.message) ? 'Сеанс по ссылке истёк. Запросите новое письмо — «Забыли пароль?».'
+        : /session|jwt|expired|missing/i.test(error.message) ? 'Сеанс по ссылке истёк. Запросите новое письмо — «Забыли пароль?».'
         : 'Не сохранился: ' + error.message;
       return;
     }

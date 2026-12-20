@@ -1,9 +1,10 @@
-// WWDC · участники (members.js, 0.23). Своей почты (SMTP) нет — решено 19.12: участника заводит владелец
-// прямо в приложении: почта, имя, роль, временный пароль → серверная функция members-admin (Supabase
-// Edge Function, секретный ключ только там) заводит приглашение и аккаунт одним вызовом; база сама делает
-// его участником (триггер приглашений, 02 — раздел 7). Пароль и адрес владелец пересылает мессенджером
-// (готовый текст — «Скопировать»). Временный пароль помечен (user_metadata.temp_password): у участника на
-// «Главной» и в «Профиле» — «смените пароль», пока не сменит.
+// WWDC · участники (members.js, 0.23; 0.37 — приглашение письмом). Участника заводит владелец прямо в
+// приложении: почта, имя, роль и способ → серверная функция members-admin (Supabase Edge Function, секретный
+// ключ только там); база сама делает его участником (триггер приглашений, 02 — раздел 7).
+// Способы: ПИСЬМОМ (0.37, по умолчанию) — Supabase шлёт приглашение через свою SMTP (Gmail), ссылка открывает
+// приложение с формой «Задайте пароль» (user_metadata.need_password, пока не задал); ВРЕМЕННЫЙ ПАРОЛЬ —
+// запасной путь (спам, не та почта): адрес и пароль владелец пересылает мессенджером (готовый текст —
+// «Скопировать»); временный помечен (user_metadata.temp_password) — «смените пароль», пока не сменит.
 // #/members — только владелец: список (имя, роль, почта, входил ли, пароль временный), «править» (имя, роль —
 // друг / модератор; прямо в members, права владельца уже в базе), «новый пароль», «удалить» (аккаунт и всё
 // личное — каскадом; перед этим функция называет, что уйдёт). Невостребованные приглашения — «отменить».
@@ -14,6 +15,10 @@ const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit'
 const FN = 'members-admin';
 const APP_URL = 'https://wwd-center.github.io/wwdc/app/';
 const ROLE_ORD = { 'владелец': 0, 'модератор': 1, 'друг': 2 };
+// срок ссылок из писем (приглашение, «Забыли пароль?») — Supabase › Authentication › Sign In / Providers ›
+// Email › Email OTP expiration = 86400 (сутки; по умолчанию — час). Поменяли там — поменять и тут.
+export const LINK_TEXT = 'сутки', LINK_MS = 24 * 3600e3;
+const ruDT = d => d ? new Date(d).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 
 const ctx = { sb: null, me: null, user: null, go: h => { location.hash = h; }, onPassword: () => {} };
 export function setMembersCtx(c) { Object.assign(ctx, c); }
@@ -48,6 +53,16 @@ export function messengerText(email, pw, fresh) {
     fresh ? 'На телефоне удобно поставить как приложение: Chrome › меню ⋮ › «Установить приложение».' : '',
   ].filter(Boolean).join('\n');
 }
+// 0.37: к письму-приглашению — предупредить мессенджером (пароля в тексте нет)
+export function inviteText(email, again) {
+  return [
+    again ? 'Прислал приглашение в WWDC ещё раз.' : 'Привет! Это WWDC — наш справочник по автохимии, регламентам и нарядам.',
+    `На ${email} ушло письмо-приглашение — на английском, тема «You have been invited». Нет во «Входящих» — загляни в «Спам» и пометь «не спам».`,
+    `В письме ссылка «Accept the invite»: откроется WWDC, там задашь себе пароль. Ссылка действует ${LINK_TEXT} и срабатывает один раз.`,
+    `Адрес приложения на потом: ${APP_URL}`,
+    again ? '' : 'На телефоне удобно поставить как приложение: Chrome › меню ⋮ › «Установить приложение».',
+  ].filter(Boolean).join('\n');
+}
 
 // ---------------------------------------------------------------- вызов серверной функции
 async function call(action, body = {}) {
@@ -60,6 +75,8 @@ async function call(action, body = {}) {
   try { msg = (await e.context.json())?.error || ''; } catch {}
   if (st === 404) return { error: `Серверной функции ${FN} нет — её нужно один раз создать в панели Supabase.`, missing: true };
   if (!st) return { error: `Серверная функция ${FN} не отвечает (не создана или выключена проверка?).`, missing: true };
+  if (/Неизвестное действие: (invite|reinvite)/.test(msg))
+    return { error: `Серверная функция ${FN} старая — письмом не умеет. Замените её текст на «members-admin.ts» 0.37 (Edge Functions › ${FN} › Code › Deploy). Временным паролем — можно и так.` };
   return { error: msg || `Сбой функции (${st})` };
 }
 
@@ -102,11 +119,12 @@ export async function showMembers($view) {
   const row = m => {
     const u = users?.get(m.user_id), self = m.user_id === ctx.user.id;
     const email = u?.email || mail.get(m.user_id) || '';
-    const seen = u ? (u.last_sign_in_at ? 'входил ' + ruDate(u.last_sign_in_at) : '<b>ещё не входил</b>') : '';
+    const st = u ? status(u) : null, seen = st ? st.text : '';
     return `<li class="mbrow" data-id="${esc(m.user_id)}">
       <div class="name">${esc(m.display_name)} <span class="muted">· ${esc(m.role)}${self ? ' · это вы' : ''}</span></div>
       <div class="meta">${esc(email)}${email ? ' · ' : ''}с ${ruDate(m.joined_at)}${seen ? ' · ' + seen : ''}${u?.temp ? ' · пароль временный' : ''}</div>
       ${self ? '' : `<div class="actions mbact">
+        ${st?.re ? '<button type="button" class="btn small" data-a="re">Прислать ещё раз</button>' : ''}
         <button type="button" class="btn ghost small" data-a="edit">Править</button>
         <button type="button" class="btn ghost small" data-a="pw"${users ? '' : ' disabled'}>Новый пароль</button>
         <button type="button" class="btn ghost small danger" data-a="del"${users ? '' : ' disabled'}>Удалить</button>
@@ -116,7 +134,7 @@ export async function showMembers($view) {
 
   $view.innerHTML = `<div class="card mbpage">
     <h1>Участники · ${mem.length}</h1>
-    <p class="muted">Завести участника: почта, имя, роль и временный пароль. Письма не нужны: адрес и пароль отправляете сами — готовый текст появится после «Завести». Машины, регламент и полку участник заводит себе сам.</p>
+    <p class="muted">Новый участник: почта, имя, роль. Письмом — придёт ссылка, пароль он задаст сам. Не дошло письмо (спам, не та почта) — заведите с временным паролем и перешлите сами. Машины, регламент и полку участник заводит себе сам.</p>
     ${fnErr ? `<div class="cwarn mbwarn">${esc(fnErr)} Пока работают список, имя и роль; завести, новый пароль и удалить — после создания функции.</div>` : ''}
     ${f ? doneHtml(f) : ''}
     <div class="actions"><button type="button" class="btn small" id="mb-new"${users ? '' : ' disabled'}>Новый участник</button></div>
@@ -141,6 +159,14 @@ export async function showMembers($view) {
     const $b = a => $li.querySelector(`[data-a="${a}"]`);
     if (!$b('edit')) return;
     $b('edit').onclick = () => editForm($li.querySelector('.mbedit'), m, err, () => showMembers($view));
+    if ($b('re')) $b('re').onclick = async () => {
+      if (!confirm(`Прислать ${m.display_name} письмо-приглашение ещё раз на ${email}? Прежняя ссылка перестанет действовать.`)) return;
+      $b('re').disabled = true; $b('re').textContent = 'Отправляю…'; err('');
+      const r = await call('reinvite', { user_id: id, redirect: APP_URL });
+      if (r.error) { $b('re').disabled = false; $b('re').textContent = 'Прислать ещё раз'; return err(r.error); }
+      flash = { text: `${m.display_name}: письмо ушло ещё раз на ${r.email || email}. Можно предупредить мессенджером:`, msg: inviteText(r.email || email, true), invite: true };
+      showMembers($view);
+    };
     $b('pw').onclick = async () => {
       if (!email) return err('Почта не известна — функция не ответила.');
       if (!confirm(`Задать ${m.display_name} новый временный пароль? Старый перестанет работать.`)) return;
@@ -148,7 +174,7 @@ export async function showMembers($view) {
       $b('pw').disabled = true; err('');
       const r = await call('password', { user_id: id, password: pw });
       if (r.error) { $b('pw').disabled = false; return err(r.error); }
-      flash = { text: `${m.display_name}: новый пароль задан. Отправьте ему:`, msg: messengerText(email, pw, false) };
+      flash = { text: `${m.display_name}: новый пароль задан. Отправьте ему:`, msg: messengerText(email, pw, !u?.last_sign_in_at || u?.need_pw) };
       showMembers($view);
     };
     $b('del').onclick = async () => {
@@ -178,10 +204,21 @@ export async function showMembers($view) {
   window.scrollTo(0, 0);
 }
 
+// статус аккаунта в строке участника (u — из list функции)
+function status(u) {
+  if (u.need_pw && !u.confirmed) {
+    const at = u.invited_at || u.created_at, old = at && Date.now() - new Date(at) > LINK_MS;
+    return { re: true, text: `<b>приглашён письмом ${ruDT(at)}</b>, ссылку ещё не открывал${old ? ' — ссылка, скорее всего, устарела' : ''}` };
+  }
+  if (u.need_pw) return { text: '<b>ссылку открыл, пароль ещё не задал</b> (при следующем входе по ссылке или «Забыли пароль?» — задаст)' };
+  return { text: u.last_sign_in_at ? 'входил ' + ruDate(u.last_sign_in_at) : '<b>ещё не входил</b>' };
+}
+
 const doneHtml = f => `<div class="okmsg mbdone">${esc(f.text)}${f.msg ? `
     <textarea id="mb-msg" class="mbmsg" rows="7" readonly>${esc(f.msg)}</textarea>
     <div class="actions"><button type="button" class="btn small" id="mb-copy">Скопировать</button></div>
-    <div class="hint">Пароль больше нигде не показывается — скопируйте сейчас. Потерялся — «Новый пароль».</div>` : ''}</div>`;
+    <div class="hint">${f.invite ? `Пароля в тексте нет — его человек задаст сам. Письмо не пришло и в «Спаме» нет — «Прислать ещё раз» или «Новый пароль» (временный, переслать самому).`
+      : 'Пароль больше нигде не показывается — скопируйте сейчас. Потерялся — «Новый пароль».'}</div>` : ''}</div>`;
 
 // ---------------------------------------------------------------- новый участник
 function newForm($box, mem, err, reload) {
@@ -193,31 +230,50 @@ function newForm($box, mem, err, reload) {
       <div><label for="mb-name">Имя <span class="muted">— так его видит группа</span></label><input type="text" id="mb-name" maxlength="60" placeholder="напр. Петя"></div>
       <div><label for="mb-role">Роль</label><select id="mb-role"><option>друг</option><option>модератор</option></select></div>
     </div>
-    <label for="mb-pw">Временный пароль</label>
-    <div class="mbpw"><input type="text" id="mb-pw" value="${esc(genPassword())}" autocapitalize="off" spellcheck="false">
-      <button type="button" class="link" id="mb-gen">другой</button></div>
     <div class="hint">Друг — смотрит базу, своя полка, машины, наряды, отзывы, заявки. Модератор — ещё и правит общую базу (не удаляет и не приглашает).</div>
-    <div class="actions"><button class="btn small" type="submit" id="mb-save">Завести</button>
+    <label>Как</label>
+    <label class="check"><input type="radio" name="mb-how" value="mail" checked> письмом <span class="muted">— придёт ссылка (на английском), пароль задаст сам; ссылка действует ${LINK_TEXT}</span></label>
+    <label class="check"><input type="radio" name="mb-how" value="pw"> временный пароль <span class="muted">— переслать самому мессенджером</span></label>
+    <div id="mb-pwbox" hidden>
+      <label for="mb-pw">Временный пароль</label>
+      <div class="mbpw"><input type="text" id="mb-pw" value="${esc(genPassword())}" autocapitalize="off" spellcheck="false">
+        <button type="button" class="link" id="mb-gen">другой</button></div>
+    </div>
+    <div class="actions"><button class="btn small" type="submit" id="mb-save">Пригласить письмом</button>
       <button type="button" class="btn ghost small" id="mb-cancel">Отмена</button></div>
   </form>`;
   const $ = i => document.getElementById(i);
   dirty = () => !!($('mb-email').value.trim() || $('mb-name').value.trim());
   $('mb-email').focus();
   $('mb-gen').onclick = () => { $('mb-pw').value = genPassword(); };
+  const how = () => $box.querySelector('input[name=mb-how]:checked').value;
+  const label = () => how() === 'mail' ? 'Пригласить письмом' : 'Завести';
+  $box.querySelectorAll('input[name=mb-how]').forEach(r => r.onchange = () => {
+    $('mb-pwbox').hidden = how() === 'mail'; $('mb-save').textContent = label();
+  });
   $('mb-cancel').onclick = () => { dirty = () => false; $box.innerHTML = ''; err(''); };
   $('mb-nf').onsubmit = async ev => {
     ev.preventDefault();
     const email = $('mb-email').value.trim().toLowerCase(), name = $('mb-name').value.trim(),
       role = $('mb-role').value, pw = $('mb-pw').value.trim();
+    const mail = how() === 'mail';
     const e = !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? 'Почта — целиком, вида имя@домен.'
       : !name ? 'Впишите имя.'
       : mem.some(m => m.display_name.toLowerCase() === name.toLowerCase()) ? 'Такое имя уже есть — сделайте различимым (Петя К.).'
+      : mail ? ''
       : pw.length < 8 ? 'Пароль — не короче 8 знаков.' : /\s/.test(pw) ? 'В пароле не должно быть пробелов.' : '';
     if (e) return err(e);
     err('');
-    const $b = $('mb-save'); $b.disabled = true; $b.textContent = 'Завожу…';
+    const $b = $('mb-save'); $b.disabled = true; $b.textContent = mail ? 'Отправляю…' : 'Завожу…';
+    if (mail) {
+      const r = await call('invite', { email, name, role, redirect: APP_URL });
+      if (r.error) { $b.disabled = false; $b.textContent = label(); return err(r.error); }
+      dirty = () => false;
+      flash = { text: `${name} — ${role}: письмо-приглашение ушло на ${email}. Можно предупредить мессенджером:`, msg: inviteText(email, false), invite: true };
+      return reload();
+    }
     const r = await call('create', { email, name, role, password: pw });
-    if (r.error) { $b.disabled = false; $b.textContent = 'Завести'; return err(r.error); }
+    if (r.error) { $b.disabled = false; $b.textContent = label(); return err(r.error); }
     dirty = () => false;
     flash = { text: `${name} — ${role}, заведён(а)${r.existed ? ' (аккаунт на этот адрес уже был — пароль задан новый)' : ''}. Отправьте ему:`,
       msg: messengerText(email, pw, true) };
@@ -252,6 +308,8 @@ function editForm($box, m, err, reload) {
 
 // ---------------------------------------------------------------- профиль (#/me)
 export function isTempPassword() { return !!ctx.user?.user_metadata?.temp_password; }
+// 0.37: приглашён письмом, пароля ещё нет — сначала «Задайте пароль»
+export const needsPassword = u => !!u?.user_metadata?.need_password;
 
 // 0.36: письма WWDC (заявки, решения, новые участники) — галочка; member_settings.email_notify (26_entry.sql)
 async function mountMail(el) {
@@ -312,7 +370,7 @@ export function showProfile($view) {
       : /\s/.test(p1) ? 'Без пробелов.' : p1 !== p2 ? 'Пароли не совпадают.' : '';
     if (e) { $('mb-perr').textContent = e; return; }
     const $b = $('mb-ps'); $b.disabled = true; $b.textContent = 'Меняю…'; $('mb-perr').textContent = '';
-    const { data, error } = await ctx.sb.auth.updateUser({ password: p1, data: { temp_password: false } });
+    const { data, error } = await ctx.sb.auth.updateUser({ password: p1, data: { temp_password: false, need_password: false } });
     if (error) {
       $b.disabled = false; $b.textContent = 'Сменить пароль';
       $('mb-perr').textContent = /different|same/i.test(error.message) ? 'Новый пароль совпадает со старым.'
