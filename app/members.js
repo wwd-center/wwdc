@@ -8,6 +8,7 @@
 // друг / модератор; прямо в members, права владельца уже в базе), «новый пароль», «удалить» (аккаунт и всё
 // личное — каскадом; перед этим функция называет, что уйдёт). Невостребованные приглашения — «отменить».
 // #/me — у всех: кто я, «Сменить пароль».
+import { notify } from './notify.js';     // 0.36.1: пробное письмо владельцу
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FN = 'members-admin';
@@ -260,7 +261,17 @@ async function mountMail(el) {
   el.innerHTML = `<h2>Письма</h2>
     <label class="check"><input type="checkbox" id="mb-mailon"${data.email_notify ? ' checked' : ''}> Получать письма WWDC <span class="muted">— на ${esc(ctx.user.email)}</span></label>
     <div class="hint">${['владелец', 'модератор'].includes(ctx.me.role) ? 'Новые заявки; ' : ''}решения по вашим заявкам; новые участники группы.</div>
+    ${ctx.me.role === 'владелец' ? `<div class="actions"><button type="button" class="btn ghost small" id="mb-test">Пробное письмо себе</button></div>
+      <div class="hint">Проверка функции notify и её секретов (SMTP_USER, SMTP_PASS): письмо придёт на ${esc(ctx.user.email)}, может — в «Спам».</div>` : ''}
     <div class="muted small" id="mb-mailmsg"></div>`;
+  const tb = el.querySelector('#mb-test');
+  if (tb) tb.onclick = async () => {
+    tb.disabled = true; tb.textContent = 'Отправляю…';
+    const n = await notify(ctx.sb, 'test');
+    tb.disabled = false; tb.textContent = 'Пробное письмо себе';
+    el.querySelector('#mb-mailmsg').innerHTML = n.ok && n.sent
+      ? 'Письмо ушло — проверьте почту (и «Спам»).' : `<span class="cwarn">${esc(n.msg || 'Письмо не ушло.')}</span>`;
+  };
   const cb = el.querySelector('#mb-mailon'), msg = el.querySelector('#mb-mailmsg');
   cb.onchange = async () => {
     cb.disabled = true; msg.textContent = '';
