@@ -354,10 +354,10 @@ export function showAppsEdit($view, code) {
     const { data } = await ctx.sb.from('requests').select('id, status, body, payload').eq('kind', 'новое средство');
     if (!data || !document.body.contains(form)) return;
     const names = new Set([lc(p.name), lc(p.title)].filter(Boolean));
-    const r = data.filter(q => q.payload && (names.has(lc(q.payload.name)) || names.has(lc(`${q.payload.maker || ''} ${q.payload.name || ''}`))))
+    const r = data.filter(q => q.id === p.request_id || q.payload && (names.has(lc(q.payload.name)) || names.has(lc(`${q.payload.maker || ''} ${q.payload.name || ''}`))))
       .sort((a, b) => (a.status === 'на рассмотрении' ? 0 : 1) - (b.status === 'на рассмотрении' ? 0 : 1) || b.id - a.id)[0];
     if (r) $('a-req').innerHTML = `<div class="flash reqbox"><a href="#/req/${r.id}">Заявка № ${r.id}</a> <span class="muted">· ${esc(r.status)}</span>
-      <div class="rqtext">${esc(r.body)}</div>${r.payload?.url ? `<div class="muted small">${esc(r.payload.url)}</div>` : ''}</div>`;
+      <div class="rqtext">${esc(r.body)}</div>${r.payload?.functions?.length ? `<div class="muted small">Функции из заявки: ${esc(r.payload.functions.join(', '))}</div>` : ''}${r.payload?.url ? `<div class="muted small">${esc(r.payload.url)}</div>` : ''}</div>`;
   })();
 
   $('af').onsubmit = async ev => {

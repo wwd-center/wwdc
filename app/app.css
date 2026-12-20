@@ -781,3 +781,12 @@ table.apps td.r .xp { display: block; color: var(--muted); font-weight: 400; fon
 table.apps td.r .xp.mine { color: var(--fg); }
 .pk-exp { font-size: 12px; }
 .kb-who { white-space: nowrap; }
+
+/* 0.36: откуда сведения, предложение средства */
+.origin { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.origin .state { font-style: italic; }
+.origin a { color: inherit; }
+@media print { .origin .print-only { display: inline; } }
+.pintro { margin: 4px 0 14px; }
+.pfns { margin: 4px 0 12px; }
+.rqprod .facts { margin: 8px 0; }

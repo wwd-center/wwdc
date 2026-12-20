@@ -39,12 +39,13 @@ import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave
 import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardActions, bindCardActions, phText } from './prod.js';
 import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
 import { strHtml } from './strength.js';
-import { productTodo, todoHtml, todoLine, fieldState, naOf } from './gaps.js';
+import { productTodo, todoHtml, todoLine, fieldState, naOf, isRtu } from './gaps.js';
 import { showPick } from './pick.js';
 import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
 import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword } from './members.js';
 import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios, applyGroupExp, expLine, myMark } from './myratio.js';
 import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
+import { notify } from './notify.js';     // 0.36: письма (серверная функция notify)
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
@@ -168,7 +169,7 @@ async function enter() {
   setRevCtx({ sb: st.sb, uid: st.user.id, role: me.role, db: () => st.db, reload: reloadReviews });
   setJobsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   printReset(); setPrintCtx({ sb: st.sb, all, role: me.role, db: () => st.db });
-  setProdCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, targetText,
+  setProdCtx({ sb: st.sb, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadCatalog, targetText,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setAppsCtx({ sb: st.sb, role: me.role, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -180,6 +181,18 @@ async function enter() {
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
   reqCount().then(setReqBadge).catch(() => {});
+  greet();
+}
+
+// 0.36: первый вход — письмо группе «новый участник» (один раз: members.greeted_at, ставит функция notify).
+// Нет столбца (26 не запущен) или функции — молча: здороваться не обязательно.
+async function greet() {
+  if (isTempPassword()) return;                      // сначала свой пароль — потом «здрасте»
+  try {
+    const { data, error } = await st.sb.from('members').select('greeted_at').eq('user_id', st.user.id).maybeSingle();
+    if (error || !data || data.greeted_at) return;
+    await notify(st.sb, 'joined');
+  } catch {}
 }
 
 // ---------------------------------------------------------------- вход / выход
@@ -495,6 +508,7 @@ function route() {
     return showProcList($v, st.db.proc);
   }
   if (/^\/cat\/new(\/\d+)?\/?$/.test(h)) return showProdEdit($v, null, +(h.match(/^\/cat\/new\/(\d+)/)?.[1] || 0) || null);
+  if (/^\/cat\/propose(\/\d+)?\/?$/.test(h)) return showProdEdit($v, null, +(h.match(/^\/cat\/propose\/(\d+)/)?.[1] || 0) || null, 'propose');
   if (m && /^\/p\/[a-z0-9-]+\/edit\/?$/.test(h)) return showProdEdit($v, m[1]);
   if (m && /^\/p\/[a-z0-9-]+\/apps\/?$/.test(h)) return showAppsEdit($v, m[1]);
   if (m && /^\/p\/[a-z0-9-]+\/my\/?$/.test(h)) return showMyRatios($v, m[1]);
@@ -568,7 +582,7 @@ function showList() {
         <button type="button" class="code toggle${f.shelf ? ' on' : ''}" id="shelf">моя полка</button>
         <button type="button" class="code toggle${f.gaps ? ' on' : ''}" data-g="wip" title="что-то ещё «в процессе»: «Применение», меры безопасности, описание, способ применения, pH или ограничения">в работе · ${nWip}</button>
       </div>
-      <div class="count"><span id="n"></span><span class="links"><button type="button" class="link" id="reset">сбросить</button>${st.me.role === 'владелец' || st.me.role === 'модератор' ? '<a class="link" href="#/cat/new">новое средство</a>' : ''}</span></div>
+      <div class="count"><span id="n"></span><span class="links"><button type="button" class="link" id="reset">сбросить</button>${st.me.role === 'владелец' || st.me.role === 'модератор' ? '<a class="link" href="#/cat/new">новое средство</a>' : '<a class="link" href="#/cat/propose">предложить средство</a>'}</span></div>
     </div>
     <ul class="list" id="list"></ul>`;
   const q = document.getElementById('q');
@@ -611,6 +625,19 @@ function targetText(r) {
   return t ? (bits.length ? `${t} — ${bits.join(', ')}` : t) : bits.join(', ');
 }
 
+// 0.36: откуда сведения — источник, сверка с производителем, по чьей заявке
+function originHtml(p) {
+  const src = p.source?.trim();
+  const isUrl = /^https?:\/\/\S+$/i.test(src || '');
+  const srcHtml = src ? (isUrl ? `<a href="${esc(src)}" target="_blank" rel="noopener">${esc(src.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 60))}</a>` : esc(src))
+    : `<span class="state">${esc(fieldState(p, 'source') === 'na' ? naOf('source') : 'в процессе')}</span>`;
+  const chk = p.checked_at
+    ? `сверено с производителем ${esc(ruDate(p.checked_at))}${p.checked_by ? ' · ' + esc(p.checked_by) : ''}${p.checked_url ? ` · <a href="${esc(p.checked_url)}" target="_blank" rel="noopener">ссылка</a>` : ''}${p.changed_on && p.changed_on > p.checked_at ? ' · <b>изменено после сверки</b>' : ''}`
+    : 'с производителем не сверено';
+  const by = p.request_id ? `по заявке ${['владелец', 'модератор'].includes(st.me?.role) || p.proposed_by === st.user?.id ? `<a class="no-print" href="#/req/${p.request_id}">№ ${p.request_id}</a><span class="print-only">№ ${p.request_id}</span>` : '№ ' + p.request_id}${p.proposed_by ? ' · ' + esc(st.db.who.get(p.proposed_by) || '—') : ''}` : '';
+  return `<div class="origin"><span>Источник: ${srcHtml}</span><span>${chk}</span>${by ? `<span>${by}</span>` : ''}</div>`;
+}
+
 function showCard(code) {
   const p = st.db.byCode.get(code);
   if (!p) { $view.innerHTML = `<a class="back" href="#/cat">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
@@ -649,7 +676,7 @@ function showCard(code) {
   const stateText = k => fieldState(p, k) === 'na' ? naOf(k) : 'в процессе';
   const facts = [
     ['Форма', p.form],
-    ['Пропорция производителя', p.maker_ratio],
+    ['Пропорция производителя', p.maker_ratio || (isRtu(p) ? '' : stateText('maker_ratio')), !p.maker_ratio],   // у RTU пустая — не показываем
     ['pH', phText(p) || stateText('ph'), !phText(p)],
     ['Код', p.code],
   ].filter(([, v]) => v);
@@ -686,6 +713,7 @@ function showCard(code) {
       ${textSec('description', 'Описание')}
       ${textSec('usage', 'Способ применения')}
       ${textSec('safety', 'Меры безопасности')}
+      ${originHtml(p)}
 
       <div class="no-print">
         <h2>Где купить <a class="h2link" href="#/kb/prices">все цены</a></h2><div id="pricebox"></div>

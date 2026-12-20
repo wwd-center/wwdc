@@ -252,6 +252,25 @@ function editForm($box, m, err, reload) {
 // ---------------------------------------------------------------- профиль (#/me)
 export function isTempPassword() { return !!ctx.user?.user_metadata?.temp_password; }
 
+// 0.36: письма WWDC (заявки, решения, новые участники) — галочка; member_settings.email_notify (26_entry.sql)
+async function mountMail(el) {
+  const { data, error } = await ctx.sb.from('member_settings').select('email_notify').eq('owner_id', ctx.me.user_id).maybeSingle();
+  if (!el.isConnected) return;
+  if (error || !data || !('email_notify' in data)) { el.innerHTML = ''; return; }
+  el.innerHTML = `<h2>Письма</h2>
+    <label class="check"><input type="checkbox" id="mb-mailon"${data.email_notify ? ' checked' : ''}> Получать письма WWDC <span class="muted">— на ${esc(ctx.user.email)}</span></label>
+    <div class="hint">${['владелец', 'модератор'].includes(ctx.me.role) ? 'Новые заявки; ' : ''}решения по вашим заявкам; новые участники группы.</div>
+    <div class="muted small" id="mb-mailmsg"></div>`;
+  const cb = el.querySelector('#mb-mailon'), msg = el.querySelector('#mb-mailmsg');
+  cb.onchange = async () => {
+    cb.disabled = true; msg.textContent = '';
+    const { data: d, error: e } = await ctx.sb.from('member_settings').update({ email_notify: cb.checked }).eq('owner_id', ctx.me.user_id).select('email_notify');
+    cb.disabled = false;
+    if (e || !d?.length) { cb.checked = !cb.checked; msg.textContent = 'Не сохранилось: ' + (e?.message || 'нет строки настроек'); return; }
+    msg.textContent = cb.checked ? 'Письма включены.' : 'Письма выключены.';
+  };
+}
+
 export function showProfile($view) {
   dirty = () => false;
   const temp = isTempPassword();
@@ -269,10 +288,12 @@ export function showProfile($view) {
       <div class="actions"><button class="btn small" type="submit" id="mb-ps">Сменить пароль</button></div>
       <div class="err" id="mb-perr"></div>
     </form>
+    <div id="mb-mail"></div>
     <p class="muted small" style="margin-top:28px">Забыли пароль — на экране входа «Забыли пароль?» (придёт письмо) или попросите владельца задать временный.</p>
   </div>`;
   const $ = i => document.getElementById(i);
   dirty = () => !!$('mb-p1').value;
+  mountMail($('mb-mail'));
   $('mb-pf').onsubmit = async ev => {
     ev.preventDefault();
     const p1 = $('mb-p1').value, p2 = $('mb-p2').value;

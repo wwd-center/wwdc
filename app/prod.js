@@ -11,15 +11,25 @@
 // 0.26 (21_brands.sql): бренд — из списка (или новый), название — без бренда; полное имя
 // (бренд + название) собирает база. pH — число, диапазон «12–14» или «нейтральный» (neutral).
 // Код из формы убран в строку «адрес: … · изменить» — собирается из бренда и названия.
+// 0.36 (решено с пользователем 20.12, нужен 26_entry.sql): ОДНА ФОРМА ВНЕСЕНИЯ В ДВУХ РЕЖИМАХ.
+//   * друг (и любой участник) — #/cat/propose: та же карточка, всё по желанию, кроме названия и «для чего»
+//     словами; + функции чипами; уходит ЗАЯВКОЙ «новое средство» (payload v2 — форма целиком), письмо
+//     редакторам (notify). Своя заявка на рассмотрении правится там же: #/cat/propose/<№>;
+//   * редактор — #/cat/new/<№>: «Проверить и внести» — паспорт заполнен из заявки; «Внести» = save_product
+//     с request_id: заявка сама «принято», у средства — «по заявке №N · автор», автору — письмо;
+//   * «в процессе» — ещё пропорция производителя (у RTU — «не применимо» сама) и источник;
+//   * «проверено» руками больше не ставится — это сверка с производителем (checked_*), только показ.
 
-import { NA_FIELDS, fieldState, naOf } from './gaps.js';
+import { NA_FIELDS, fieldState, naOf, isRtu } from './gaps.js';
+import { notify } from './notify.js';
+import { setReqFlash } from './req.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FORMS = ['Концентрат', 'Готов к применению (RTU)'];
 const KINDS = [['нельзя', 'Нельзя'], ['осторожно', 'Осторожно']];
 
-const ctx = { sb: null, role: '', db: () => null, reload: async () => {}, targetText: () => '', go: h => { location.hash = h; } };
+const ctx = { sb: null, role: '', uid: '', db: () => null, reload: async () => {}, targetText: () => '', go: h => { location.hash = h; } };
 export function setProdCtx(c) { Object.assign(ctx, c); }
 const isEditor = () => ctx.role === 'владелец' || ctx.role === 'модератор';
 const isOwner = () => ctx.role === 'владелец';
@@ -81,27 +91,34 @@ function freeCode(base, taken) {
 }
 
 // ---------------------------------------------------------------- правка / новое
-export async function showProdEdit($view, code, reqId = null) {
+export async function showProdEdit($view, code, reqId = null, mode = '') {
   const db = ctx.db();
   const isNew = !code;
+  const propose = mode === 'propose';                // заявка «новое средство» — та же форма
   const p = isNew ? null : db.byCode.get(code);
-  const back = isNew ? '#/cat' : '#/p/' + code;
-  if (!isEditor()) { $view.innerHTML = `<a class="back" href="${back}">← ${isNew ? 'Средства' : 'Карточка'}</a><p>Править средства могут владелец и модераторы. Предложить правку — «Заявки».</p>`; return; }
+  const back = reqId ? '#/req/' + reqId : propose ? '#/req' : isNew ? '#/cat' : '#/p/' + code;
+  if (!propose && !isEditor()) { $view.innerHTML = `<a class="back" href="${back}">← ${isNew ? 'Средства' : 'Карточка'}</a><p>Вносить и править средства могут владелец и модераторы. Предложить новое средство — <a href="#/cat/propose">заполнить карточку</a> (уйдёт заявкой); правку — «Заявки».</p>`; return; }
   if (!isNew && !p) { $view.innerHTML = `<a class="back" href="#/cat">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
   if (p?.archived_at) { location.hash = '#/p/' + p.code; return; }
 
   let req = null;
   if (isNew && reqId) {
     $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
-    const { data } = await ctx.sb.from('requests').select('id, kind, payload, body').eq('id', reqId).maybeSingle();
+    const { data } = await ctx.sb.from('requests').select('id, kind, payload, body, status, author_id').eq('id', reqId).maybeSingle();
     req = data;
+    if (propose && (!req || req.author_id !== ctx.uid || req.status !== 'на рассмотрении' || req.kind !== 'новое средство')) {
+      $view.innerHTML = `<a class="back" href="#/req">← Заявки</a><p>Править можно только свою заявку «новое средство», пока она на рассмотрении.</p>`; return;
+    }
   }
+  const intake = isNew && !propose && !!req;         // «Проверить и внести»
   const pl = req?.payload || {};
+  const v2 = pl.v === 2;
   const brands = db.brands;                         // null — 21_brands.sql не запущен
   const brandById = new Map((brands || []).map(b => [b.id, b]));
   // из заявки: бренд — по имени или полному имени; нет такого — новый
-  let b0 = p?.brand_id ? brandById.get(p.brand_id) : null;
-  if (!p && brands && (pl.maker || pl.name)) {
+  let b0 = p?.brand_id ? brandById.get(p.brand_id) : v2 && pl.brand_id ? brandById.get(+pl.brand_id) || null : null;
+  if (!p && brands && !b0 && (pl.maker || pl.brand_name || pl.name)) {
+    pl.maker = pl.maker || pl.brand_name;
     b0 = brands.find(b => pl.maker && (lc(b.name) === lc(pl.maker) || lc(b.full_name) === lc(pl.maker)))
       || brands.filter(b => lc(pl.name).startsWith(lc(b.name) + ' ')).sort((a, c) => c.name.length - a.name.length)[0] || null;
   }
@@ -115,19 +132,30 @@ export async function showProdEdit($view, code, reqId = null) {
     maker_ratio: p?.maker_ratio || '', ph: phText(p),
     discontinued: !!p?.discontinued,
     description: p?.description || '', usage: p?.usage || '', safety: p?.safety || '', note: p?.note || '',
-    source: p?.source || pl.url || '', verified: !!p?.verified,
+    source: p?.source || pl.url || '',
     restr: (p?.restr || []).map(r => ({ id: r.id, kind: r.kind,
       t: r.surface_id ? 's:' + r.surface_id : r.material_id ? 'm:' + r.material_id : '',
       max: r.max_strength ? String(r.max_strength) : '', note: r.note || '' })),
     substantive: false,
     // 0.27: текст / в процессе / не применимо (gaps.js; «не применимо» — products.na, 22_not_applicable.sql)
     st: Object.fromEntries(NA_FIELDS.map(x => [x.k, p ? fieldState(p, x.k) : 'wip'])),
+    fns: [], body: propose && req ? req.body || '' : '',
   };
+  if (v2) Object.assign(f, {                         // заявка 0.36 — форма целиком
+    brandFull: pl.brand_full ?? f.brandFull, title: pl.title ?? f.title, form: pl.form || f.form,
+    dilutable: pl.dilutable ?? f.dilutable, maker_ratio: pl.maker_ratio || '', ph: pl.ph || '',
+    discontinued: !!pl.discontinued, description: pl.description || '', usage: pl.usage || '', safety: pl.safety || '',
+    note: pl.note || '', source: pl.source || '',
+    restr: (pl.restr || []).map(r => ({ id: null, kind: r.kind || 'нельзя', t: r.t || '', max: r.max || '', note: r.note || '' })),
+    st: { ...f.st, ...Object.fromEntries(Object.entries(pl.st || {}).filter(([k]) => NA_FIELDS.some(x => x.k === k))) },
+    fns: Array.isArray(pl.functions) ? pl.functions : [],
+  });
+  if (isNew && f.st.maker_ratio === 'wip' && isRtu(f) && !f.maker_ratio) f.st.maker_ratio = 'na';
   const hasNa = (p && 'na' in p) || db.list.some(x => 'na' in x);
   const taken = new Set(db.list.map(x => x.code));
   const brandName = () => f.brand === 'new' ? f.newBrand.trim() : brandById.get(+f.brand)?.name || '';
   const fullName = () => [brandName(), f.title.trim()].filter(Boolean).join(' ');
-  if (isNew) f.code = freeCode(slug(fullName()), taken);
+  if (isNew && !propose) f.code = freeCode(slug(fullName()), taken);
   const snap = () => JSON.stringify({ ...f, codeTouched: 0, substantive: 0 });
   const start = snap();
   dirty = () => snap() !== start;
@@ -156,10 +184,11 @@ export async function showProdEdit($view, code, reqId = null) {
       <span class="seg st" data-st="${k}">${opts.map(([v, t]) => `<button type="button" data-v="${v}" class="${f.st[k] === v ? 'on' : ''}">${t}</button>`).join('')}</span></div>`;
   }
   $view.innerHTML = `
-    <a class="back" href="${back}">← ${isNew ? 'Средства' : esc(p.name)}</a>
+    <a class="back" href="${back}">← ${propose ? (req ? 'Заявка' : 'Заявки') : intake ? 'Заявка' : isNew ? 'Средства' : esc(p.name)}</a>
     <form class="pedit prodedit" id="pf" autocomplete="off">
-      <div class="pcodebig">${isNew ? 'Новое средство' : esc(p.code) + ' <span class="muted">· код не меняется</span>'}</div>
-      ${req ? `<div class="flash">Из заявки № ${req.id}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}. После сохранения — поставьте решение в заявке.</div>` : ''}
+      <div class="pcodebig">${propose ? (req ? `Заявка № ${req.id} — новое средство` : 'Предложить новое средство') : isNew ? (intake ? 'Проверить и внести' : 'Новое средство') : esc(p.code) + ' <span class="muted">· код не меняется</span>'}</div>
+      ${propose ? `<div class="hint pintro">Та же карточка, что у средств в базе. Заполните, что знаете — остальное оставьте «в процессе»: обязательны только название и «для чего». Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом.</div>` : ''}
+      ${intake ? `<div class="flash">Заявка <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(ctx.db()?.who?.get(req.author_id) || '—')}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}${f.fns.length ? `<div class="muted small">Функции: ${esc(f.fns.join(', '))} — для «Применения» после внесения.</div>` : ''}<div class="muted small">Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.</div></div>` : ''}
       ${brands ? '' : '<div class="flash">В базе нет списка брендов — сначала запустить 21_brands.sql (SQL Editor, роль postgres). До этого средство не сохранится.</div>'}
       <div class="two">
         <div><label for="f-brand">Бренд</label>
@@ -180,15 +209,17 @@ export async function showProdEdit($view, code, reqId = null) {
       <label for="f-title">Название <span class="muted">— без бренда, как на этикетке</span></label>
       <input type="text" id="f-title" value="${esc(f.title)}" placeholder="Green Star (GS)" required>
       <div class="hint" id="f-nameh"></div>
-      ${isNew ? `<div id="f-codew" hidden>
+      ${isNew && !propose ? `<div id="f-codew" hidden>
         <label for="f-code">Адрес карточки и QR <span class="muted">— латиницей; потом не меняется</span></label>
         <input type="text" id="f-code" value="${esc(f.code)}" spellcheck="false" autocapitalize="off"></div>` : ''}
       ${hasNa ? '' : '<div class="flash">«Не применимо» у полей сохранится только после 22_not_applicable.sql (SQL Editor, роль postgres).</div>'}
       <div class="two">
         <div><label for="f-form">Форма</label><select id="f-form" class="full">${FORMS.map(x => `<option${x === f.form ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
-        <div><label for="f-ratio">Пропорция производителя</label><input type="text" id="f-ratio" value="${esc(f.maker_ratio)}" placeholder="1:5 – 1:50"></div>
+        <div></div>
       </div>
-      <div class="hint">Пропорция производителя — текстом, как на бутылке. Пропорции по зонам — в «Применении» (с карточки: «Применение» › «править»).</div>
+      ${stHead('maker_ratio', 'Пропорция производителя', 'f-ratio', 'текстом, как на бутылке')}
+      <div data-stbody="maker_ratio"${f.st.maker_ratio === 'text' ? '' : ' hidden'}><input type="text" id="f-ratio" value="${esc(f.maker_ratio)}" placeholder="1:5 – 1:50"></div>
+      <div class="hint">${propose ? 'Для чего и в какой пропорции по зонам — словами внизу и функциями.' : 'Пропорции по зонам — в «Применении» (с карточки: «Применение» › «править»).'}</div>
       ${stHead('ph', 'pH', '')}
       <div data-stbody="ph"${f.st.ph === 'text' ? '' : ' hidden'}>
         <input type="text" id="f-ph" value="${esc(f.ph)}" placeholder="12,5 · 12–14 · нейтральный" aria-label="pH">
@@ -216,17 +247,21 @@ export async function showProdEdit($view, code, reqId = null) {
       ${stHead('safety', 'Меры безопасности / СИЗ', 'f-safety', 'текст производителя целиком')}
       <div data-stbody="safety"${f.st.safety === 'text' ? '' : ' hidden'}><textarea id="f-safety" rows="2">${esc(f.safety)}</textarea></div>
       <label for="f-note">Примечание <span class="muted">— общее, видно всем на карточке</span></label><textarea id="f-note" rows="1">${esc(f.note)}</textarea>
+      ${stHead('source', 'Источник', 'f-src', 'откуда сведения: сайт или паспорт производителя, ссылка')}
+      <div data-stbody="source"${f.st.source === 'text' ? '' : ' hidden'}><input type="text" id="f-src" value="${esc(f.source)}" placeholder="https://… · паспорт производителя"></div>
+      ${p ? `<div class="hint">${p.checked_at ? `Сверено с производителем ${esc(ruDate(p.checked_at))}${p.checked_by ? ' · ' + esc(p.checked_by) : ''}${p.checked_url ? ` · <a href="${esc(p.checked_url)}" target="_blank" rel="noopener">ссылка</a>` : ''}` : 'С производителем не сверено'} — сверку ставит отчёт сверки, не форма.</div>` : ''}
 
-      <details class="more"${f.source || f.verified ? ' open' : ''}><summary>служебное — источник, проверено</summary>
-        <label for="f-src">Источник</label><input type="text" id="f-src" value="${esc(f.source)}" placeholder="паспорт производителя, ссылка">
-        <div class="covmats"><label class="check"><input type="checkbox" id="f-ver"${f.verified ? ' checked' : ''}> проверено по паспорту</label></div>
-      </details>
+      ${propose ? `<h2>Для чего</h2>
+        <label>Функции <span class="muted">— по желанию</span></label>
+        <div class="chips pfns" id="f-fns">${[...db.fn.keys()].map(c => `<button type="button" class="code${f.fns.includes(c) ? ' on' : ''}" data-fn="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)}</button>`).join('')}</div>
+        <label for="f-body">Словами <span class="muted">— обязательно: для чего, где, в какой пропорции, чем лучше того, что есть</span></label>
+        <textarea id="f-body" rows="3">${esc(f.body)}</textarea>` : ''}
 
       ${isNew ? '' : `<label class="check sub"><input type="checkbox" id="f-subst"><span>Правка по существу — дата «ред.» на печатной карточке станет сегодняшней, карточку перепечатать
         <span class="muted">(сейчас: ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'без даты'})</span></span></label>`}
 
       <div class="actions">
-        <button class="btn" type="submit" id="f-save">${isNew ? 'Внести' : 'Сохранить'}</button>
+        <button class="btn" type="submit" id="f-save">${propose ? (req ? 'Сохранить заявку' : 'Отправить заявкой') : isNew ? 'Внести' : 'Сохранить'}</button>
         <a class="btn ghost" href="${back}">Отмена</a>
         ${isNew ? '' : '<button class="btn ghost right" type="button" id="f-arch">В архив</button>'}
       </div>
@@ -238,6 +273,11 @@ export async function showProdEdit($view, code, reqId = null) {
   const bindText = (id, key) => { const t = $(id); if (t.tagName === 'TEXTAREA') fit(t); t.oninput = () => { f[key] = t.value; if (t.tagName === 'TEXTAREA') fit(t); }; };
   bindText('f-ratio', 'maker_ratio');
   bindText('f-desc', 'description'); bindText('f-usage', 'usage'); bindText('f-safety', 'safety'); bindText('f-note', 'note'); bindText('f-src', 'source');
+  function setSt(k, v) {
+    f.st[k] = v;
+    document.querySelectorAll(`#pf .seg.st[data-st="${k}"] button`).forEach(x => x.classList.toggle('on', x.dataset.v === v));
+    const body = document.querySelector(`#pf [data-stbody="${k}"]`); if (body) body.hidden = v !== 'text';
+  }
   document.querySelectorAll('#pf .seg.st').forEach(seg => seg.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     const k = seg.dataset.st, v = b.dataset.v;
@@ -257,10 +297,10 @@ export async function showProdEdit($view, code, reqId = null) {
     const dup = n && db.list.some(x => x !== p && lc(x.name) === lc(n));
     const codeBad = isNew && c && (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(c) || taken.has(c));
     const html = [
-      !brandName() ? '<span class="cwarn">Выберите бренд.</span>' : '',
+      !brandName() ? (propose ? '<span class="muted">бренд — если знаете</span>' : '<span class="cwarn">Выберите бренд.</span>') : '',
       n ? `На карточке: <b>${esc(n)}</b>` : '',
       dup ? '<span class="cwarn">такое средство уже есть</span>' : '',
-      isNew ? (c ? `адрес: <span class="${codeBad ? 'cwarn' : ''}">${esc(c)}</span>${codeBad ? (taken.has(c) ? ' — занят' : ' — только латинские строчные, цифры, дефис') : ''}` : '')
+      propose ? '' : isNew ? (c ? `адрес: <span class="${codeBad ? 'cwarn' : ''}">${esc(c)}</span>${codeBad ? (taken.has(c) ? ' — занят' : ' — только латинские строчные, цифры, дефис') : ''}` : '')
               + (c || f.codeTouched ? ` · <a href="#" id="f-codeedit">${f.codeTouched ? 'вернуть из названия' : 'изменить'}</a>` : '')
             : `адрес: ${esc(p.code)} — не меняется`,
       stripped ? `<span class="muted">бренд «${esc(stripped)}» убран из названия — он добавится сам</span>` : '',
@@ -277,7 +317,7 @@ export async function showProdEdit($view, code, reqId = null) {
     };
   }
   function recode() {
-    if (isNew && !f.codeTouched) { f.code = freeCode(slug(fullName()), taken); $('f-code').value = f.code; }
+    if (isNew && !propose && !f.codeTouched) { f.code = freeCode(slug(fullName()), taken); $('f-code').value = f.code; }
     nameHint();
   }
   // бренд в начале названия: выбран бренд — убрать его; не выбран — узнать по списку и выбрать
@@ -308,17 +348,28 @@ export async function showProdEdit($view, code, reqId = null) {
   $('f-bfull').oninput = e => { f.brandFull = e.target.value; fullHint(); };
   $('f-title').oninput = e => { f.title = e.target.value; stripped = ''; recode(); };
   $('f-title').onchange = () => tidyTitle();
-  if (isNew) $('f-code').oninput = e => { f.code = e.target.value.trim().toLowerCase(); nameHint(); };
+  if (isNew && !propose) $('f-code').oninput = e => { f.code = e.target.value.trim().toLowerCase(); nameHint(); };
   $('f-ph').oninput = e => {
     f.ph = e.target.value;
     const r = parsePh(f.ph);
     $('f-phh').innerHTML = r.err ? `<span class="cwarn">${esc(r.err)}</span>` : r.ph_neutral ? 'На карточке: pH нейтральный' : '';
   };
   if (isNew && f.title) tidyTitle(); else { nameHint(); fullHint(); }
-  $('f-form').onchange = e => { f.form = e.target.value; f.dilutable = f.form === 'Концентрат'; $('f-dil').checked = f.dilutable; };
+  $('f-form').onchange = e => {
+    f.form = e.target.value; f.dilutable = f.form === 'Концентрат'; $('f-dil').checked = f.dilutable;
+    // у RTU пропорции производителя нет: пустая «в процессе» → «не применимо» (и обратно у концентрата)
+    if (!f.maker_ratio.trim()) setSt('maker_ratio', isRtu(f) ? (f.st.maker_ratio === 'wip' ? 'na' : f.st.maker_ratio) : (f.st.maker_ratio === 'na' ? 'wip' : f.st.maker_ratio));
+  };
   $('f-dil').onchange = e => { f.dilutable = e.target.checked; };
   $('f-disc').onchange = e => { f.discontinued = e.target.checked; };
-  $('f-ver').onchange = e => { f.verified = e.target.checked; };
+  const $fns = $('f-fns');
+  if ($fns) $fns.onclick = e => {
+    const b = e.target.closest('[data-fn]'); if (!b) return;
+    const c = b.dataset.fn, on = !f.fns.includes(c);
+    f.fns = on ? [...f.fns, c] : f.fns.filter(x => x !== c);
+    b.classList.toggle('on', on);
+  };
+  if ($('f-body')) { fit($('f-body')); $('f-body').oninput = e => { f.body = e.target.value; fit(e.target); }; }
   const subst = $('f-subst');
   if (subst) subst.onchange = () => { f.substantive = subst.checked; };
 
@@ -377,6 +428,43 @@ export async function showProdEdit($view, code, reqId = null) {
     const on = k => f.st[k] === 'text';
     const ph = on('ph') ? parsePh(f.ph) : { ph: null, ph_high: null, ph_neutral: false };
     const na = NA_FIELDS.map(x => x.k).filter(k => f.st[k] === 'na');
+    const restrErr = on('restrictions') && f.restr.some(r => !r.t && !r.note.trim()) ? 'В ограничении без поверхности и материала нужны слова (или уберите строку).'
+      : on('restrictions') && f.restr.some(r => r.max.trim() && !/^[1-9]\d*$/.test(r.max.trim())) ? '«Не крепче 1:N» — N целое больше нуля.' : '';
+    const label0 = $b.textContent;
+
+    // ---- заявка: та же форма целиком → requests.payload (v2); обязательны название и «для чего»
+    if (propose) {
+      const err = !title ? 'Нет названия.'
+        : f.brand === 'new' && !f.newBrand.trim() ? 'Впишите новый бренд — или выберите «— выбрать», если не знаете.'
+        : db.list.some(x => lc(x.name) === lc(name)) ? `«${name}» уже есть в базе — заявка не нужна (правку — заявкой «правка»).`
+        : ph.err ? ph.err : restrErr
+        || (!f.body.trim() ? 'Напишите словами, для чего средство (внизу формы).' : '');
+      if (err) { $err.textContent = err; return; }
+      if (req && !dirty()) { ctx.go('#/req/' + req.id); return; }
+      const bid = f.brand && f.brand !== 'new' ? +f.brand : null;
+      const pload = {
+        v: 2, name, title, brand_id: bid, brand_name: brandName() || null, brand_full: f.brandFull.trim() || null,
+        form: f.form, dilutable: f.dilutable, maker_ratio: on('maker_ratio') ? f.maker_ratio.trim() : '', ph: on('ph') ? f.ph.trim() : '',
+        description: on('description') ? f.description.trim() : '', usage: on('usage') ? f.usage.trim() : '', safety: on('safety') ? f.safety.trim() : '',
+        note: f.note.trim(), source: on('source') ? f.source.trim() : '', discontinued: f.discontinued,
+        restr: on('restrictions') ? f.restr.filter(r => r.t || r.note.trim()).map(({ kind, t, max, note }) => ({ kind, t, max: max.trim(), note: note.trim() })) : [],
+        st: f.st, functions: f.fns,
+        ...(/^https?:\/\//i.test(f.source.trim()) ? { url: f.source.trim() } : {}),
+        maker: brandName() || null,                 // для старого показа заявки (до 0.36)
+      };
+      $b.disabled = true; $b.textContent = 'Отправляю…'; $err.textContent = '';
+      const row = { kind: 'новое средство', target_table: 'products', target_code: null, payload: pload, body: f.body.trim() };
+      const q = req ? ctx.sb.from('requests').update(row).eq('id', req.id) : ctx.sb.from('requests').insert(row);
+      const { data, error } = await q.select('id').maybeSingle();
+      if (error || !data) { $b.disabled = false; $b.textContent = label0; $err.textContent = 'Не отправилось: ' + (error?.message || 'заявку уже разобрали — откройте заново'); return; }
+      dirty = () => false;
+      let msg = req ? 'Заявка поправлена.' : 'Заявка отправлена.';
+      if (!req) { const n = await notify(ctx.sb, 'request_new', { id: data.id }); msg += ' ' + (n.ok ? (n.sent ? 'Редакторам ушло письмо.' : '') : n.msg); }
+      setReqFlash(msg);
+      ctx.go('#/req/' + data.id);
+      return;
+    }
+
     const err = !brands ? 'В базе нет списка брендов — запустить 21_brands.sql.'
       : !f.brand ? 'Выберите бренд (или «+ новый бренд…»).'
       : f.brand === 'new' && !f.newBrand.trim() ? 'Впишите новый бренд — коротко, как в названии.'
@@ -386,21 +474,20 @@ export async function showProdEdit($view, code, reqId = null) {
       : db.list.some(x => x !== p && lc(x.name) === lc(name)) ? `«${name}» уже есть в базе.`
       : ph.err ? ph.err
       : na.length && !hasNa ? '«Не применимо» сохранится только после 22_not_applicable.sql — запустить его (или выбрать «в процессе»).'
-      : on('restrictions') && f.restr.some(r => !r.t && !r.note.trim()) ? 'В ограничении без поверхности и материала нужны слова (или уберите строку).'
-      : on('restrictions') && f.restr.some(r => r.max.trim() && !/^[1-9]\d*$/.test(r.max.trim())) ? '«Не крепче 1:N» — N целое больше нуля.'
-      : '';
+      : restrErr;
     if (err) { $err.textContent = err; return; }
     if (!isNew && !dirty()) { location.hash = back; return; }
     $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
     const payload = {
-      title, form: f.form, dilutable: f.dilutable, maker_ratio: f.maker_ratio,
+      title, form: f.form, dilutable: f.dilutable, maker_ratio: on('maker_ratio') ? f.maker_ratio : '',
       ph: ph.ph, ph_high: ph.ph_high, ph_neutral: ph.ph_neutral,
       ...(f.brand === 'new' ? { brand: { name: f.newBrand.trim(), full_name: f.brandFull.trim() || null } }
         : { brand_id: +f.brand, brand_full_name: f.brandFull.trim() }),
       description: on('description') ? f.description : '', usage: on('usage') ? f.usage : '', safety: on('safety') ? f.safety : '',
-      note: f.note, source: f.source, verified: f.verified,
+      note: f.note, source: on('source') ? f.source : '',
       discontinued: f.discontinued, substantive: f.substantive,
       ...(hasNa ? { na } : {}),
+      ...(intake ? { request_id: req.id } : {}),
       restrictions: (on('restrictions') ? f.restr : []).map(r => {
         const [k, id] = r.t ? r.t.split(':') : ['', ''];
         return { id: r.id, kind: r.kind, surface_id: k === 's' ? +id : null, material_id: k === 'm' ? +id : null,
@@ -410,15 +497,22 @@ export async function showProdEdit($view, code, reqId = null) {
     if (isNew) payload.code = f.code.trim(); else { payload.id = p.id; payload.updated_at = p.updated_at; }
     const { data, error } = await ctx.sb.rpc('save_product', { p: payload });
     if (error) {
-      $b.disabled = false; $b.textContent = isNew ? 'Внести' : 'Сохранить';
+      $b.disabled = false; $b.textContent = label0;
       $err.textContent = /save_product|function .* does not exist|schema cache/i.test(error.message)
         ? 'В базе нет функции сохранения — запустить 21_brands.sql.'
-        : /^Нет названия/.test(error.message) ? 'В базе ещё старая функция сохранения (до 21) — запустить 21_brands.sql.' : error.message;
+        : /^Нет названия/.test(error.message) ? 'В базе ещё старая функция сохранения (до 21) — запустить 21_brands.sql.'
+        : /Не применимо.*бывает у/i.test(error.message) || /products_na_check/.test(error.message)
+          ? '«Не применимо» у пропорции производителя и источника — после 26_entry.sql (SQL Editor, роль postgres).' : error.message;
       return;
     }
     dirty = () => false;
     await ctx.reload();
-    flash = isNew ? `Внесено.${req ? ` <a href="#/req/${req.id}">Заявка № ${req.id}</a> — поставьте решение.` : ` Теперь «Применение» по зонам: <a href="#/p/${data.code}/apps">заполнить</a>.`}` : 'Сохранено.';
+    if (intake) {
+      if (data.request_id) {
+        const n = await notify(ctx.sb, 'request_decided', { id: req.id });
+        flash = `Внесено по заявке <a href="#/req/${req.id}">№ ${req.id}</a> — она «принято»${n.ok && n.sent ? ', автору ушло письмо' : ''}.${n.ok ? '' : ' ' + esc(n.msg)} Теперь «Применение»: <a href="#/p/${data.code}/apps">заполнить</a>.`;
+      } else flash = `Внесено. В базе ещё нет 26_entry.sql — <a href="#/req/${req.id}">заявку № ${req.id}</a> закройте руками.`;
+    } else flash = isNew ? `Внесено. Теперь «Применение» по зонам: <a href="#/p/${data.code}/apps">заполнить</a>.` : 'Сохранено.';
     ctx.go('#/p/' + data.code);
   };
 
