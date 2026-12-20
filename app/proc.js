@@ -12,6 +12,7 @@ import { strHtml } from './strength.js';
 import { procGaps, todoHtml, todoLine, procWhy } from './gaps.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
+import { mountPracticeRefs } from './practice.js';   // 0.44
 // 0.39 (29_forms.sql, пользователь 20.12): ОДНА ФОРМА В ДВУХ РЕЖИМАХ, как у средства (0.36).
 //   * друг (и любой участник) — #/proc/propose: та же форма, обязательны название и «словами: зачем»;
 //     статуса и «по существу» нет; уходит ЗАЯВКОЙ «новая процедура» (payload v2 — форма целиком), письмо редакторам;
@@ -234,11 +235,13 @@ export function showProcCard($view, db, code) {
       ${p.archived_at && isOwner() ? '<button class="btn ghost danger" type="button" id="del">Удалить навсегда</button>' : ''}
     </div>
     <div class="err" id="perr"></div>
+    <div class="no-print prrefs" id="pr-pract"></div>
     <nav class="pnav no-print">
       ${prev ? `<a href="#/proc/${prev.code}">← ${esc(prev.code)} ${esc(prev.name)}</a>` : '<span></span>'}
       ${next ? `<a href="#/proc/${next.code}">${esc(next.code)} ${esc(next.name)} →</a>` : '<span></span>'}
     </nav>`;
   window.wwdcPrintName = window.wwdcPrintFile?.(p.code, p.changed_on);   // WWDC_<ред.>_P21
+  mountPracticeRefs(document.getElementById('pr-pract'), 'procedure_id', p.id);   // 0.44
   const $err = document.getElementById('perr');
   const un = document.getElementById('unarch');
   if (un) un.onclick = async () => {

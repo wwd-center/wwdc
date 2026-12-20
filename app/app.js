@@ -30,6 +30,8 @@
 // 0.42: бренд у инструмента, как у средства — обязателен (нужен 31_equipment_brands.sql).
 // 0.43: «Докупить» и заказы (buy.js, #/buy — «Гараж › Докупить»): список с полки и руками, галочки, три раскладки,
 //       заказы по магазинам; на «Полке» — «−1» (нужен 33_orders.sql).
+// 0.44: «Практика» (practice.js, #/practice — «Знания › Практика»): записи, дополнения, метки, связи со средством /
+//       инструментом / процедурой и показ в их карточках; перенос документа «Практика WWDC» (нужен 34_practice.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -55,6 +57,7 @@ import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
 import { notify } from './notify.js';     // 0.36: письма (серверная функция notify)
 import { showHelp, mountFirstSteps, setHelpCtx } from './help.js';   // 0.38
 import { showBuy, showOrder, setBuyCtx, buyCanLeave } from './buy.js';   // 0.43
+import { showPracticeList, showPracticeCard, showPracticeEdit, setPracticeCtx, practiceCanLeave, mountPracticeRefs } from './practice.js';   // 0.44
 import { showEqList, showEqCard, showEqEdit, showEqPropose, showEqIntake, mountEqShelf, setEqCtx, eqCanLeave } from './eq.js';   // 0.41
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
@@ -107,7 +110,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave() || !buyCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave() || !buyCanLeave() || !practiceCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -199,6 +202,8 @@ async function enter() {
   setEqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadCatalog,   // 0.42: и список брендов
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setBuyCtx({ sb: st.sb, all, uid: st.user.id, db: () => st.db, reloadShelf,   // 0.43
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setPracticeCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db,   // 0.44
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setHelpCtx({ sb: st.sb, user: () => st.user, me, db: () => st.db, fnOrder: FN_ORDER,
     onUser: u => { st.user = u; setMembersCtx({ user: u }); } });
@@ -475,7 +480,7 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const sect = /^\/practice(\/|$)/.test(h) ? 'practice' : /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
@@ -499,6 +504,14 @@ function route() {
   if (sect === 'buy') {                                             // 0.43: «Докупить» и заказы
     const bo = h.match(/^\/buy\/o\/(\d+)\/?$/);
     return bo ? showOrder($v, +bo[1]) : showBuy($v);
+  }
+  if (sect === 'practice') {                                        // 0.44: «Практика»
+    const pn = h.match(/^\/practice\/new(?:\/([per])(\d+))?\/?$/);
+    if (pn) return showPracticeEdit($v, null, pn[1] ? { k: pn[1], id: +pn[2] } : null);
+    const pc = h.match(/^\/practice\/(\d+)(\/edit)?\/?$/);
+    if (pc && pc[2]) return showPracticeEdit($v, +pc[1]);
+    if (pc) return showPracticeCard($v, +pc[1]);
+    return showPracticeList($v);
   }
   if (sect === 'eq') {                                              // 0.41: инструменты
     const ep = h.match(/^\/eq\/propose(?:\/(\d+))?\/?$/);
@@ -584,7 +597,7 @@ const NAV = [
     ['shelf', '#/shelf', 'Полка'], ['wall', '#/wall', 'Стена'], ['buy', '#/buy', 'Докупить']] },
   { k: 'base', t: 'База', items: [['catalog', '#/cat', 'Средства'], ['eq', '#/eq', 'Инструменты'], ['proc', '#/proc', 'Процедуры'], ['pick', '#/pick', 'Подбор']] },
   { k: 'kb', t: 'Знания', items: [['kb', '#/kb', 'Производители'], ['kb-shops', '#/kb/shops', 'Магазины'], ['kb-prices', '#/kb/prices', 'Цены'],
-    ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
+    ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['practice', '#/practice', 'Практика'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
   { k: 'club', t: 'Клуб', items: [['req', '#/req', 'Заявки'], ['help', '#/help', 'Помощь'], ['members', '#/members', 'Участники', 'owner']] },
 ];
 let navRole = '', navKey = '', reqN = null;
@@ -773,6 +786,7 @@ function showCard(code) {
         : `<h2>Применение${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">добавить</a>` : ''}</h2><div class="text state">в процессе</div>`}
       ${p.procs?.length ? `<h2>Процедуры</h2><ul class="eq">${p.procs.map(x =>
         `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${esc(x.name)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}
+      <div class="no-print" id="practbox"></div>
       ${textSec('description', 'Описание')}
       ${textSec('usage', 'Способ применения')}
       ${textSec('safety', 'Меры безопасности')}
@@ -789,6 +803,7 @@ function showCard(code) {
   mountShelfEditor(document.getElementById('shelfbox'), p);
   mountReviews(document.getElementById('revbox'), p);
   mountPrices(document.getElementById('pricebox'), p);
+  mountPracticeRefs(document.getElementById('practbox'), 'product_id', p.id);   // 0.44
   bindCardActions(p, document.getElementById('p-err'));
   window.scrollTo(0, 0);
 }

@@ -875,3 +875,25 @@ ul.buyfind li { display: flex; justify-content: space-between; gap: 12px; paddin
 .buyorder h1 a { text-decoration: none; }
 .buyol .bqty button { font-size: 18px; padding: 0 6px; }
 @media (max-width: 560px) { ul.buyl > li { grid-template-columns: 26px 1fr; } ul.buyl .bpr { grid-column: 2; grid-row: auto; text-align: left; } ul.buyl .ss, ul.buyl .sn, ul.buyl .sb { grid-column: 2; } }
+
+/* 0.44: «Практика» (practice.js) */
+.prlead { margin: -4px 0 12px; font-size: 14px; }
+.prlist .prsnip { color: var(--muted); font-size: 14px; margin: 2px 0 4px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.prcard .prmeta { font-size: 13px; margin: 2px 0 8px; }
+.prcard .prtags { margin: 6px 0 4px; }
+.prcard .prtags .code { cursor: pointer; }
+.prcard .prlinks { font-size: 14px; color: var(--muted); margin: 6px 0; }
+.prcard .prlinks a { color: var(--fg); text-decoration: none; border-bottom: 1px solid #555; }
+.prtext { line-height: 1.5; overflow-wrap: anywhere; }
+.prtext a { color: var(--fg); }
+.prbody { margin-top: 14px; }
+.pradd { border-left: 2px solid #333; padding: 2px 0 2px 12px; margin: 0 0 16px; }
+.pradd .prmeta { margin: 0 0 4px; }
+.pradd .practs { margin-top: 4px; display: flex; gap: 14px; font-size: 13px; }
+.pradd .pedit textarea { width: 100%; }
+.prform .prlsel { display: flex; flex-wrap: wrap; gap: 8px; }
+.prform .prlsel select { flex: 1 1 200px; min-width: 0; }
+.prform #pr-tin { max-width: 320px; }
+@media print { .pradd .practs, #pr-addf { display: none; } }
+.prrefs h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 28px 0 8px; font-weight: 600; }
+.prpage h1.ph { font-size: 26px; margin: 4px 0 14px; }

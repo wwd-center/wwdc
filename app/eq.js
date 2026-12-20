@@ -17,6 +17,7 @@
 import { mountPrices } from './kb.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
+import { mountPracticeRefs } from './practice.js';   // 0.44
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -186,11 +187,13 @@ export async function showEqCard($v, id) {
         e.group.some(m => m.state === 'хочу') ? ` · хотят: ${e.group.filter(m => m.state === 'хочу').map(m => esc(m.who)).join(', ')}` : ''}</div>` : ''}
       ${e.prods.length ? `<h2>Со средствами</h2><ul class="eq">${e.prods.map(p => `<li><a href="#/p/${esc(p.code)}">${esc(p.name)}</a></li>`).join('')}</ul>` : ''}
       ${e.procs.length ? `<h2>В процедурах</h2><ul class="eq">${e.procs.map(p => `<li><a href="#/proc/${esc(p.code)}">${esc(p.code)}</a> ${esc(p.name)}</li>`).join('')}</ul>` : ''}
+      <div id="eq-pract"></div>
       <h2>Где купить <a class="h2link" href="#/kb/prices">все цены</a></h2><div id="eq-prices"></div>
     </article>`;
   flash = '';
   mountMine($v.querySelector('#eq-my'), e, d.has30, () => showEqCard($v, id));
   mountPrices($v.querySelector('#eq-prices'), { id: e.id, name: e.name, eq: true });
+  mountPracticeRefs($v.querySelector('#eq-pract'), 'equipment_id', e.id);   // 0.44
   const $err = $v.querySelector('#eq-err');
   const $arch = $v.querySelector('#eq-arch');
   if ($arch) $arch.onclick = async () => {
