@@ -187,7 +187,7 @@ async function enter() {
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setMyCtx({ sb: st.sb, uid: st.user.id, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
-  setKbCtx({ sb: st.sb, all, role: me.role, db: () => st.db,
+  setKbCtx({ sb: st.sb, all, role: me.role, db: () => st.db, reloadCatalog,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setHelpCtx({ sb: st.sb, user: () => st.user, me, db: () => st.db, fnOrder: FN_ORDER,
     onUser: u => { st.user = u; setMembersCtx({ user: u }); } });
@@ -468,7 +468,8 @@ function route() {
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
-  const kbSub = (h.match(/^\/kb\/(shops|channels|prices)/) || [])[1];
+  const kbCard = h.match(/^\/kb\/([bsc])\/(\d+)\/?$/);                 // 0.40: карточка производителя / магазина / канала
+  const kbSub = kbCard ? { b: '', s: 'shops', c: 'channels' }[kbCard[1]] : (h.match(/^\/kb\/(shops|channels|prices)/) || [])[1];
   markNav(sect === 'kb' && kbSub ? 'kb-' + kbSub : sect);
   leaveWall();
   window.wwdcPrintName = null;
@@ -480,7 +481,7 @@ function route() {
   if (sect === 'home') return showHome();
   if (sect === 'members') return showMembers($v);
   if (sect === 'help') return showHelp($v, (h.match(/^\/help\/([a-z]+)/) || [])[1] || '');
-  if (sect === 'kb') return showKb($v, (h.match(/^\/kb\/(shops|channels|prices)/) || [])[1] || '');
+  if (sect === 'kb') return showKb($v, kbSub || '', kbCard ? { k: kbCard[1], id: +kbCard[2] } : null);
   if (sect === 'me') { showProfile($v); mountMyList($v.querySelector('.mbpage') || $v); return; }
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') return showShelf($v);

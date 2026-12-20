@@ -13,6 +13,12 @@
 // Решено Claude по умолчанию: удалить канал — только владелец (как всё общее); магазин и бренд
 // из «Знаний» не удаляются (на них держатся цены, средства, заказы); «интересное» и цены убирают
 // и модераторы (права — в 24); ссылка без http(s):// получает https:// сама.
+// 0.40 (пользователь 20.12): у производителя, магазина, канала — КАРТОЧКА (#/kb/b|s|c/<id>): в списке
+// название ведёт в карточку, сайт — значком-глобусом рядом с названием; в карточке — адрес сайта текстом,
+// заметка, средства бренда / цены магазина, «интересное», «Править». Название производителя правится
+// (имена его средств база пересоберёт сама; коды и QR те же). «Интересное»: одна запись — одна вещь,
+// одна ссылка; записей сколько угодно; текст многострочный, можно только ссылку; после «Добавить»
+// форма открывается снова — следующая запись.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => { if (!d) return ''; const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ru-RU', { timeZone: 'Europe/Riga' }); };
@@ -24,6 +30,11 @@ const okUrl = s => !s || /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(s);
 const KINDS = ['YouTube', 'сайт', 'прочее'];
 const STOCK = ['есть', 'нет сейчас', 'нет вообще'];
 const SECT = [['', 'Производители'], ['shops', 'Магазины'], ['channels', 'Каналы и сайты'], ['prices', 'Цены']];
+const CARD = { b: ['brand', '', 'brands'], s: ['shop', 'shops', 'sups'], c: ['channel', 'channels', 'chans'] };   // буква адреса → вид, раздел, данные
+const LETTER = { brand: 'b', shop: 's', channel: 'c' };
+const FIELD = { brand: 'brand_id', shop: 'supplier_id', channel: 'channel_id' };
+// значок «сайт» — глобус тонкой линией (рисунок Lucide «globe», ISC), цвет — как у текста
+const GLOBE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>';
 
 export function volText(v, unit) {
   if (v == null) return '';
@@ -89,13 +100,13 @@ function priceRow(r, label, canEdit) {
 // ---------------------------------------------------------------- страница «Знания»
 let state = null;           // { data, sect, open: {kind,id} | null, filter }
 
-export async function showKb($v, sect = '') {
+export async function showKb($v, sect = '', card = null) {
   dirty = () => false;
   $v.innerHTML = '<p class="muted pad">Загрузка…</p>';
   let data;
   try { data = await load(); }
   catch (e) { $v.innerHTML = `<div class="notice"><h2>Не загрузилось</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
-  state = { data, sect, filter: state?.filter || 'all' };
+  state = { data, sect: card ? CARD[card.k][1] : sect, card, filter: state?.filter || 'all', open: state?.open };
   draw($v);
 }
 
@@ -107,6 +118,19 @@ function draw($v, msg = '') {
     prices: (ctx.db()?.list || []).filter(p => !p.archived_at).length };
   // 0.34: разделы «Знаний» — второй строкой шапки (app.js, NAV); здесь — заголовок раздела с числом
   const title = (SECT.find(([k]) => k === sect) || SECT[0])[1];
+  if (state.card) {
+    const [kind, , key] = CARD[state.card.k];
+    const row = data[key].find(x => x.id === state.card.id);
+    $v.innerHTML = `<div class="kb">
+      <a class="back" href="#/kb${sect ? '/' + sect : ''}">← ${title}</a>
+      ${!data.has24 ? `<div class="cwarn">В базе ещё нет «Знаний»: запустить <b>24_knowledge.sql</b>.</div>` : ''}
+      ${msg ? `<div class="flash">${msg}</div>` : ''}
+      ${row ? cardHtml(kind, row, ed) : '<p>Такой записи нет (удалена?).</p>'}
+      <div class="err" id="kb-err"></div>
+    </div>`;
+    bind($v);
+    return;
+  }
   const body = sect === 'shops' ? shopsHtml(ed) : sect === 'channels' ? channelsHtml(ed) : sect === 'prices' ? pricesHtml(ed) : brandsHtml(ed);
   $v.innerHTML = `<div class="kb">
     <h1 class="ph">${title} <span class="muted">· ${counts[sect]}</span></h1>
@@ -122,13 +146,19 @@ function draw($v, msg = '') {
 function linksHtml(field, id, ed) {
   const rows = state.data.links.filter(l => l[field] === id).sort((a, b) => a.id - b.id);
   return `<ul class="kb-links">${rows.map(l => `<li>
-      <span>${esc(l.body)}</span>${l.url ? ` — <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(shortUrl(l.url))}</a>` : ''}
+      ${l.url && l.body === shortUrl(l.url) ? '' : `<span class="kb-lb">${esc(l.body)}</span>`}${l.url ? `${l.body === shortUrl(l.url) ? '' : ' — '}<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(shortUrl(l.url))}</a>` : ''}
       ${ed ? `<button type="button" class="link kb-ldel" data-lid="${l.id}" title="убрать">✕</button>` : ''}</li>`).join('')}</ul>
     ${ed ? `<button type="button" class="link kb-ladd" data-f="${field}" data-id="${id}">+ интересное</button>` : ''}
     <div class="kb-slot" data-slot="l-${field}-${id}"></div>`;
 }
 const shortUrl = u => String(u).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '').slice(0, 60);
 const nameLink = (name, url) => url ? `<a class="kb-n" href="${esc(url)}" target="_blank" rel="noopener">${esc(name)}</a>` : `<span class="kb-n">${esc(name)}</span>`;
+// 0.40: название → карточка; сайт — значком рядом
+const web = url => url ? `<a class="kb-web" href="${esc(url)}" target="_blank" rel="noopener" title="сайт: ${esc(shortUrl(url))}" aria-label="сайт">${GLOBE}</a>` : '';
+const entryLink = (kind, row, cls = 'kb-n') => row
+  ? `<a class="${cls}" href="#/kb/${LETTER[kind]}/${row.id}">${esc(row.name)}</a>${web(row.url)}` : '<span class="kb-n">—</span>';
+const nLinks = (kind, id) => state.data.links.filter(l => l[FIELD[kind]] === id).length;
+const linksMeta = (kind, id) => { const n = state.data.has24 ? nLinks(kind, id) : 0; return n ? `<span class="muted">· интересное: ${n}</span>` : ''; };
 
 function brandsHtml(ed) {
   const prods = ctx.db()?.list || [];
@@ -137,13 +167,9 @@ function brandsHtml(ed) {
     <ul class="kb-list">${list.map(b => {
       const n = prods.filter(p => p.brand_id === b.id && !p.archived_at).length;
       return `<li class="kb-e" id="kb-b${b.id}">
-        <div class="kb-h">${nameLink(b.name, b.url)}${b.full_name ? ` <span class="muted">${esc(b.full_name)}</span>` : ''}
-          <span class="muted">· ${n ? `<a href="#/cat" data-q="${esc(b.name)}" class="kb-cat">средств в базе: ${n}</a>` : 'в базе средств нет'}</span>
-          ${!b.url ? '<span class="muted">· сайт не указан</span>' : ''}
-          ${ed ? `<button type="button" class="link kb-ed" data-kind="brand" data-id="${b.id}">править</button>` : ''}</div>
-        ${b.note ? `<div class="text kb-note">${esc(b.note)}</div>` : ''}
-        <div class="kb-slot" data-slot="e-brand-${b.id}"></div>
-        ${state.data.has24 ? linksHtml('brand_id', b.id, ed) : ''}
+        <div class="kb-h">${entryLink('brand', b)}
+          <span class="muted">· ${n ? `средств в базе: ${n}` : 'в базе средств нет'}</span>
+          ${!b.url ? '<span class="muted">· сайт не указан</span>' : ''}${linksMeta('brand', b.id)}</div>
       </li>`; }).join('')}</ul>`;
 }
 
@@ -156,18 +182,9 @@ function shopsHtml(ed) {
       const pr = state.data.prices.filter(r => r.supplier_id === s.id && prods.has(r.product_id))
         .sort((a, b) => prods.get(a.product_id).name.localeCompare(prods.get(b.product_id).name, 'ru'));
       return `<li class="kb-e" id="kb-s${s.id}">
-        <div class="kb-h">${nameLink(s.name, s.url)}
-          ${s.free_shipping_from != null ? `<span class="muted">· бесплатная доставка от ${esc(eur(s.free_shipping_from))}</span>` : ''}
-          ${ed ? `<button type="button" class="link kb-ed" data-kind="shop" data-id="${s.id}">править</button>` : ''}</div>
-        ${s.contact ? `<div class="muted kb-note">${esc(s.contact)}</div>` : ''}
-        ${s.note ? `<div class="text kb-note">${esc(s.note)}</div>` : ''}
-        <div class="kb-slot" data-slot="e-shop-${s.id}"></div>
-        <details class="kb-det"${state.open === 's' + s.id ? ' open' : ''} data-open="s${s.id}"><summary>Цены · ${pr.length}</summary>
-          <ul class="kb-prices">${pr.map(r => priceRow(r, `<a href="#/p/${esc(prods.get(r.product_id).code)}">${esc(prods.get(r.product_id).name)}</a>`, state.pe)).join('')}</ul>
-          ${state.pe ? `<button type="button" class="link kb-padd" data-sup="${s.id}">+ цена</button>` : ''}
-          <div class="kb-slot" data-slot="p-s${s.id}"></div>
-        </details>
-        ${state.data.has24 ? linksHtml('supplier_id', s.id, ed) : ''}
+        <div class="kb-h">${entryLink('shop', s)}
+          <span class="muted">· цен: ${pr.length}</span>
+          ${s.free_shipping_from != null ? `<span class="muted">· бесплатная доставка от ${esc(eur(s.free_shipping_from))}</span>` : ''}${linksMeta('shop', s.id)}</div>
       </li>`; }).join('')}</ul>`;
 }
 
@@ -176,12 +193,38 @@ function channelsHtml(ed) {
   return `${ed ? '<div class="kb-top"><button type="button" class="btn ghost small" id="kb-new" data-kind="channel">+ канал или сайт</button><div class="kb-slot" data-slot="new"></div></div>' : ''}
     ${list.length ? '' : `<p class="muted">${state.data.has24 ? 'Каналов и сайтов пока нет.' : ''}</p>`}
     <ul class="kb-list">${list.map(c => `<li class="kb-e" id="kb-c${c.id}">
-        <div class="kb-h"><span class="badge muted-b">${esc(c.kind)}</span>${nameLink(c.name, c.url)}
-          ${ed ? `<button type="button" class="link kb-ed" data-kind="channel" data-id="${c.id}">править</button>` : ''}</div>
-        ${c.note ? `<div class="text kb-note">${esc(c.note)}</div>` : ''}
-        <div class="kb-slot" data-slot="e-channel-${c.id}"></div>
-        ${linksHtml('channel_id', c.id, ed)}
+        <div class="kb-h"><span class="badge muted-b">${esc(c.kind)}</span>${entryLink('channel', c)}${linksMeta('channel', c.id)}</div>
       </li>`).join('')}</ul>`;
+}
+
+// ---------------------------------------------------------------- карточка (0.40)
+function cardHtml(kind, row, ed) {
+  const L = LETTER[kind];
+  let body = '';
+  if (kind === 'brand') {
+    const ps = (ctx.db()?.list || []).filter(p => p.brand_id === row.id && !p.archived_at).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    body = `<h2>Средства в базе · ${ps.length}</h2>${ps.length ? `<ul class="kb-plist">${ps.map(p => `<li><a href="#/p/${esc(p.code)}">${esc(p.name)}</a></li>`).join('')}</ul>` : '<p class="muted">Нет.</p>'}`;
+  }
+  if (kind === 'shop') {
+    const prods = new Map((ctx.db()?.list || []).map(p => [p.id, p]));
+    const pr = state.data.prices.filter(r => r.supplier_id === row.id && prods.has(r.product_id))
+      .sort((a, b) => prods.get(a.product_id).name.localeCompare(prods.get(b.product_id).name, 'ru'));
+    body = `${row.free_shipping_from != null ? `<div class="kb-note">Бесплатная доставка от ${esc(eur(row.free_shipping_from))}</div>` : ''}
+      ${row.contact ? `<div class="muted kb-note">${esc(row.contact)}</div>` : ''}
+      <div class="kb-e kb-cprices"><h2>Цены · ${pr.length}</h2>
+        <ul class="kb-prices">${pr.map(r => priceRow(r, `<a href="#/p/${esc(prods.get(r.product_id).code)}">${esc(prods.get(r.product_id).name)}</a>`, state.pe)).join('')}</ul>
+        ${state.pe ? `<button type="button" class="link kb-padd" data-sup="${row.id}">+ цена</button>` : ''}
+        <div class="kb-slot" data-slot="p-s${row.id}"></div></div>`;
+  }
+  return `<article class="kb-card" id="kb-${L}${row.id}">
+    <h1 class="ph">${kind === 'channel' ? `<span class="badge muted-b">${esc(row.kind)}</span> ` : ''}${esc(row.name)}</h1>
+    <div class="kb-site">${row.url ? `<a href="${esc(row.url)}" target="_blank" rel="noopener">${GLOBE} ${esc(shortUrl(row.url))}</a>` : '<span class="muted">сайт не указан</span>'}</div>
+    ${row.note ? `<div class="text kb-note">${esc(row.note)}</div>` : ''}
+    ${ed ? `<div class="actions"><button type="button" class="btn ghost small kb-ed" data-kind="${kind}" data-id="${row.id}">Править</button></div>` : ''}
+    <div class="kb-slot" data-slot="e-${kind}-${row.id}"></div>
+    ${body}
+    ${state.data.has24 ? `<h2>Интересное · ${nLinks(kind, row.id)}</h2>${linksHtml(FIELD[kind], row.id, ed)}` : ''}
+  </article>`;
 }
 
 function pricesHtml(ed) {
@@ -200,7 +243,7 @@ function pricesHtml(ed) {
       const rows = sortPrices(by.get(p.id) || [], supName);
       return `<li class="kb-e">
         <div class="kb-h"><a class="kb-n" href="#/p/${esc(p.code)}">${esc(p.name)}</a></div>
-        ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, nameLink(supName(r), sup.get(r.supplier_id)?.url), state.pe)).join('')}</ul>`
+        ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, entryLink('shop', sup.get(r.supplier_id), ''), state.pe)).join('')}</ul>`
           : '<div class="muted kb-note">цены нет</div>'}
         ${state.pe ? `<button type="button" class="link kb-padd" data-prod="${p.id}">+ цена</button>` : ''}
         <div class="kb-slot" data-slot="p-p${p.id}"></div>
@@ -212,7 +255,11 @@ function bind($v) {
   const $err = $v.querySelector('#kb-err');
   const slot = k => $v.querySelector(`[data-slot="${k}"]`);
   const busy = () => { if (dirty()) { $err.textContent = 'Сначала сохраните или отмените открытую правку.'; return true; } $err.textContent = ''; return false; };
-  const after = async msg => { dirty = () => false; try { state.data = await load(); } catch (e) { $err.textContent = e.message; return; } draw($v, msg); };
+  const after = async (msg, reopen = null) => {
+    dirty = () => false; try { state.data = await load(); } catch (e) { $err.textContent = e.message; return; }
+    draw($v, msg);
+    if (reopen) { const b = $v.querySelector(`.kb-ladd[data-f="${reopen.f}"][data-id="${reopen.id}"]`); b?.click(); }   // следующая запись
+  };
 
   $v.querySelectorAll('[data-flt]').forEach(b => b.onclick = () => { state.filter = b.dataset.flt; draw($v); });
   $v.querySelectorAll('details[data-open]').forEach(d => d.ontoggle = () => { if (d.open) state.open = d.dataset.open; else if (state.open === d.dataset.open) state.open = null; });
@@ -232,7 +279,7 @@ function bind($v) {
   });
   $v.querySelectorAll('.kb-ldel').forEach(b => b.onclick = async () => {
     const l = state.data.links.find(x => x.id === +b.dataset.lid);
-    if (!confirm(`Убрать «${l.body}»?`)) return;
+    if (!confirm(`Убрать «${l.body.slice(0, 80)}»?`)) return;
     const { data, error } = await ctx.sb.from('kb_links').delete().eq('id', l.id).select('id');
     if (error || !data?.length) { $err.textContent = 'Не убралось: ' + (error?.message || 'база не дала'); return; }
     after('Убрано.');
@@ -264,7 +311,7 @@ function entryForm($slot, kind, row, after) {
   $slot.innerHTML = `<form class="pedit cform kb-form" autocomplete="off">
     <h2>${title}</h2>
     ${kind === 'channel' ? `<label>Вид</label><div class="seg" id="f-kind">${KINDS.map(k => `<button type="button" data-k="${k}"${(row?.kind || 'YouTube') === k ? ' class="on"' : ''}>${k}</button>`).join('')}</div>` : ''}
-    ${kind !== 'brand' || isNew ? `<label for="f-name">Название${kind === 'brand' ? ' <span class="muted">— полностью, как пишет производитель; встанет в начало имени его средств</span>' : ''}</label><input type="text" id="f-name" maxlength="${kind === 'brand' ? 40 : 120}" value="${esc(row?.name || '')}" placeholder="${kind === 'brand' ? 'Auto Finesse' : kind === 'shop' ? 'CarCare.lv' : 'Pan The Organizer'}">` : `<label>Название</label><div>${esc(row.name)} <span class="muted">— название и «полностью» правятся в форме средства</span></div>`}
+    ${true ? `<label for="f-name">Название${kind === 'brand' ? ' <span class="muted">— полностью, как пишет производитель; встанет в начало имени его средств</span>' : ''}</label><input type="text" id="f-name" maxlength="${kind === 'brand' ? 40 : 120}" value="${esc(row?.name || '')}" placeholder="${kind === 'brand' ? 'Auto Finesse' : kind === 'shop' ? 'CarCare.lv' : 'Pan The Organizer'}">` : `<label>Название</label><div>${esc(row.name)} <span class="muted">— название и «полностью» правятся в форме средства</span></div>`}
     <label for="f-url">${kind === 'channel' ? 'Ссылка' : 'Сайт'}</label><input type="text" id="f-url" maxlength="500" value="${esc(row?.url || '')}" placeholder="${kind === 'channel' ? 'youtube.com/@…' : 'example.com'}">
     ${kind === 'shop' ? `<div class="two"><div><label for="f-free">Бесплатная доставка от, €</label><input type="text" id="f-free" inputmode="decimal" value="${row?.free_shipping_from ?? ''}" placeholder="50"></div>
       <div><label for="f-cont">Контакт</label><input type="text" id="f-cont" maxlength="200" value="${esc(row?.contact || '')}"></div></div>` : ''}
@@ -278,12 +325,23 @@ function entryForm($slot, kind, row, after) {
   $f.querySelectorAll('#f-kind button').forEach(b => b.onclick = () => { k = b.dataset.k; $f.querySelectorAll('#f-kind button').forEach(x => x.classList.toggle('on', x === b)); });
   const read = () => {
     const o = { url: fixUrl(val($f, 'f-url')), note: val($f, 'f-note') || null };
-    if (kind !== 'brand' || isNew) o.name = val($f, 'f-name');
+    o.name = val($f, 'f-name');
     if (kind === 'shop') { o.free_shipping_from = num(val($f, 'f-free')); o.contact = val($f, 'f-cont') || null; }
     if (kind === 'channel') o.kind = k;
     return o;
   };
   watch($f, read);
+  // 0.40: название производителя меняет имена его средств — сказать заранее
+  const nProd = kind === 'brand' && row ? (ctx.db()?.list || []).filter(p => p.brand_id === row.id) : [];
+  if (nProd.length) {
+    $f.querySelector('#f-name').insertAdjacentHTML('afterend', '<div class="hint" id="f-nameh"></div>');
+    const ex = nProd.find(p => !p.archived_at) || nProd[0];
+    $f.querySelector('#f-name').oninput = e => {
+      const v = e.target.value.trim();
+      $f.querySelector('#f-nameh').innerHTML = v && v !== row.name
+        ? `<span class="cwarn">У ${nProd.length} средств имя поменяется: «${esc(ex.name)}» → «${esc(v + ' ' + (ex.title || ex.name.slice(row.name.length + 1)))}». Коды карточек и QR — те же.</span>` : '';
+    };
+  }
   ($f.querySelector('#f-name') || $f.querySelector('#f-url')).focus();
   $f.querySelector('#f-cancel').onclick = () => closeForm($slot);
   const $del = $f.querySelector('#f-del');
@@ -292,6 +350,8 @@ function entryForm($slot, kind, row, after) {
     if (!confirm(`Удалить «${row.name}»${n ? ` и его «интересное» (${n})` : ''}?`)) return;
     const { data, error } = await ctx.sb.from('channels').delete().eq('id', row.id).select('id');
     if (error || !data?.length) { $f.querySelector('#f-err').textContent = 'Не удалилось: ' + (error?.message || 'база не дала'); return; }
+    dirty = () => false;
+    if (state.card) { state.card = null; ctx.go('#/kb/channels'); return; }
     after(`«${esc(row.name)}» удалён.`);
   };
   $f.onsubmit = async ev => {
@@ -301,6 +361,7 @@ function entryForm($slot, kind, row, after) {
     if (!okUrl(o.url)) { $e.textContent = 'Ссылка не похожа на адрес сайта.'; return; }
     if (kind === 'shop' && (Number.isNaN(o.free_shipping_from) || o.free_shipping_from < 0)) { $e.textContent = 'Доставка — сумма в евро (50 или 49,90).'; return; }
     if (!isNew && !dirty()) return closeForm($slot);
+    if (nProd.length && o.name !== row.name && !confirm(`Переименовать «${row.name}» в «${o.name}»? Имена ${nProd.length} средств поменяются.`)) return;
     const table = { brand: 'brands', shop: 'suppliers', channel: 'channels' }[kind];
     const $b = $f.querySelector('[type=submit]'); $b.disabled = true; $b.textContent = 'Сохраняю…';
     const { error } = isNew ? await ctx.sb.from(table).insert(o) : await ctx.sb.from(table).update(o).eq('id', row.id);
@@ -309,14 +370,15 @@ function entryForm($slot, kind, row, after) {
       $e.textContent = error.code === '23505' ? `«${o.name}» уже есть.` : 'Не сохранилось: ' + error.message;
       return;
     }
+    if (nProd.length && o.name !== row.name) await ctx.reloadCatalog?.();   // имена средств — новые
     after(isNew ? `«${esc(o.name)}» добавлен.` : 'Сохранено.');
   };
 }
 
 function linkForm($slot, field, id, after) {
   $slot.innerHTML = `<form class="pedit cform kb-form" autocomplete="off">
-    <label for="l-body">Что интересного</label><input type="text" id="l-body" maxlength="300" placeholder="ролик про RW, разбор лестницы очистки…">
-    <label for="l-url">Ссылка</label><input type="text" id="l-url" maxlength="500" placeholder="youtu.be/…">
+    <label for="l-body">Что интересного <span class="muted">— можно абзацем; одна запись — одна вещь</span></label><textarea id="l-body" rows="2" maxlength="2000" placeholder="ролик про RW, разбор лестницы очистки…"></textarea>
+    <label for="l-url">Ссылка <span class="muted">— одна на запись; ещё ссылка — ещё запись</span></label><input type="text" id="l-url" maxlength="500" placeholder="youtu.be/…">
     <div class="actions"><button class="btn small" type="submit">Добавить</button><button class="btn ghost small" type="button" id="l-cancel">Отмена</button></div>
     <div class="err" id="l-err"></div>
   </form>`;
@@ -328,11 +390,12 @@ function linkForm($slot, field, id, after) {
   $f.onsubmit = async ev => {
     ev.preventDefault();
     const o = read(), $e = $f.querySelector('#l-err');
-    if (!o.body) { $e.textContent = 'Напишите коротко, что там.'; return; }
+    if (!o.body && !o.url) { $e.textContent = 'Напишите, что там, или вставьте ссылку.'; return; }
     if (!okUrl(o.url)) { $e.textContent = 'Ссылка не похожа на адрес сайта.'; return; }
+    if (!o.body) o.body = shortUrl(o.url);                    // только ссылка — в списке адрес
     const { error } = await ctx.sb.from('kb_links').insert({ ...o, [field]: id });
     if (error) { $e.textContent = 'Не сохранилось: ' + error.message; return; }
-    after('Добавлено.');
+    after('Добавлено. Следующая запись — ниже; не нужна — «Отмена».', { f: field, id });
   };
 }
 
@@ -425,7 +488,7 @@ export async function mountPrices($box, p) {
     const supName = r => sup.get(r.supplier_id)?.name || '—';
     const rows = sortPrices(data.prices.filter(r => r.product_id === p.id), supName);
     $box.innerHTML = `${msg ? `<div class="flash">${msg}</div>` : ''}
-      ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, nameLink(supName(r), sup.get(r.supplier_id)?.url), ed)).join('')}</ul>`
+      ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, entryLink('shop', sup.get(r.supplier_id), ''), ed)).join('')}</ul>`
         : '<div class="muted">Цен пока нет.</div>'}
       ${ed ? '<button type="button" class="link kb-padd">+ цена</button>' : ''}
       <div class="kb-slot"></div>

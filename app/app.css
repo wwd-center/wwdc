@@ -820,3 +820,16 @@ table.apps td.r .xp.mine { color: var(--fg); }
   .help .htab td:nth-child(2)::before { content: "видят: "; color: var(--muted); }
   .help .htab td:nth-child(3)::before { content: "правят: "; color: var(--muted); }
 }
+
+/* 0.40 · «Знания»: карточки, значок сайта */
+.kb-web { display: inline-flex; align-items: center; color: var(--muted); text-decoration: none; align-self: center; padding: 2px; }
+.kb-web:hover { color: var(--fg); }
+.kb-web svg, .kb-site svg { display: block; }
+.kb-card h1.ph { margin-bottom: 6px; }
+.kb-site a { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.kb-site a:hover { color: var(--fg); }
+.kb-card h2 { margin-top: 22px; }
+.kb-card .kb-cprices { border-top: 0; padding-top: 0; }
+.kb-plist { margin: 4px 0 0; padding-left: 18px; }
+.kb-plist li { padding: 2px 0; }
+.kb-lb { white-space: pre-line; }
