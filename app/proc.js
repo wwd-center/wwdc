@@ -2,6 +2,7 @@
 // Сохранение — одной функцией базы save_procedure (09_procedures_coverage_edit.sql): поля, шаги,
 // оборудование и привязка функция × поверхность — разом (0.6; до 0.6 привязка правилась только SQL). В архив / вернуть — редакторы, удалить — владелец.
 // Данные: procedures, procedure_steps, equipment + equipment_procedures, procedure_coverage.
+// 0.41: оборудование в карточке — ссылкой на карточку инструмента (#/eq/<id>).
 // 0.32: howtos убрана (24_knowledge.sql) — её заменило «интересное» в «Знаниях» (kb.js).
 // Привязка — функция × поверхность (не бутылка): «Чем» в карточке процедуры — средства, у которых
 // в «Применении» есть та же функция на той же поверхности; сначала с моей полки, по остроте (0.21).
@@ -212,7 +213,7 @@ function cardHtml(p, db) {
       ${p.steps.length ? `<h2>Шаги</h2><ol class="steps">${p.steps.map(s => `<li value="${s.step_no}">${linkify(s.body, known)}</li>`).join('')}</ol>` : ''}
       ${usingHtml(p, db)}
       ${p.equipment.length ? `<h2>Оборудование</h2><ul class="eq">${p.equipment.map(e =>
-        `<li>${esc(e.name)}${e.purpose ? ` <span class="muted">— ${esc(e.purpose)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+        `<li><a href="#/eq/${e.id}">${esc(e.name)}</a>${e.purpose ? ` <span class="muted">— ${esc(e.purpose)}</span>` : ''}</li>`).join('')}</ul>` : ''}
       <div class="printfoot">WWDC · ${esc(p.code)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
     </article>`;
 }

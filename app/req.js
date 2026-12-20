@@ -12,23 +12,26 @@
 // 0.39 (29_forms.sql, пользователь 20.12): так же «новый пункт» (items.js, #/items/propose, у редактора
 // #/items/new/<№>) и новый вид «новая процедура» (proc.js, #/proc/propose, #/proc/new/<№>) — та же форма,
 // заявка хранит её целиком (payload v2), «Внести» закрывает заявку сама. У «правки» и «другого» — ссылка.
+// 0.41 (30_equipment.sql, пользователь 20.12): так же «новый инструмент» (eq.js, #/eq/propose, #/eq/new/<№>).
 import { label as itemLabel } from './sched.js';
 import { notify } from './notify.js';
 import { NA_FIELDS } from './gaps.js';
+import { eqRequestHtml } from './eq.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const PENDING = 'на рассмотрении';
-const KINDS = ['новое средство', 'правка', 'новый пункт', 'новая процедура', 'другое'];
+const KINDS = ['новое средство', 'правка', 'новый пункт', 'новая процедура', 'новый инструмент', 'другое'];
 // 0.39: эти виды — та же форма, что у редактора (propose — друг, intake — «Проверить и внести»)
 const FORM = { 'новое средство': ['#/cat/propose', '#/cat/new/'], 'новый пункт': ['#/items/propose', '#/items/new/'],
-  'новая процедура': ['#/proc/propose', '#/proc/new/'] };
+  'новая процедура': ['#/proc/propose', '#/proc/new/'], 'новый инструмент': ['#/eq/propose', '#/eq/new/'] };
 const TARGETS = [['products', 'средство'], ['procedures', 'процедура'], ['schedule_items', 'пункт регламента'], ['', 'общее, без привязки']];
 const PH = {
   'новое средство': 'Что за средство, для чего, пропорции, чем лучше того, что есть. Ссылка на паспорт — в поле выше.',
   'правка': 'Что не так и как правильно. Откуда известно (паспорт, опыт) — ссылку можно в поле выше.',
   'новый пункт': 'Что делать, где (зона, деталь), как часто, обязательно или по необходимости.',
   'новая процедура': 'Что за процедура, для чего, шаги.',
+  'новый инструмент': 'Что за инструмент, для чего, чем хорош.',
   'другое': 'Словами.',
 };
 
@@ -101,12 +104,15 @@ function target(r) {
     return { t: 'пункт регламента', name: i ? `${i.code} · ${itemText(i)}` : r.target_code,
              href: i && isEditor() ? '#/items/' + i.code : '' };
   }
+  if (r.target_table === 'equipment' && r.target_code) {          // 0.41: номер инструмента; имя — из заявки
+    return { t: 'инструмент', name: r.payload?.name || '№ ' + r.target_code, href: '#/eq/' + r.target_code };
+  }
   return null;
 }
 const who = id => ctx.db()?.who.get(id) || '—';
 const firstLine = s => { const l = String(s || '').split('\n')[0]; return l.length > 140 ? l.slice(0, 140) + '…' : l; };
 const reqTitle = r => r.kind === 'новое средство' ? r.payload?.name || ''
-  : r.kind === 'новая процедура' ? r.payload?.name || ''
+  : r.kind === 'новая процедура' || r.kind === 'новый инструмент' ? r.payload?.name || ''
   : r.kind === 'новый пункт' && r.payload?.v === 2 ? (l => l.zone + l.text)(itemLabel({ zone: r.payload.zone_name || '', part: r.payload.part_name || '', action: r.payload.action || '…' })) : '';
 const stTxt = r => r.status === PENDING ? 'на рассмотрении' : r.status;
 
@@ -114,6 +120,7 @@ function newProd(r) {
   const p = r.payload || {};
   if (r.kind === 'новый пункт' && p.v === 2) return newItem(p);
   if (r.kind === 'новая процедура' && p.v === 2) return newProc(p);
+  if (r.kind === 'новый инструмент' && p.v === 2) return eqRequestHtml(p);
   if (r.kind !== 'новое средство' && p.url) return `<div class="rqprod">Ссылка: <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.url.replace(/^https?:\/\//, '').slice(0, 80))}</a></div>`;
   if (r.kind === 'новое средство' && p.v === 2) return newProd2(p);
   if (r.kind !== 'новое средство' || !(p.name || p.maker || p.url)) return '';
@@ -205,7 +212,7 @@ export async function showReqList($view) {
   $view.innerHTML = `<div class="card rqpage">
     <h1>Заявки</h1>
     <p class="muted rqhint">${isEditor()
-      ? 'Друзья предлагают новое средство, новый пункт регламента, новую процедуру, правку общего. Новое — «Проверить и внести» в заявке: форма уже заполнена, заявка закроется сама. Правка и «другое» — записки: внесите правку сами (в карточке, «Применении», процедуре, перечне), потом поставьте решение.'
+      ? 'Друзья предлагают новое средство, новый пункт регламента, новую процедуру, новый инструмент, правку общего. Новое — «Проверить и внести» в заявке: форма уже заполнена, заявка закроется сама. Правка и «другое» — записки: внесите правку сами (в карточке, «Применении», процедуре, перечне), потом поставьте решение.'
       : 'Нет средства в базе, ошибка в пропорции, не хватает пункта регламента — напишите. Разбирают владелец и модераторы; ответ появится здесь.'}</p>
     ${flash ? `<div class="okmsg">${esc(flash)}</div>` : ''}
     <div class="actions"><a class="btn small" href="#/req/new">Новая заявка</a></div>

@@ -25,6 +25,8 @@
 // 0.33: «Забыли пароль?» на входе — письмо со ссылкой (своя SMTP в Supabase); ссылка открывает форму нового пароля.
 // 0.38: «Первые шаги» на «Главной» (подсказка: профиль, машина, полка — пока не скрыта) и «Помощь» (#/help, Клуб) — help.js;
 //       своё имя (ник) в «Профиле» (нужен 27_my_name.sql).
+// 0.41: инструменты (eq.js, #/eq — «База › Инструменты»): список по группам, карточка, «есть / хочу» (и на «Полке»),
+//       цены инструментов, заявка «новый инструмент» (нужен 30_equipment.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -49,6 +51,7 @@ import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios, applyGr
 import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
 import { notify } from './notify.js';     // 0.36: письма (серверная функция notify)
 import { showHelp, mountFirstSteps, setHelpCtx } from './help.js';   // 0.38
+import { showEqList, showEqCard, showEqEdit, showEqPropose, showEqIntake, mountEqShelf, setEqCtx, eqCanLeave } from './eq.js';   // 0.41
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
@@ -100,7 +103,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -188,6 +191,8 @@ async function enter() {
   setMyCtx({ sb: st.sb, uid: st.user.id, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setKbCtx({ sb: st.sb, all, role: me.role, db: () => st.db, reloadCatalog,
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setEqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadProcedures,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setHelpCtx({ sb: st.sb, user: () => st.user, me, db: () => st.db, fnOrder: FN_ORDER,
     onUser: u => { st.user = u; setMembersCtx({ user: u }); } });
@@ -464,7 +469,7 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const sect = /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
@@ -484,7 +489,18 @@ function route() {
   if (sect === 'kb') return showKb($v, kbSub || '', kbCard ? { k: kbCard[1], id: +kbCard[2] } : null);
   if (sect === 'me') { showProfile($v); mountMyList($v.querySelector('.mbpage') || $v); return; }
   if (sect === 'wall') return showWall();
-  if (sect === 'shelf') return showShelf($v);
+  if (sect === 'shelf') { showShelf($v); const $eq = document.createElement('div'); $eq.className = 'shelfpage eqshelf'; $v.append($eq); return mountEqShelf($eq); }
+  if (sect === 'eq') {                                              // 0.41: инструменты
+    const ep = h.match(/^\/eq\/propose(?:\/(\d+))?\/?$/);
+    if (ep) return showEqPropose($v, ep[1] ? +ep[1] : null);
+    const ei = h.match(/^\/eq\/new\/(\d+)\/?$/);
+    if (ei) return showEqIntake($v, +ei[1]);
+    if (/^\/eq\/new\/?$/.test(h)) return showEqEdit($v, null);
+    const ec = h.match(/^\/eq\/(\d+)(\/edit)?\/?$/);
+    if (ec && ec[2]) return showEqEdit($v, +ec[1]);
+    if (ec) return showEqCard($v, +ec[1]);
+    return showEqList($v);
+  }
   if (sect === 'pick') {
     const pp = h.match(/^\/pick(?:\/(\d+)(?:\/(\d+)(?:\/([A-Z]{1,5}))?)?)?\/?$/) || [];
     return showPick($v, st.db, pp[1] ? [+pp[1], pp[2] ? +pp[2] : null, pp[3] || null] : []);
@@ -556,7 +572,7 @@ function route() {
 const NAV = [
   { k: 'garage', t: 'Гараж', items: [['jobs', '#/jobs', 'Наряды'], ['cars', '#/cars', 'Машины'], ['sched', '#/sched', 'Регламент'],
     ['shelf', '#/shelf', 'Полка'], ['wall', '#/wall', 'Стена']] },
-  { k: 'base', t: 'База', items: [['catalog', '#/cat', 'Средства'], ['proc', '#/proc', 'Процедуры'], ['pick', '#/pick', 'Подбор']] },
+  { k: 'base', t: 'База', items: [['catalog', '#/cat', 'Средства'], ['eq', '#/eq', 'Инструменты'], ['proc', '#/proc', 'Процедуры'], ['pick', '#/pick', 'Подбор']] },
   { k: 'kb', t: 'Знания', items: [['kb', '#/kb', 'Производители'], ['kb-shops', '#/kb/shops', 'Магазины'], ['kb-prices', '#/kb/prices', 'Цены'],
     ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
   { k: 'club', t: 'Клуб', items: [['req', '#/req', 'Заявки'], ['help', '#/help', 'Помощь'], ['members', '#/members', 'Участники', 'owner']] },

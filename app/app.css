@@ -833,3 +833,15 @@ table.apps td.r .xp.mine { color: var(--fg); }
 .kb-plist { margin: 4px 0 0; padding-left: 18px; }
 .kb-plist li { padding: 2px 0; }
 .kb-lb { white-space: pre-line; }
+
+/* 0.41: инструменты (eq.js) */
+.eqpage h2.eqg { font-size: 15px; margin: 18px 0 2px; text-transform: lowercase; }
+.eqpage .eqarch { margin-top: 22px; }
+.eqpage .eqarch summary { cursor: pointer; color: var(--muted); }
+.eqcard .eqhave { margin-top: 8px; }
+.eqcard .eqmy { margin-top: 4px; }
+.eqcard .eqmy .actions:has(button[hidden]) { display: none; }
+.eqcard .eqmy .seg { margin-bottom: 6px; }
+.eqshelf { margin-top: 28px; }
+.eqshelf h3.eqsh { font-size: 15px; margin: 14px 0 2px; }
+.kb h2.kb-eqh { margin-top: 26px; }

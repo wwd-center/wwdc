@@ -19,6 +19,9 @@
 // (имена его средств база пересоберёт сама; коды и QR те же). «Интересное»: одна запись — одна вещь,
 // одна ссылка; записей сколько угодно; текст многострочный, можно только ссылку; после «Добавить»
 // форма открывается снова — следующая запись.
+// 0.41 (30_equipment.sql, пользователь 20.12): цены и у инструментов — та же таблица prices, у строки либо
+// средство, либо инструмент; у инструмента единица «шт» (объём = штук в упаковке, «за штуку»). В «Ценах» —
+// отдельным списком под средствами; в карточке магазина — вместе; «Где купить» — и в карточке инструмента.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => { if (!d) return ''; const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ru-RU', { timeZone: 'Europe/Riga' }); };
@@ -38,10 +41,11 @@ const GLOBE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" strok
 
 export function volText(v, unit) {
   if (v == null) return '';
+  if (unit === 'шт') return v + ' шт.';
   if (unit === 'г') return v >= 1000 && v % 100 === 0 ? String(v / 1000).replace('.', ',') + ' кг' : v + ' г';
   return v >= 1000 && v % 100 === 0 ? String(v / 1000).replace('.', ',') + ' л' : v + ' мл';
 }
-const perText = r => r.per_l_eur == null ? '' : eur(r.per_l_eur) + (r.unit === 'г' ? '/кг' : '/л');
+const perText = r => r.per_l_eur == null || (r.unit === 'шт' && r.volume_ml === 1) ? '' : eur(r.per_l_eur) + (r.unit === 'г' ? '/кг' : r.unit === 'шт' ? '/шт' : '/л');
 
 const ctx = { sb: null, all: null, role: null, db: () => null, go: h => { location.hash = h; } };
 export function setKbCtx(c) { Object.assign(ctx, c); }
@@ -63,12 +67,16 @@ window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault()
 // Без 24_knowledge.sql: нет channels / kb_links — «Знания» показывают производителей и магазины, правка выключена.
 async function load() {
   const soft = p => p.catch(() => null);
-  const [brands, sups, prices, chans, links] = await Promise.all([
-    ctx.all('brands'), ctx.all('suppliers'), ctx.all('prices'), soft(ctx.all('channels')), soft(ctx.all('kb_links'))
+  const [brands, sups, prices, chans, links, eqs] = await Promise.all([
+    ctx.all('brands'), ctx.all('suppliers'), ctx.all('prices'), soft(ctx.all('channels')), soft(ctx.all('kb_links')),
+    soft(ctx.all('equipment'))
   ]);
   const has24 = !!chans && !!links && brands.every(b => 'url' in b);
   for (const r of prices) if (!r.unit) r.unit = 'мл';
-  return { brands, sups, prices, chans: chans || [], links: links || [], has24 };
+  // 0.41: без 30_equipment.sql у equipment нет grp — цен инструментов нет
+  const has30 = !!eqs && (eqs.length ? 'grp' in eqs[0] : prices.length ? 'equipment_id' in prices[0] : false);
+  const eqList = (eqs || []).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  return { brands, sups, prices, chans: chans || [], links: links || [], has24, has30, eqs: eqList, eqById: new Map(eqList.map(e => [e.id, e])) };
 }
 
 // цены одного средства: с ценой — по цене за литр (кг), потом «нет вообще»
@@ -179,8 +187,7 @@ function shopsHtml(ed) {
   return `${ed ? '<div class="kb-top"><button type="button" class="btn ghost small" id="kb-new" data-kind="shop">+ магазин</button><div class="kb-slot" data-slot="new"></div></div>' : ''}
     ${list.length ? '' : '<p class="muted">Магазинов пока нет.</p>'}
     <ul class="kb-list">${list.map(s => {
-      const pr = state.data.prices.filter(r => r.supplier_id === s.id && prods.has(r.product_id))
-        .sort((a, b) => prods.get(a.product_id).name.localeCompare(prods.get(b.product_id).name, 'ru'));
+      const pr = state.data.prices.filter(r => r.supplier_id === s.id && (prods.has(r.product_id) || state.data.eqById.has(r.equipment_id)));
       return `<li class="kb-e" id="kb-s${s.id}">
         <div class="kb-h">${entryLink('shop', s)}
           <span class="muted">· цен: ${pr.length}</span>
@@ -209,10 +216,14 @@ function cardHtml(kind, row, ed) {
     const prods = new Map((ctx.db()?.list || []).map(p => [p.id, p]));
     const pr = state.data.prices.filter(r => r.supplier_id === row.id && prods.has(r.product_id))
       .sort((a, b) => prods.get(a.product_id).name.localeCompare(prods.get(b.product_id).name, 'ru'));
+    const eqs = state.data.eqById;                                       // 0.41: цены инструментов — следом
+    const pe = state.data.prices.filter(r => r.supplier_id === row.id && eqs.has(r.equipment_id))
+      .sort((a, b) => eqs.get(a.equipment_id).name.localeCompare(eqs.get(b.equipment_id).name, 'ru'));
     body = `${row.free_shipping_from != null ? `<div class="kb-note">Бесплатная доставка от ${esc(eur(row.free_shipping_from))}</div>` : ''}
       ${row.contact ? `<div class="muted kb-note">${esc(row.contact)}</div>` : ''}
-      <div class="kb-e kb-cprices"><h2>Цены · ${pr.length}</h2>
-        <ul class="kb-prices">${pr.map(r => priceRow(r, `<a href="#/p/${esc(prods.get(r.product_id).code)}">${esc(prods.get(r.product_id).name)}</a>`, state.pe)).join('')}</ul>
+      <div class="kb-e kb-cprices"><h2>Цены · ${pr.length + pe.length}</h2>
+        <ul class="kb-prices">${pr.map(r => priceRow(r, `<a href="#/p/${esc(prods.get(r.product_id).code)}">${esc(prods.get(r.product_id).name)}</a>`, state.pe)).join('')}${
+          pe.map(r => priceRow(r, `<a href="#/eq/${r.equipment_id}">${esc(eqs.get(r.equipment_id).name)}</a>`, state.pe)).join('')}</ul>
         ${state.pe ? `<button type="button" class="link kb-padd" data-sup="${row.id}">+ цена</button>` : ''}
         <div class="kb-slot" data-slot="p-s${row.id}"></div></div>`;
   }
@@ -238,6 +249,7 @@ function pricesHtml(ed) {
   return `<div class="chips kb-f">
       <button type="button" class="code${state.filter === 'all' ? ' on' : ''}" data-flt="all">все · ${all.length}</button>
       <button type="button" class="code${state.filter === 'none' ? ' on' : ''}" data-flt="none">без цен · ${none.length}</button>
+      ${state.data.has30 ? '<button type="button" class="code" data-jump="kb-eqh">инструменты ↓</button>' : ''}
     </div>
     <ul class="kb-list">${list.map(p => {
       const rows = sortPrices(by.get(p.id) || [], supName);
@@ -247,6 +259,28 @@ function pricesHtml(ed) {
           : '<div class="muted kb-note">цены нет</div>'}
         ${state.pe ? `<button type="button" class="link kb-padd" data-prod="${p.id}">+ цена</button>` : ''}
         <div class="kb-slot" data-slot="p-p${p.id}"></div>
+      </li>`; }).join('')}</ul>
+    ${eqPricesHtml(sup, supName)}`;
+}
+
+// 0.41: инструменты — тем же видом, под средствами
+function eqPricesHtml(sup, supName) {
+  if (!state.data.has30) return '';
+  const by = new Map();
+  for (const r of state.data.prices) if (r.equipment_id) { if (!by.has(r.equipment_id)) by.set(r.equipment_id, []); by.get(r.equipment_id).push(r); }
+  const all = state.data.eqs.filter(e => !e.archived_at);
+  const none = all.filter(e => !(by.get(e.id) || []).some(r => r.price_eur != null));
+  const list = state.filter === 'none' ? none : all;
+  return `<h2 class="kb-eqh" id="kb-eqh">Инструменты <span class="muted">· ${state.filter === 'none' ? 'без цен ' + none.length : all.length}</span></h2>
+    ${list.length ? '' : '<p class="muted">Нет.</p>'}
+    <ul class="kb-list">${list.map(e => {
+      const rows = sortPrices(by.get(e.id) || [], supName);
+      return `<li class="kb-e">
+        <div class="kb-h"><a class="kb-n" href="#/eq/${e.id}">${esc(e.name)}</a></div>
+        ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, entryLink('shop', sup.get(r.supplier_id), ''), state.pe)).join('')}</ul>`
+          : '<div class="muted kb-note">цены нет</div>'}
+        ${state.pe ? `<button type="button" class="link kb-padd" data-eq="${e.id}">+ цена</button>` : ''}
+        <div class="kb-slot" data-slot="p-e${e.id}"></div>
       </li>`; }).join('')}</ul>`;
 }
 
@@ -262,6 +296,7 @@ function bind($v) {
   };
 
   $v.querySelectorAll('[data-flt]').forEach(b => b.onclick = () => { state.filter = b.dataset.flt; draw($v); });
+  $v.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => document.getElementById(b.dataset.jump)?.scrollIntoView());
   $v.querySelectorAll('details[data-open]').forEach(d => d.ontoggle = () => { if (d.open) state.open = d.dataset.open; else if (state.open === d.dataset.open) state.open = null; });
   $v.querySelectorAll('.kb-cat').forEach(a => a.onclick = () => { try { sessionStorage.setItem('wwdc.catq', a.dataset.q); } catch {} });
 
@@ -286,8 +321,8 @@ function bind($v) {
   });
   $v.querySelectorAll('.kb-padd').forEach(b => b.onclick = () => {
     if (busy()) return;
-    const sup = b.dataset.sup ? +b.dataset.sup : null, prod = b.dataset.prod ? +b.dataset.prod : null;
-    priceForm(slot(sup ? `p-s${sup}` : `p-p${prod}`), { supplier_id: sup, product_id: prod }, state.data, after);
+    const sup = b.dataset.sup ? +b.dataset.sup : null, prod = b.dataset.prod ? +b.dataset.prod : null, eq = b.dataset.eq ? +b.dataset.eq : null;
+    priceForm(slot(sup ? `p-s${sup}` : eq ? `p-e${eq}` : `p-p${prod}`), eq ? { equipment_id: eq, unit: 'шт' } : { supplier_id: sup, product_id: prod }, state.data, after);
   });
   $v.querySelectorAll('.kb-ped').forEach(b => b.onclick = () => {
     if (busy()) return;
@@ -399,24 +434,29 @@ function linkForm($slot, field, id, after) {
   };
 }
 
-// цена: из магазина (выбрать средство), из средства (выбрать магазин) или правка строки
+// цена: из магазина (выбрать средство или инструмент), из средства / инструмента (выбрать магазин) или правка строки
+// 0.41: у инструмента единица «шт», объём = штук в упаковке
 function priceForm($slot, cur, data, after) {
   const isNew = !cur.id;
   const prods = (ctx.db()?.list || []).filter(p => !p.archived_at || p.id === cur.product_id);
+  const eqs = (data.eqs || []).filter(e => !e.archived_at || e.id === cur.equipment_id);
   const sups = data.sups.filter(s => !s.archived_at || s.id === cur.supplier_id).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-  const fixProd = !isNew || cur.product_id, fixSup = !isNew || cur.supplier_id;
-  const pName = prods.find(p => p.id === cur.product_id)?.name, sName = sups.find(s => s.id === cur.supplier_id)?.name;
+  const fixTgt = !isNew || cur.product_id || cur.equipment_id, fixSup = !isNew || cur.supplier_id;
+  const tName = cur.equipment_id ? eqs.find(e => e.id === cur.equipment_id)?.name : prods.find(p => p.id === cur.product_id)?.name;
+  const sName = sups.find(s => s.id === cur.supplier_id)?.name;
+  const tgtOpts = `<option value="">— выбрать —</option><optgroup label="Средства">${prods.map(p => `<option value="p:${p.id}">${esc(p.name)}</option>`).join('')}</optgroup>${
+    data.has30 && eqs.length ? `<optgroup label="Инструменты">${eqs.map(e => `<option value="e:${e.id}">${esc(e.name)}</option>`).join('')}</optgroup>` : ''}`;
   $slot.innerHTML = `<form class="pedit cform kb-form kb-pform" autocomplete="off">
     <h2>${isNew ? 'Новая цена' : 'Цена'}</h2>
-    ${fixProd ? `<div class="muted">${esc(pName || '')}${fixSup ? ' · ' + esc(sName || '') : ''}</div>` : `<label for="p-prod">Средство</label>
-      <select id="p-prod" class="full"><option value="">— выбрать —</option>${prods.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>`}
-    ${fixSup && !fixProd ? `<div class="muted">${esc(sName || '')}</div>` : ''}
+    ${fixTgt ? `<div class="muted">${esc(tName || '')}${fixSup ? ' · ' + esc(sName || '') : ''}</div>` : `<label for="p-prod">Средство или инструмент</label>
+      <select id="p-prod" class="full">${tgtOpts}</select>`}
+    ${fixSup && !fixTgt ? `<div class="muted">${esc(sName || '')}</div>` : ''}
     ${!fixSup ? `<label for="p-sup">Магазин</label><select id="p-sup"><option value="">— выбрать —</option>${sups.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>` : ''}
     <label>Наличие в магазине</label>
     <div class="seg" id="p-stock"><button type="button" data-s="">не отмечено</button>${STOCK.map(s => `<button type="button" data-s="${s}">${s}</button>`).join('')}</div>
     <div class="kb-pnum">
-      <div><label for="p-vol">Объём</label><span class="kb-inl"><input type="text" id="p-vol" inputmode="numeric" value="${cur.volume_ml ?? ''}" placeholder="1000">
-        <select id="p-unit"><option${cur.unit !== 'г' ? ' selected' : ''}>мл</option><option${cur.unit === 'г' ? ' selected' : ''}>г</option></select></span></div>
+      <div><label for="p-vol" id="p-vlab">Объём</label><span class="kb-inl"><input type="text" id="p-vol" inputmode="numeric" value="${cur.volume_ml ?? ''}" placeholder="1000">
+        <select id="p-unit"><option${cur.unit !== 'г' ? ' selected' : ''}>мл</option><option${cur.unit === 'г' ? ' selected' : ''}>г</option></select><span id="p-pcs" class="muted" hidden>шт.</span></span></div>
       <div><label for="p-price">Цена, €</label><input type="text" id="p-price" inputmode="decimal" value="${cur.price_eur != null ? String(cur.price_eur).replace('.', ',') : ''}" placeholder="8,60"></div>
       <div><label for="p-date">Проверено</label><input type="date" id="p-date" value="${esc(cur.price_date || (isNew ? today() : ''))}"></div>
     </div>
@@ -429,22 +469,36 @@ function priceForm($slot, cur, data, after) {
   </form>`;
   const $f = $slot.querySelector('form'), $ = id => $f.querySelector('#' + id);
   let stock = cur.stock || '';
+  const target = () => {
+    if (fixTgt) return { product_id: cur.equipment_id ? null : cur.product_id, equipment_id: cur.equipment_id || null };
+    const [k, id] = ($('p-prod').value || ':').split(':');
+    return { product_id: k === 'p' ? +id : null, equipment_id: k === 'e' ? +id : null };
+  };
+  const isEq = () => !!target().equipment_id;
+  const layout = () => {                                  // инструмент — штуки; средство — мл / г
+    const e = isEq();
+    $('p-unit').hidden = e; $('p-pcs').hidden = !e;
+    $('p-vlab').textContent = e ? 'Штук в упаковке' : 'Объём';
+    $('p-vol').placeholder = e ? '1' : '1000';
+    if (e && isNew && !$('p-vol').value) $('p-vol').value = '1';
+  };
   const paint = () => $f.querySelectorAll('#p-stock button').forEach(b => b.classList.toggle('on', b.dataset.s === stock));
   const read = () => ({
-    product_id: fixProd ? cur.product_id : +($('p-prod').value) || null,
+    ...target(),
     supplier_id: fixSup ? cur.supplier_id : +($('p-sup').value) || null,
-    stock: stock || null, volume_ml: num(val($f, 'p-vol')), unit: $('p-unit').value, price_eur: num(val($f, 'p-price')),
+    stock: stock || null, volume_ml: num(val($f, 'p-vol')), unit: isEq() ? 'шт' : $('p-unit').value, price_eur: num(val($f, 'p-price')),
     price_date: $('p-date').value || null, sku: val($f, 'p-sku') || null, url: fixUrl(val($f, 'p-url'))
   });
   const hint = () => {
     const o = read(); $('p-err').textContent = '';
-    $('p-hint').textContent = stock === 'нет вообще' ? 'Магазин это средство не продаёт — объём и цену можно не писать.'
-      : o.price_eur > 0 && o.volume_ml > 0 ? `= ${eur(Math.round(o.price_eur * 100000 / o.volume_ml) / 100)}${o.unit === 'г' ? '/кг' : '/л'}` : '';
+    $('p-hint').textContent = stock === 'нет вообще' ? (isEq() ? 'Магазин это не продаёт — цену можно не писать.' : 'Магазин это средство не продаёт — объём и цену можно не писать.')
+      : o.price_eur > 0 && o.volume_ml > 0 ? (o.unit === 'шт' ? (o.volume_ml > 1 ? `= ${eur(Math.round(o.price_eur * 100 / o.volume_ml) / 100)}/шт` : '')
+        : `= ${eur(Math.round(o.price_eur * 100000 / o.volume_ml) / 100)}${o.unit === 'г' ? '/кг' : '/л'}`) : '';
   };
   $f.querySelectorAll('#p-stock button').forEach(b => b.onclick = () => { stock = b.dataset.s; paint(); hint(); });
-  $f.oninput = hint; $f.onchange = hint;
-  paint(); hint(); watch($f, read);
-  ($f.querySelector('select') || $('p-vol')).focus();
+  $f.oninput = hint; $f.onchange = () => { layout(); hint(); };
+  layout(); paint(); hint(); watch($f, read);
+  ($f.querySelector('select:not([hidden])') || $('p-vol')).focus();
   $('p-cancel').onclick = () => closeForm($slot);
   const $del = $('p-del');
   if ($del) $del.onclick = async () => {
@@ -455,20 +509,22 @@ function priceForm($slot, cur, data, after) {
   };
   $f.onsubmit = async ev => {
     ev.preventDefault();
-    const o = read(), $e = $('p-err'), gone = o.stock === 'нет вообще';
-    if (!o.product_id) { $e.textContent = 'Выберите средство.'; return; }
+    const o = read(), $e = $('p-err'), gone = o.stock === 'нет вообще', pcs = o.unit === 'шт';
+    if (!o.product_id && !o.equipment_id) { $e.textContent = 'Выберите средство или инструмент.'; return; }
     if (!o.supplier_id) { $e.textContent = 'Выберите магазин.'; return; }
-    if (o.volume_ml != null && !(Number.isInteger(o.volume_ml) && o.volume_ml > 0)) { $e.textContent = 'Объём — целое число мл или г (1000, 500, 200).'; return; }
+    if (o.volume_ml != null && !(Number.isInteger(o.volume_ml) && o.volume_ml > 0)) { $e.textContent = pcs ? 'Штук в упаковке — целое число (1, 5, 10).' : 'Объём — целое число мл или г (1000, 500, 200).'; return; }
     if (o.price_eur != null && !(o.price_eur >= 0 && o.price_eur < 1e6)) { $e.textContent = 'Цена — число в евро (8,60).'; return; }
-    if (!gone && (o.volume_ml == null || o.price_eur == null)) { $e.textContent = 'Нужны объём и цена (или наличие «нет вообще»).'; return; }
+    if (!gone && (o.volume_ml == null || o.price_eur == null)) { $e.textContent = pcs ? 'Нужны цена и число штук (или наличие «нет вообще»).' : 'Нужны объём и цена (или наличие «нет вообще»).'; return; }
     if (!okUrl(o.url)) { $e.textContent = 'Ссылка не похожа на адрес сайта.'; return; }
     if (!isNew && !dirty()) return closeForm($slot);
+    if (!pcs) delete o.equipment_id;                     // до 30 столбца нет — у средства его и не шлём
     const $b = $f.querySelector('[type=submit]'); $b.disabled = true; $b.textContent = 'Сохраняю…';
     let { data: saved, error } = isNew ? await ctx.sb.from('prices').insert(o).select('id') : await ctx.sb.from('prices').update(o).eq('id', cur.id).select('id');
     if (!error && !saved?.length) error = { code: '42501', message: 'база не дала записать' };   // правка без прав — 0 строк без ошибки
     if (error) {
       $b.disabled = false; $b.textContent = 'Сохранить';
-      $e.textContent = error.code === '23505' ? 'Такая цена (средство, магазин, объём) уже есть — поправьте её.'
+      $e.textContent = error.code === '23505' ? (pcs ? 'Такая цена (инструмент, магазин, штук) уже есть — поправьте её.' : 'Такая цена (средство, магазин, объём) уже есть — поправьте её.')
+        : pcs && /equipment_id|prices_unit|one_target/.test(error.message) ? 'База старая: запустить 30_equipment.sql.'
         : /unit|stock|prices_need/.test(error.message) ? 'База старая: запустить 24_knowledge.sql.'
         : !isEditor() && (error.code === '42501' || /row-level security/i.test(error.message)) ? 'База ещё не пускает друзей к ценам: владельцу — запустить 25_prices_experience.sql.'
         : 'Не сохранилось: ' + error.message;
@@ -478,18 +534,19 @@ function priceForm($slot, cur, data, after) {
   };
 }
 
-// ---------------------------------------------------------------- «Где купить» в карточке средства
-export async function mountPrices($box, p) {
+// ---------------------------------------------------------------- «Где купить» в карточке средства и инструмента
+// t — средство из каталога или инструмент ({ id, name, eq: true }) — 0.41
+export async function mountPrices($box, t) {
   const draw = async (msg = '') => {
     let data;
     try { data = await load(); } catch (e) { $box.innerHTML = `<div class="muted">Цены не загрузились: ${esc(e.message)}</div>`; return; }
-    const ed = isMember() && data.has24;                // 0.35: цены — все участники
+    const ed = isMember() && data.has24 && (!t.eq || data.has30);   // 0.35: цены — все участники
     const sup = new Map(data.sups.map(s => [s.id, s]));
     const supName = r => sup.get(r.supplier_id)?.name || '—';
-    const rows = sortPrices(data.prices.filter(r => r.product_id === p.id), supName);
+    const rows = sortPrices(data.prices.filter(r => t.eq ? r.equipment_id === t.id : r.product_id === t.id), supName);
     $box.innerHTML = `${msg ? `<div class="flash">${msg}</div>` : ''}
       ${rows.length ? `<ul class="kb-prices">${rows.map(r => priceRow(r, entryLink('shop', sup.get(r.supplier_id), ''), ed)).join('')}</ul>`
-        : '<div class="muted">Цен пока нет.</div>'}
+        : `<div class="muted">${t.eq && !data.has30 ? 'Цены инструментов — после 30_equipment.sql.' : 'Цен пока нет.'}</div>`}
       ${ed ? '<button type="button" class="link kb-padd">+ цена</button>' : ''}
       <div class="kb-slot"></div>
       <div class="err" id="kb-perr"></div>`;
@@ -497,7 +554,7 @@ export async function mountPrices($box, p) {
     const after = async m => { dirty = () => false; await draw(m); };
     const busy = () => { if (dirty()) { $box.querySelector('#kb-perr').textContent = 'Сначала сохраните или отмените открытую правку.'; return true; } return false; };
     const $add = $box.querySelector('.kb-padd');
-    if ($add) $add.onclick = () => { if (!busy()) priceForm($slot, { product_id: p.id }, data, after); };
+    if ($add) $add.onclick = () => { if (!busy()) priceForm($slot, t.eq ? { equipment_id: t.id, unit: 'шт' } : { product_id: t.id }, data, after); };
     $box.querySelectorAll('.kb-ped').forEach(b => b.onclick = () => {
       if (busy()) return;
       priceForm($slot, data.prices.find(x => x.id === +b.closest('[data-pid]').dataset.pid), data, after);

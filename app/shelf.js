@@ -170,8 +170,10 @@ const GROUPS = [
   ['закончилось', 'Закончилось'], ['не использую', 'Не использую'],
 ];
 
-export function showShelf($view) {
+export function showShelf($page) {
   dirty = () => false;
+  const $view = document.createElement('div');            // 0.41: своё место — ниже «Полки» блок «Инструменты» (eq.js)
+  $page.replaceChildren($view);
   const draw = (msg = '') => {
     const all = ctx.db.list.flatMap(p => p.mine.map(s => ({ s, p })));
     all.sort((a, b) => a.p.name.localeCompare(b.p.name, 'ru') || volSort(a.s.volume) - volSort(b.s.volume));
