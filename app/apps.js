@@ -17,6 +17,10 @@
 //   места, где у этой функции строка уже есть, пропускаются; у RTU-средства строки ставятся RTU,
 //   у концентрата из RTU-образца — пропорция пустая. Блок открыт, пока «Применения» нет.
 //   Заявка «новое средство» с тем же названием — её текст сверху формы (чтобы не держать во вкладке).
+// 0.39 (29_forms.sql, пользователь 20.12): галочки «проверено» больше нет (как в паспорте, 26) — вместо неё
+//   строка сверки (checked_*, только показ). Источник — текст / в процессе / без источника (source_none).
+//   В заявке «новое средство» друг может дать «где и как» (функция, зона, материалы, пропорция) —
+//   «взять строки из заявки» ставит их в форму (роль «основной», острота пустая — решает редактор).
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -96,18 +100,20 @@ export function showAppsEdit($view, code) {
       g = { k: ++seq, zid, fn: a.function_code, role: a.role, str: a.strength ? String(a.strength) : '',
         rtu: !!a.is_rtu, w: a.ratio_weak != null ? String(a.ratio_weak) : '', s: a.ratio_strong != null ? String(a.ratio_strong) : '',
         note: a.ratio_note || '', start: a.start_hint || '', comment: a.comment || '',
-        src: a.source || '', ver: !!a.verified, surf: new Map() };
+        src: a.source || '', sn: !!a.source_none, chk: a.checked_at || '', chkAll: !!a.checked_at, surf: new Map() };
       byKey.set(key, g); groups.push(g);
     } else {
       if (g.src !== MIXED && g.src !== (a.source || '')) g.src = MIXED;
-      if (g.ver !== MIXED && g.ver !== !!a.verified) g.ver = MIXED;
+      if (g.sn !== MIXED && g.sn !== !!a.source_none) g.sn = MIXED;
+      if (a.checked_at && a.checked_at > g.chk) g.chk = a.checked_at;
+      if (!a.checked_at) g.chkAll = false;
     }
     g.surf.set(a.surface_id, a.id);                          // поверхность → запись базы
   }
   const ord = (a, b) => zoneRank(a.zid) - zoneRank(b.zid) || ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || fnIdx(a.fn) - fnIdx(b.fn);
   groups.sort(ord);
   const f = { groups, substantive: false };
-  const snapG = g => ({ ...g, k: 0, t: 0, src: g.src === MIXED ? '~' : g.src, ver: g.ver === MIXED ? '~' : g.ver, surf: [...g.surf.keys()].sort() });
+  const snapG = g => ({ ...g, k: 0, t: 0, chk: 0, chkAll: 0, srcText: 0, src: g.src === MIXED ? '~' : g.src, sn: g.sn === MIXED ? '~' : g.sn, surf: [...g.surf.keys()].sort() });
   const snap = () => JSON.stringify(f.groups.map(snapG).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
   const start = snap();
   dirty = () => snap() !== start;
@@ -121,9 +127,9 @@ export function showAppsEdit($view, code) {
   const isRtuProd = p.form === 'Готов к применению (RTU)' || p.dilutable === false;
   const newGroup = (zid, from = null) => from
     ? { ...from, k: ++seq, surf: new Map([...from.surf.keys()].map(sid => [sid, null])),
-        src: from.src === MIXED ? '' : from.src, ver: from.ver === MIXED ? false : from.ver }
+        src: from.src === MIXED ? '' : from.src, sn: from.sn === MIXED ? false : from.sn, chk: '', chkAll: false }
     : { k: ++seq, zid, fn: mainFn, role: 'основной', str: '', rtu: isRtuProd, w: '', s: '', note: '', start: '', comment: '',
-        src: '', ver: false, surf: new Map() };
+        src: '', sn: false, chk: '', chkAll: false, surf: new Map() };
 
   const usedZones = () => [...new Set(f.groups.map(g => g.zid))].sort((a, b) => zoneRank(a) - zoneRank(b));
   const allZones = [...new Set(db.surfaces.filter(s => !s.archived && s.zone).map(s => s.zone.id))].sort((a, b) => zoneRank(a) - zoneRank(b));
@@ -206,9 +212,11 @@ export function showAppsEdit($view, code) {
         <input type="text" data-f="start" value="${esc(g.start)}" placeholder="начинать с (1:30, при сильной грязи крепче)">
         <input type="text" data-f="comment" value="${esc(g.comment)}" placeholder="комментарий">
       </div>
-      <details class="more"${g.src === MIXED || g.ver === MIXED ? '' : ''}><summary>служебное — источник, проверено${g.src === MIXED || g.ver === MIXED ? ' <span class="muted">(у материалов разное)</span>' : ''}</summary>
-        <input type="text" data-f="src" value="${g.src === MIXED ? '' : esc(g.src)}" placeholder="${g.src === MIXED ? 'разное — не трогать или вписать одно на все' : 'производитель / опыт / ссылка'}">
-        <div class="covmats"><label class="check"><input type="checkbox" data-f="ver"${g.ver === true ? ' checked' : ''}> проверено</label></div>
+      <details class="more"><summary>источник — ${esc(srcSum(g))}</summary>
+        <span class="seg" data-srcst>${[['text', 'текст'], ['wip', 'в процессе'], ['none', 'без источника']].map(([v, t]) =>
+          `<button type="button" data-srcst="${v}" class="${srcSt(g) === v ? 'on' : ''}">${t}</button>`).join('')}</span>
+        ${srcSt(g) === 'text' || srcSt(g) === MIXED ? `<input type="text" data-f="src" value="${g.src === MIXED ? '' : esc(g.src)}" placeholder="${srcSt(g) === MIXED ? 'у материалов разное — не трогать или вписать одно на все' : 'откуда: производитель, опыт, ссылка'}">` : ''}
+        <div class="hint">${g.chk ? `Сверено с производителем ${esc(ruDate(g.chk))}${g.chkAll ? '' : ' (не все материалы строки)'}` : 'С производителем не сверено'} — сверку ставит отчёт сверки, не форма.</div>
       </details>
       ${myDup.length ? `<div class="cwarn">Дважды одно место: ${esc(g.fn)} × ${esc(myDup.join(', '))} — уже в другой строке (на месте — одна строка). Оставьте в одной.</div>` : ''}
       ${!g.surf.size ? '<div class="cwarn">Не отмечено ни одного материала — строка не сохранится.</div>' : ''}
@@ -216,6 +224,11 @@ export function showAppsEdit($view, code) {
     </div>`;
   }
 
+  function srcSt(g) {                                         // текст / в процессе / без источника; MIXED — у материалов разное
+    if (g.sn === MIXED || g.src === MIXED) return MIXED;
+    return g.sn ? 'none' : g.src.trim() ? 'text' : g.srcText ? 'text' : 'wip';
+  }
+  const srcSum = g => ({ text: g.src === MIXED ? 'разное' : g.src.trim() || 'текст', wip: 'в процессе', none: 'без источника' })[srcSt(g)] || 'у материалов разное';
   function draw() {
     const dup = dupes();
     const zs = usedZones();
@@ -225,12 +238,6 @@ export function showAppsEdit($view, code) {
         ${f.groups.filter(g => g.zid === z).map(g => groupHtml(g, dup)).join('')}
         <button class="btn ghost small" type="button" data-addz="${z}">+ строка — ${esc(zoneName(z))}</button>
       </section>`).join('') : '<p class="muted">«Применения» нет. Добавьте строку — выберите зону ниже.</p>';
-    if (f.groups.some(g => g.src === MIXED || g.ver === MIXED)) {
-      $('a-zones').querySelectorAll('[data-f=ver]').forEach(cb => {
-        const g = f.groups.find(x => x.k === +cb.closest('.arow').dataset.k);
-        if (g?.ver === MIXED) cb.indeterminate = true;
-      });
-    }
     summary();
   }
   function summary() {
@@ -255,6 +262,17 @@ export function showAppsEdit($view, code) {
     if (rb) { g.role = rb.dataset.role; f.groups.sort(ord); draw(); return; }
     const sb = e.target.closest('[data-str]');
     if (sb) { g.str = sb.dataset.str; draw(); return; }
+    const ss = e.target.closest('button[data-srcst]');
+    if (ss) {
+      const v = ss.dataset.srcst;
+      if (g.src === MIXED) g.src = '';
+      g.sn = v === 'none'; g.srcText = v === 'text';
+      if (v !== 'text') g.src = '';
+      draw();
+      const row = $('a-zones').querySelector(`.arow[data-k="${g.k}"]`);
+      if (row) { row.querySelector('details.more').open = true; if (v === 'text') row.querySelector('[data-f=src]')?.focus(); }
+      return;
+    }
     const tb = e.target.closest('[data-rtu]');
     if (tb) { g.rtu = tb.dataset.rtu === '1'; draw(); return; }
     if (e.target.closest('.acopy')) {
@@ -273,7 +291,6 @@ export function showAppsEdit($view, code) {
     if (sid) { e.target.checked ? g.surf.set(+sid, null) : g.surf.delete(+sid); draw(); return; }
     const k = e.target.dataset.f;
     if (k === 'fn') { g.fn = e.target.value; f.groups.sort(ord); draw(); return; }
-    if (k === 'ver') { g.ver = e.target.checked; return; }
   };
   $('a-zones').oninput = e => {
     const g = G(e.target); const k = e.target.dataset.f; if (!g || !k) return;
@@ -338,7 +355,7 @@ export function showAppsEdit($view, code) {
       const fromRtu = !isRtuProd && t.rtu;
       const g = { k: ++seq, zid: t.zid, fn: tFn, role: t.role, str: '', rtu,
         w: rtu || fromRtu || t.w == null ? '' : String(t.w), s: rtu || fromRtu || t.s == null ? '' : String(t.s),
-        note: rtu || fromRtu ? '' : t.note, start: '', comment: '', src: '', ver: false, surf: new Map(sids.map(sid => [sid, null])) };
+        note: rtu || fromRtu ? '' : t.note, start: '', comment: '', src: '', sn: false, chk: '', chkAll: false, surf: new Map(sids.map(sid => [sid, null])) };
       f.groups.push(g); sids.forEach(sid => taken.add(sid)); n++;
     }
     f.groups.sort(ord); draw();
@@ -356,9 +373,36 @@ export function showAppsEdit($view, code) {
     const names = new Set([lc(p.name), lc(p.title)].filter(Boolean));
     const r = data.filter(q => q.id === p.request_id || q.payload && (names.has(lc(q.payload.name)) || names.has(lc(`${q.payload.maker || ''} ${q.payload.name || ''}`))))
       .sort((a, b) => (a.status === 'на рассмотрении' ? 0 : 1) - (b.status === 'на рассмотрении' ? 0 : 1) || b.id - a.id)[0];
-    if (r) $('a-req').innerHTML = `<div class="flash reqbox"><a href="#/req/${r.id}">Заявка № ${r.id}</a> <span class="muted">· ${esc(r.status)}</span>
-      <div class="rqtext">${esc(r.body)}</div>${r.payload?.functions?.length ? `<div class="muted small">Функции из заявки: ${esc(r.payload.functions.join(', '))}</div>` : ''}${r.payload?.url ? `<div class="muted small">${esc(r.payload.url)}</div>` : ''}</div>`;
+    if (!r) return;
+    const rApps = (r.payload?.apps || []).filter(x => x.fn && db.fn.has(x.fn) && (x.sids || []).some(sid => surfById.has(+sid)));
+    $('a-req').innerHTML = `<div class="flash reqbox"><a href="#/req/${r.id}">Заявка № ${r.id}</a> <span class="muted">· ${esc(r.status)}</span>
+      <div class="rqtext">${esc(r.body)}</div>${r.payload?.functions?.length ? `<div class="muted small">Функции из заявки: ${esc(r.payload.functions.join(', '))}</div>` : ''}${r.payload?.url ? `<div class="muted small">${esc(r.payload.url)}</div>` : ''}
+      ${rApps.length ? `<div class="muted small">Где и как (из заявки): ${rApps.map(x => esc(reqAppText(x))).join('; ')}</div>
+        <div class="actions"><button type="button" class="btn ghost small" id="a-reqtake">взять строки из заявки</button></div>` : ''}</div>`;
+    const tk = $('a-reqtake');
+    if (tk) tk.onclick = () => {
+      let n = 0, skipped = 0;
+      for (const x of rApps) {
+        const taken = new Set(f.groups.filter(g => g.fn === x.fn).flatMap(g => [...g.surf.keys()]));
+        const sids = x.sids.map(Number).filter(sid => surfById.has(sid) && !surfById.get(sid).archived && !taken.has(sid));
+        skipped += x.sids.length - sids.length;
+        if (!sids.length) continue;
+        const zid = surfById.get(sids[0]).zone.id;
+        f.groups.push({ k: ++seq, zid, fn: x.fn, role: 'основной', str: '', rtu: isRtuProd || !!x.rtu,
+          w: isRtuProd || x.rtu ? '' : String(x.w ?? ''), s: isRtuProd || x.rtu ? '' : String(x.s ?? ''), note: x.note || '',
+          start: '', comment: '', src: '', sn: false, chk: '', chkAll: false, surf: new Map(sids.map(sid => [sid, null])) });
+        n++;
+      }
+      f.groups.sort(ord); draw();
+      tk.disabled = true;
+      tk.insertAdjacentHTML('afterend', `<span class="muted small"> взято строк: ${n}${skipped ? `; пропущено мест: ${skipped} (уже есть в форме)` : ''}. Роль и остроту поставьте сами.</span>`);
+    };
   })();
+  function reqAppText(x) {
+    const ms = x.sids.map(sid => surfById.get(+sid)).filter(Boolean);
+    const z = ms[0]?.zone?.name || '—';
+    return `${x.fn} · ${z}: ${ms.map(m => m.material.name).join(', ')} — ${x.rtu ? (x.note || 'RTU') : ratioPreview({ rtu: false, w: String(x.w ?? ''), s: String(x.s ?? ''), note: x.note || '' }) || 'пропорция не указана'}`;
+  }
 
   $('af').onsubmit = async ev => {
     ev.preventDefault();
@@ -384,8 +428,8 @@ export function showAppsEdit($view, code) {
         const r = { id, function_code: g.fn, surface_id: sid, role: g.role, strength: g.str ? +g.str : null,
           is_rtu: g.rtu, ratio_weak: g.rtu ? null : w, ratio_strong: g.rtu ? null : s,
           ratio_note: g.note, start_hint: g.start, comment: g.comment };
-        if (g.src !== MIXED) r.source = g.src;
-        if (g.ver !== MIXED) r.verified = g.ver;
+        if (g.src !== MIXED && g.sn !== MIXED) { r.source = g.sn ? '' : g.src; r.source_none = g.sn; }
+        else if (g.src !== MIXED) r.source = g.src;          // «без источника» у материалов разное — его не трогаем
         rows.push(r);
       }
     }

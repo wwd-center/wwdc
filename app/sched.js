@@ -201,7 +201,7 @@ function render($view, carId, kindKey, data) {
         <div class="muted small">Новые пункты сами не включаются. Добавить — в «Править набор».</div>` : ''}
       <div class="actions"><button class="btn ghost" type="button" id="sprint">Печать A4</button>
         <a class="btn ghost" href="#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}/edit">Править набор</a>
-        ${ctx.role === 'владелец' || ctx.role === 'модератор' ? `<a class="btn ghost" href="#/items${kind[0] ? '/' + kind[0] : ''}">Общий перечень</a>` : ''}</div>
+        ${ctx.role === 'владелец' || ctx.role === 'модератор' ? `<a class="btn ghost" href="#/items${kind[0] ? '/' + kind[0] : ''}">Общий перечень</a>` : '<a class="btn ghost" href="#/items/propose">Предложить пункт</a>'}</div>
     </div>
     <div class="printfoot">WWDC · регламент ${esc(car.code)} · ${isReg ? (L ? LEVEL_NAME[L] : 'регулярный') : kind[2].toLowerCase()} · напечатано ${ruDate(new Date())}</div>`;
 

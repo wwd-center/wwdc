@@ -264,8 +264,7 @@ function entryForm($slot, kind, row, after) {
   $slot.innerHTML = `<form class="pedit cform kb-form" autocomplete="off">
     <h2>${title}</h2>
     ${kind === 'channel' ? `<label>Вид</label><div class="seg" id="f-kind">${KINDS.map(k => `<button type="button" data-k="${k}"${(row?.kind || 'YouTube') === k ? ' class="on"' : ''}>${k}</button>`).join('')}</div>` : ''}
-    ${kind !== 'brand' || isNew ? `<label for="f-name">Название</label><input type="text" id="f-name" maxlength="120" value="${esc(row?.name || '')}" placeholder="${kind === 'brand' ? 'Koch' : kind === 'shop' ? 'CarCare.lv' : 'Pan The Organizer'}">` : `<label>Название</label><div>${esc(row.name)} <span class="muted">— название и «полностью» правятся в форме средства</span></div>`}
-    ${kind === 'brand' && isNew ? `<label for="f-full">Полностью — если длиннее</label><input type="text" id="f-full" maxlength="120" placeholder="Koch-Chemie">` : ''}
+    ${kind !== 'brand' || isNew ? `<label for="f-name">Название${kind === 'brand' ? ' <span class="muted">— полностью, как пишет производитель; встанет в начало имени его средств</span>' : ''}</label><input type="text" id="f-name" maxlength="${kind === 'brand' ? 40 : 120}" value="${esc(row?.name || '')}" placeholder="${kind === 'brand' ? 'Auto Finesse' : kind === 'shop' ? 'CarCare.lv' : 'Pan The Organizer'}">` : `<label>Название</label><div>${esc(row.name)} <span class="muted">— название и «полностью» правятся в форме средства</span></div>`}
     <label for="f-url">${kind === 'channel' ? 'Ссылка' : 'Сайт'}</label><input type="text" id="f-url" maxlength="500" value="${esc(row?.url || '')}" placeholder="${kind === 'channel' ? 'youtube.com/@…' : 'example.com'}">
     ${kind === 'shop' ? `<div class="two"><div><label for="f-free">Бесплатная доставка от, €</label><input type="text" id="f-free" inputmode="decimal" value="${row?.free_shipping_from ?? ''}" placeholder="50"></div>
       <div><label for="f-cont">Контакт</label><input type="text" id="f-cont" maxlength="200" value="${esc(row?.contact || '')}"></div></div>` : ''}
@@ -280,7 +279,6 @@ function entryForm($slot, kind, row, after) {
   const read = () => {
     const o = { url: fixUrl(val($f, 'f-url')), note: val($f, 'f-note') || null };
     if (kind !== 'brand' || isNew) o.name = val($f, 'f-name');
-    if (kind === 'brand' && isNew) o.full_name = val($f, 'f-full') || null;
     if (kind === 'shop') { o.free_shipping_from = num(val($f, 'f-free')); o.contact = val($f, 'f-cont') || null; }
     if (kind === 'channel') o.kind = k;
     return o;

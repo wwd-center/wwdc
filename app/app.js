@@ -30,10 +30,10 @@
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
-import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, setProcCtx, procCanLeave } from './proc.js';
+import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, showProcPropose, showProcIntake, setProcCtx, procCanLeave } from './proc.js';
 import { showCarList, showCarCard, showCarEdit, setCarsCtx, carsCanLeave, carsReset } from './cars.js';
 import { showSched, showSchedEdit, setSchedCtx, schedReset, schedCanLeave } from './sched.js';
-import { showItems, showItemEdit, setItemsCtx, itemsReset, itemsCanLeave } from './items.js';
+import { showItems, showItemEdit, showItemPropose, showItemIntake, setItemsCtx, itemsReset, itemsCanLeave } from './items.js';
 import { mountShelfEditor, showShelf, setShelfCtx, shelfCanLeave } from './shelf.js';
 import { showJobList, showJobCard, showJobEdit, setJobsCtx, jobsReset, jobsCanLeave } from './jobs.js';
 import { showJobPrint, showVif, setPrintCtx, printReset } from './jobprint.js';
@@ -166,7 +166,7 @@ async function enter() {
       st.db?.who.set(st.user.id, n);
     } });
   $top.hidden = false;
-  setProcCtx({ sb: st.sb, role: me.role, reload: reloadProcedures,
+  setProcCtx({ sb: st.sb, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadProcedures,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   try {
     const db = await loadCatalog();                  // st.db — только целиком: смена адреса во время загрузки не видит полу-базу
@@ -176,7 +176,7 @@ async function enter() {
   carsReset(); schedReset(); itemsReset(); jobsReset();
   setCarsCtx({ sb: st.sb, db: st.db, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setSchedCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
-  setItemsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setItemsCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setShelfCtx({ sb: st.sb, db: st.db, reload: reloadShelf });
   setRevCtx({ sb: st.sb, uid: st.user.id, role: me.role, db: () => st.db, reload: reloadReviews });
   setJobsCtx({ sb: st.sb, all, role: me.role, go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -506,6 +506,10 @@ function route() {
     return showJobList($v);
   }
   if (sect === 'sched' && h.startsWith('/items')) {
+    const ip = h.match(/^\/items\/propose(?:\/(\d+))?\/?$/);       // 0.39: предложить пункт (заявка)
+    if (ip) return showItemPropose($v, ip[1] ? +ip[1] : null);
+    const ii = h.match(/^\/items\/new\/(\d+)\/?$/);                 // 0.39: «Проверить и внести»
+    if (ii) return showItemIntake($v, +ii[1]);
     const im = h.match(/^\/items(?:\/(new|[A-Za-z]{1,2}\d+))?(?:\/(spring|autumn))?\/?$/);
     if (im?.[1] === 'new') return showItemEdit($v, null, im[2] || '');
     if (im?.[1] && !['spring', 'autumn'].includes(im[1])) return showItemEdit($v, im[1].toUpperCase());
@@ -524,6 +528,10 @@ function route() {
     return showCarList($v);
   }
   if (sect === 'proc') {
+    const pp = h.match(/^\/proc\/propose(?:\/(\d+))?\/?$/);        // 0.39: предложить процедуру (заявка)
+    if (pp) return showProcPropose($v, st.db.proc, pp[1] ? +pp[1] : null);
+    const pi = h.match(/^\/proc\/new\/(\d+)\/?$/);                  // 0.39: «Проверить и внести»
+    if (pi) return showProcIntake($v, st.db.proc, +pi[1]);
     const pc = h.match(/^\/proc\/([A-Za-z0-9]+)/);
     if (pc && pc[1] === 'all') return showProcAll($v, st.db.proc);
     if (pc && pc[1] === 'new') return showProcEdit($v, st.db.proc, null);

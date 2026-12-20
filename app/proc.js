@@ -9,6 +9,14 @@
 
 import { strHtml } from './strength.js';
 import { procGaps, todoHtml, todoLine, procWhy } from './gaps.js';
+import { notify } from './notify.js';
+import { setReqFlash } from './req.js';
+// 0.39 (29_forms.sql, пользователь 20.12): ОДНА ФОРМА В ДВУХ РЕЖИМАХ, как у средства (0.36).
+//   * друг (и любой участник) — #/proc/propose: та же форма, обязательны название и «словами: зачем»;
+//     статуса и «по существу» нет; уходит ЗАЯВКОЙ «новая процедура» (payload v2 — форма целиком), письмо редакторам;
+//     своя заявка на рассмотрении правится там же: #/proc/propose/<№>;
+//   * редактор — «Проверить и внести» (#/proc/new/<№>): форма заполнена из заявки, статус «черновик»;
+//     save_procedure с request_id — заявка сама «принято», у процедуры — автор; автору — письмо.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -162,7 +170,7 @@ export function showProcList($view, db) {
     <div class="tools">
       <input type="search" id="pq" placeholder="Код, название, шаг, оборудование" value="${esc(q)}" autocomplete="off">
       ${ed ? `<div class="codes"><button type="button" class="code toggle${onlyGaps ? ' on' : ''}" id="pgaps" title="TBA, без шагов или без привязки функция × поверхность (тогда «Чем» пусто)">не готовы · ${nGaps}</button></div>` : ''}
-      <div class="count"><span id="pn"></span><span class="links">${ed ? '<a class="link" href="#/proc/new">новая процедура</a>' : ''}<a class="link" href="#/proc/all">печать всех</a></span></div>
+      <div class="count"><span id="pn"></span><span class="links">${ed ? '<a class="link" href="#/proc/new">новая процедура</a>' : '<a class="link" href="#/proc/propose">предложить процедуру</a>'}<a class="link" href="#/proc/all">печать всех</a></span></div>
     </div>
     <ul class="list" id="pl"></ul>
     ${ed && db.archived.length ? `<details class="arch"><summary>В архиве: ${db.archived.length}</summary><ul class="list">${db.archived.map(p => `
@@ -273,7 +281,7 @@ export function showProcAll($view, db) {
 
 // ---------------------------------------------------------------- правка (владелец и модераторы)
 // Права решает база (save_procedure проверяет роль сама); здесь — только что показывать.
-const ctx = { sb: null, role: '', reload: async () => {}, go: h => { location.hash = h; } };
+const ctx = { sb: null, role: '', uid: '', db: () => null, reload: async () => {}, go: h => { location.hash = h; } };
 export function setProcCtx(c) { Object.assign(ctx, c); }
 const isEditor = () => ctx.role === 'владелец' || ctx.role === 'модератор';
 const isOwner = () => ctx.role === 'владелец';
@@ -290,12 +298,28 @@ window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault()
 
 const STATUSES = ['TBA', 'черновик', 'проверено'];
 
-export function showProcEdit($view, db, code) {
+export const showProcPropose = ($view, db, reqId) => showProcEdit($view, db, null, { mode: 'propose', reqId });
+export const showProcIntake = ($view, db, reqId) => showProcEdit($view, db, null, { mode: 'intake', reqId });
+
+export async function showProcEdit($view, db, code, opt = {}) {
+  const propose = opt.mode === 'propose', intake = opt.mode === 'intake';
   const isNew = !code;
   const p = isNew ? null : db.byCode.get(code);
-  if (!isEditor()) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Править процедуры могут владелец и модераторы.</p>`; return; }
+  if (!isEditor() && !propose) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Править процедуры могут владелец и модераторы.</p>`; return; }
   if (!isNew && !p) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Процедуры «${esc(code)}» нет.</p>`; return; }
   if (p?.archived_at) { location.hash = '#/proc/' + p.code; return; }
+  let req = null;
+  if (opt.reqId) {
+    $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+    const { data } = await ctx.sb.from('requests').select('id, kind, payload, body, status, author_id').eq('id', opt.reqId).maybeSingle();
+    req = data;
+    if (!req || req.kind !== 'новая процедура' || req.status !== 'на рассмотрении' || (propose && req.author_id !== ctx.uid)) {
+      $view.innerHTML = `<a class="back" href="#/req${req ? '/' + req.id : ''}">← ${req ? 'Заявка' : 'Заявки'}</a><p>${propose
+        ? 'Править можно только свою заявку «новая процедура», пока она на рассмотрении.'
+        : 'Внести можно только заявку «новая процедура», пока она на рассмотрении.'}</p>`; return;
+    }
+  }
+  const pl = req?.payload?.v === 2 ? req.payload : null;
 
   const f = {
     name: p?.name || '', status: p?.status || 'TBA', covers: p?.covers || '', needs: p?.needs || '',
@@ -304,19 +328,31 @@ export function showProcEdit($view, db, code) {
     cov: p ? p.cov.map(c => c.function_code + '|' + c.surface_id) : [],     // «APC|12»
     substantive: false
   };
+  if (propose || intake) { f.status = 'черновик'; f.body = propose && req ? req.body || '' : ''; }
+  if (pl) {                                           // из заявки: то, что заполнил автор
+    const sids = new Set(db.surfaces.map(x => x.id));
+    Object.assign(f, { name: pl.name || '', covers: pl.covers || '', needs: pl.needs || '', duration: pl.duration || '',
+      attention: pl.attention || '', steps: (pl.steps || []).filter(Boolean), equipment: pl.equipment || [],
+      cov: (pl.cov || []).filter(k => { const [fn, sid] = String(k).split('|'); return db.fnCodes.includes(fn) && sids.has(+sid); }) });
+  }
   const snap = () => JSON.stringify({ ...f, steps: f.steps.map(s => s.trim()).filter(Boolean), cov: [...f.cov].sort() });
   const start = snap();
   dirty = () => snap() !== start;
-  const back = isNew ? '#/proc' : '#/proc/' + p.code;
+  const back = req ? '#/req/' + req.id : isNew ? '#/proc' : '#/proc/' + p.code;
 
   $view.innerHTML = `
-    <a class="back" href="${back}">← ${isNew ? 'Процедуры' : esc(p.code) + ' ' + esc(p.name)}</a>
+    <a class="back" href="${back}">← ${req ? 'Заявка' : isNew ? 'Процедуры' : esc(p.code) + ' ' + esc(p.name)}</a>
     <form class="pedit" id="pf" autocomplete="off">
-      <div class="pcodebig">${isNew ? 'Новая процедура <span class="muted">· код — следующий свободный</span>' : esc(p.code)}</div>
+      <div class="pcodebig">${propose ? (req ? `Заявка № ${req.id} — новая процедура` : 'Предложить новую процедуру')
+        : intake ? 'Проверить и внести <span class="muted">· код — следующий свободный</span>'
+        : isNew ? 'Новая процедура <span class="muted">· код — следующий свободный</span>' : esc(p.code)}</div>
+      ${propose ? `<div class="hint pintro">Та же форма, что у процедур в базе. Заполните, что знаете; обязательны название и «словами» внизу. Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом.</div>` : ''}
+      ${intake ? `<div class="flash">Заявка <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(ctx.db()?.who?.get(req.author_id) || '—')}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}<div class="muted small">Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.</div></div>` : ''}
       <label for="f-name">Название</label>
       <input type="text" id="f-name" value="${esc(f.name)}" required>
-      <label for="f-status">Статус</label>
+      <div${propose ? ' hidden' : ''}><label for="f-status">Статус</label>
       <select id="f-status">${STATUSES.map(s => `<option${s === f.status ? ' selected' : ''}>${s}</option>`).join('')}</select>
+      <div class="hint">TBA — текста нет; черновик — написано, руками не проверено; проверено — сделано по тексту, работает.</div></div>
       <label>Покрывает <span class="muted">— собирается из привязки функция × поверхность (внизу формы)</span></label>
       <div class="covauto" id="f-covauto"></div>
       <label for="f-covers">Уточнение словами <span class="muted">— необязательно; то, чего привязка не скажет («только сильно загрязнённые», «кроме перфорации»)</span></label>
@@ -353,11 +389,13 @@ export function showProcEdit($view, db, code) {
       </div>
       <div class="covmats" id="f-cm"></div>
 
+      ${propose ? `<label for="f-body">Словами <span class="muted">— обязательно: для чего процедура, откуда (опыт, видео, производитель)</span></label>
+        <textarea id="f-body" rows="3">${esc(f.body)}</textarea>` : ''}
       ${isNew ? '' : `<label class="check sub"><input type="checkbox" id="f-subst"><span>Правка по существу — дата «ред.» станет сегодняшней, процедуру перепечатать
         <span class="muted">(сейчас: ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'без даты'})</span></span></label>`}
 
       <div class="actions">
-        <button class="btn" type="submit" id="f-save">Сохранить</button>
+        <button class="btn" type="submit" id="f-save">${propose ? (req ? 'Сохранить заявку' : 'Отправить заявкой') : intake ? 'Внести' : 'Сохранить'}</button>
         <a class="btn ghost" href="${back}">Отмена</a>
         ${isNew ? '' : '<button class="btn ghost right" type="button" id="f-arch">В архив</button>'}
       </div>
@@ -366,6 +404,7 @@ export function showProcEdit($view, db, code) {
 
   const $ = id => document.getElementById(id);
   const fit = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
+  if (propose) { const t = $('f-body'); fit(t); t.oninput = () => { f.body = t.value; fit(t); }; }
   ['f-covers', 'f-needs', 'f-att'].forEach(id => { const t = $(id); fit(t); t.addEventListener('input', () => fit(t)); });
   $('f-name').oninput = e => { f.name = e.target.value; };
   $('f-covers').oninput = e => { f.covers = e.target.value; fit(e.target); covAuto(); };
@@ -494,27 +533,61 @@ export function showProcEdit($view, db, code) {
     const $err = $('f-err'), $b = $('f-save');
     if ($('f-eqin').value.trim()) addEq();                     // вписал, но не нажал «добавить»
     if (!f.name.trim()) { $err.textContent = 'Нет названия.'; return; }
+    if (propose) return sendRequest($err, $b);
     if (!isNew && !dirty()) { location.hash = back; return; }  // ничего не менялось
+    const label0 = $b.textContent;
     $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
     const payload = { ...f, steps: f.steps.map(s => s.trim()).filter(Boolean),
       coverage: f.cov.map(k => { const [fn, s] = k.split('|'); return { f: fn, s: +s }; }) };
-    delete payload.cov;
+    delete payload.cov; delete payload.body;
     if (!isNew) { payload.id = p.id; payload.updated_at = p.updated_at; }
+    if (intake) payload.request_id = req.id;
     const { data, error } = await ctx.sb.rpc('save_procedure', { p: payload });
     if (error) {
-      $b.disabled = false; $b.textContent = 'Сохранить';
+      $b.disabled = false; $b.textContent = label0;
       $err.textContent = /save_procedure|function .* does not exist|schema cache/i.test(error.message)
         ? 'В базе нет функции сохранения — запустить 08_procedures_edit.sql.' : error.message;
       return;
     }
     dirty = () => false;
+    if (intake) {
+      const { data: rq } = await ctx.sb.from('requests').select('status').eq('id', req.id).maybeSingle();
+      if (rq?.status === 'принято') {
+        const n = await notify(ctx.sb, 'request_decided', { id: req.id });
+        setReqFlash(`${data} внесена — заявка «принято»${n.ok && n.sent ? ', автору ушло письмо' : ''}.${n.ok ? '' : ' ' + n.msg}`);
+      } else alert(`${data} внесена. В базе ещё нет 29_forms.sql — заявку № ${req.id} закройте руками.`);
+    }
     const fresh = await ctx.reload();
     // старая функция (08) молча пропускает привязку — сверить, что легло
     const got = fresh?.byCode?.get(data)?.cov.map(c => c.function_code + '|' + c.surface_id).sort().join();
     if (got != null && got !== [...f.cov].sort().join())
       alert('Процедура сохранена, а привязка — нет: в базе ещё старая функция сохранения. Запустить 09_procedures_coverage_edit.sql и поправить привязку заново.');
-    ctx.go('#/proc/' + data);
+    ctx.go(intake ? '#/req/' + req.id : '#/proc/' + data);   // из заявки — к заявке: там «внесена» и ссылка на процедуру
   };
+
+  // ---- заявка: та же форма целиком → requests.payload (v2); обязательны название и «словами»
+  async function sendRequest($err, $b) {
+    if (!f.body.trim()) { $err.textContent = 'Напишите словами, для чего процедура (внизу формы).'; return; }
+    if (req && !dirty()) { ctx.go('#/req/' + req.id); return; }
+    const pload = { v: 2, name: f.name.trim(), covers: f.covers.trim(), needs: f.needs.trim(), duration: f.duration.trim(),
+      attention: f.attention.trim(), steps: f.steps.map(x => x.trim()).filter(Boolean), equipment: f.equipment, cov: f.cov,
+      cover_lines: coverLines(f.cov, db.surfaces, db.zoneOrder).map(c => `${c.fn} — ${c.text}`) };
+    const label0 = $b.textContent;
+    $b.disabled = true; $b.textContent = 'Отправляю…'; $err.textContent = '';
+    const row = { kind: 'новая процедура', target_table: null, target_code: null, payload: pload, body: f.body.trim() };
+    const q = req ? ctx.sb.from('requests').update(row).eq('id', req.id) : ctx.sb.from('requests').insert(row);
+    const { data: rq, error } = await q.select('id').maybeSingle();
+    if (error || !rq) {
+      $b.disabled = false; $b.textContent = label0;
+      $err.textContent = /requests_kind_check/.test(error?.message || '') ? 'В базе ещё нет вида «новая процедура» — владельцу: запустить 29_forms.sql.'
+        : 'Не отправилось: ' + (error?.message || 'заявку уже разобрали — откройте заново'); return;
+    }
+    dirty = () => false;
+    let msg = req ? 'Заявка поправлена.' : 'Заявка отправлена.';
+    if (!req) { const n = await notify(ctx.sb, 'request_new', { id: rq.id }); msg += ' ' + (n.ok ? (n.sent ? 'Редакторам ушло письмо.' : '') : n.msg); }
+    setReqFlash(msg);
+    ctx.go('#/req/' + rq.id);
+  }
 
   const arch = $('f-arch');
   if (arch) arch.onclick = async () => {
