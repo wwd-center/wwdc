@@ -22,6 +22,8 @@
 // 0.41 (30_equipment.sql, пользователь 20.12): цены и у инструментов — та же таблица prices, у строки либо
 // средство, либо инструмент; у инструмента единица «шт» (объём = штук в упаковке, «за штуку»). В «Ценах» —
 // отдельным списком под средствами; в карточке магазина — вместе; «Где купить» — и в карточке инструмента.
+// 0.42 (31_equipment_brands.sql): у инструмента бренд, как у средства — в карточке производителя «Инструменты · N»,
+// в списке производителей — число; переименование бренда меняет имена и его инструментов (держит база).
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => { if (!d) return ''; const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ru-RU', { timeZone: 'Europe/Riga' }); };
@@ -174,9 +176,10 @@ function brandsHtml(ed) {
   return `${ed ? '<div class="kb-top"><button type="button" class="btn ghost small" id="kb-new" data-kind="brand">+ производитель</button><div class="kb-slot" data-slot="new"></div></div>' : ''}
     <ul class="kb-list">${list.map(b => {
       const n = prods.filter(p => p.brand_id === b.id && !p.archived_at).length;
+      const ne = state.data.eqs.filter(e => e.brand_id === b.id && !e.archived_at).length;
       return `<li class="kb-e" id="kb-b${b.id}">
         <div class="kb-h">${entryLink('brand', b)}
-          <span class="muted">· ${n ? `средств в базе: ${n}` : 'в базе средств нет'}</span>
+          <span class="muted">· ${n ? `средств в базе: ${n}` : 'в базе средств нет'}${ne ? ` · инструментов: ${ne}` : ''}</span>
           ${!b.url ? '<span class="muted">· сайт не указан</span>' : ''}${linksMeta('brand', b.id)}</div>
       </li>`; }).join('')}</ul>`;
 }
@@ -210,7 +213,9 @@ function cardHtml(kind, row, ed) {
   let body = '';
   if (kind === 'brand') {
     const ps = (ctx.db()?.list || []).filter(p => p.brand_id === row.id && !p.archived_at).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-    body = `<h2>Средства в базе · ${ps.length}</h2>${ps.length ? `<ul class="kb-plist">${ps.map(p => `<li><a href="#/p/${esc(p.code)}">${esc(p.name)}</a></li>`).join('')}</ul>` : '<p class="muted">Нет.</p>'}`;
+    const es = state.data.eqs.filter(e => e.brand_id === row.id && !e.archived_at);
+    body = `<h2>Средства в базе · ${ps.length}</h2>${ps.length ? `<ul class="kb-plist">${ps.map(p => `<li><a href="#/p/${esc(p.code)}">${esc(p.name)}</a></li>`).join('')}</ul>` : '<p class="muted">Нет.</p>'}
+      ${es.length ? `<h2>Инструменты · ${es.length}</h2><ul class="kb-plist">${es.map(e => `<li><a href="#/eq/${e.id}">${esc(e.name)}</a></li>`).join('')}</ul>` : ''}`;
   }
   if (kind === 'shop') {
     const prods = new Map((ctx.db()?.list || []).map(p => [p.id, p]));
@@ -367,14 +372,15 @@ function entryForm($slot, kind, row, after) {
   };
   watch($f, read);
   // 0.40: название производителя меняет имена его средств — сказать заранее
-  const nProd = kind === 'brand' && row ? (ctx.db()?.list || []).filter(p => p.brand_id === row.id) : [];
+  const nProd = kind === 'brand' && row ? [...(ctx.db()?.list || []).filter(p => p.brand_id === row.id),
+    ...state.data.eqs.filter(e => e.brand_id === row.id)] : [];       // 0.42: и инструменты
   if (nProd.length) {
     $f.querySelector('#f-name').insertAdjacentHTML('afterend', '<div class="hint" id="f-nameh"></div>');
     const ex = nProd.find(p => !p.archived_at) || nProd[0];
     $f.querySelector('#f-name').oninput = e => {
       const v = e.target.value.trim();
       $f.querySelector('#f-nameh').innerHTML = v && v !== row.name
-        ? `<span class="cwarn">У ${nProd.length} средств имя поменяется: «${esc(ex.name)}» → «${esc(v + ' ' + (ex.title || ex.name.slice(row.name.length + 1)))}». Коды карточек и QR — те же.</span>` : '';
+        ? `<span class="cwarn">У ${nProd.length} средств и инструментов имя поменяется: «${esc(ex.name)}» → «${esc(v + ' ' + (ex.title || ex.name.slice(row.name.length + 1)))}». Коды карточек и QR — те же.</span>` : '';
     };
   }
   ($f.querySelector('#f-name') || $f.querySelector('#f-url')).focus();

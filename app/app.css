@@ -845,3 +845,4 @@ table.apps td.r .xp.mine { color: var(--fg); }
 .eqshelf { margin-top: 28px; }
 .eqshelf h3.eqsh { font-size: 15px; margin: 14px 0 2px; }
 .kb h2.kb-eqh { margin-top: 26px; }
+.eqcard .eqbrand { margin: -4px 0 8px; }

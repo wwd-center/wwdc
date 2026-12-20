@@ -11,6 +11,9 @@
 // Связь с процедурами задаётся в форме процедуры (как было); здесь — только показ.
 // Решено Claude по умолчанию: у новой отметки «показывать группе» включено (как у полки); отметку
 // «нет» — строка удаляется; одно название на базу без учёта регистра (держит база).
+// 0.42 (31_equipment_brands.sql, пользователь 20.12): бренд у инструмента — как у средства: из списка
+// производителей или новый, ОБЯЗАТЕЛЕН (безымянное — «NoName», «AliExpress», «Temu»); название — без бренда,
+// полное имя собирает база. Инструмент без бренда (до 31 или заведён формой процедуры) — «бренд не указан».
 import { mountPrices } from './kb.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
@@ -29,6 +32,8 @@ const NO_GRP = 'без группы';
 // подсказки группы, пока в базе своих нет
 const GRP_HINTS = ['аппликаторы', 'щётки', 'бутылки и триггеры', 'распылители', 'губки и мочалки', 'микрофибра', 'вёдра', 'пылесосы'];
 const PENDING = 'на рассмотрении';
+const lc = s => String(s || '').trim().toLowerCase();
+const stripBrand = (t, b) => { t = String(t || '').trim(); b = String(b || '').trim(); return b && lc(t).startsWith(lc(b) + ' ') ? t.slice(b.length).trim() : t; };
 
 const ctx = { sb: null, all: null, role: '', uid: '', db: () => null, reload: async () => {}, go: h => { location.hash = h; } };
 export function setEqCtx(c) { Object.assign(ctx, c); }
@@ -56,6 +61,7 @@ async function load() {
     soft(ctx.all('prices', 'id, equipment_id, price_eur, stock', q => q.not('equipment_id', 'is', null)))
   ]);
   const has30 = !!prices && (eqs.length ? 'grp' in eqs[0] : true);
+  const has31 = has30 && (eqs.length ? 'brand_id' in eqs[0] : true);
   const db = ctx.db();
   const prodById = new Map((db?.list || []).map(p => [p.id, p]));
   const procById = new Map([...(db?.proc?.list || []), ...(db?.proc?.archived || [])].map(p => [p.id, p]));
@@ -76,9 +82,12 @@ async function load() {
   }
   const list = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const grps = [...new Set(list.map(e => e.grp?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
-  return { list, byId, grps, has30 };
+  const brands = (db?.brands || []);
+  return { list, byId, grps, has30, has31, brands, brandById: new Map(brands.map(b => [b.id, b])) };
 }
 
+const need31 = () => `<div class="cwarn">В базе ещё нет бренда у инструментов: владельцу — запустить <b>31_equipment_brands.sql</b> (SQL Editor, роль postgres). До этого инструменты не правятся.</div>`;
+const noBrand = e => !e.brand_id ? '<span class="tag wip">бренд не указан</span>' : '';
 const need30 = () => `<div class="cwarn">В базе ещё нет инструментов в новом виде: владельцу — запустить <b>30_equipment.sql</b> (SQL Editor, роль postgres). До этого — только просмотр.</div>`;
 const myTag = e => e.my ? `<span class="tag mine">${esc(e.my.state)}</span>` : '';
 
@@ -96,7 +105,7 @@ export async function showEqList($v) {
   const nk = k => live.filter(e => (e.kind || NO_KIND) === k).length;
   $v.innerHTML = `<div class="eqpage">
     <h1 class="ph">Инструменты <span class="muted">· ${live.length}</span></h1>
-    ${d.has30 ? '' : need30()}
+    ${d.has30 ? (d.has31 ? '' : need31()) : need30()}
     ${flash ? `<div class="flash">${esc(flash)}</div>` : ''}
     <div class="tools">
       <input type="search" id="eq-q" placeholder="Название, группа, для чего, средство" value="${esc(filt.q)}" autocomplete="off">
@@ -104,6 +113,7 @@ export async function showEqList($v) {
         ${[...KINDS, NO_KIND].filter(k => k !== NO_KIND || nk(k)).map(k => `<button type="button" class="code${filt.kind === k ? ' on' : ''}" data-k="${esc(k)}">${esc(k)} · ${nk(k)}</button>`).join('')}
         <button type="button" class="code toggle${filt.mine === 'есть' ? ' on' : ''}" data-m="есть">есть у меня</button>
         <button type="button" class="code toggle${filt.mine === 'хочу' ? ' on' : ''}" data-m="хочу">хочу</button>
+        ${d.has31 && live.some(e => !e.brand_id) ? `<button type="button" class="code toggle${filt.mine === 'nobrand' ? ' on' : ''}" data-m="nobrand">бренд не указан · ${live.filter(e => !e.brand_id).length}</button>` : ''}
       </div>
       <div class="count"><span id="eq-n"></span><span class="links"><button type="button" class="link" id="eq-reset">сбросить</button>${d.has30
         ? (isEditor() ? '<a class="link" href="#/eq/new">новый инструмент</a>' : '<a class="link" href="#/eq/propose">предложить инструмент</a>') : ''}</span></div>
@@ -128,13 +138,14 @@ export async function showEqList($v) {
   function row(e) {
     const meta = [e.kind || NO_KIND, e.purpose, e.from != null ? 'от ' + eur(e.from) : ''].filter(Boolean).join(' · ');
     return `<li><a href="#/eq/${e.id}">
-      <div class="name">${esc(e.name)}${myTag(e)}${e.archived_at ? '<span class="tag">в архиве</span>' : ''}</div>
+      <div class="name">${esc(e.name)}${myTag(e)}${d.has31 ? noBrand(e) : ''}${e.archived_at ? '<span class="tag">в архиве</span>' : ''}</div>
       <div class="meta">${esc(meta)}</div></a></li>`;
   }
   function draw() {
     const words = norm(filt.q).split(/\s+/).filter(Boolean);
     const rows = live.filter(e => words.every(w => e.hay.includes(w))
-      && (!filt.kind || (e.kind || NO_KIND) === filt.kind) && (!filt.mine || e.my?.state === filt.mine));
+      && (!filt.kind || (e.kind || NO_KIND) === filt.kind)
+      && (!filt.mine || (filt.mine === 'nobrand' ? d.has31 && !e.brand_id : e.my?.state === filt.mine)));
     $v.querySelector('#eq-n').textContent = `${rows.length} из ${live.length}`;
     const g = new Map();
     for (const e of rows) { const k = e.grp?.trim() || NO_GRP; if (!g.has(k)) g.set(k, []); g.get(k).push(e); }
@@ -153,13 +164,15 @@ export async function showEqCard($v, id) {
   try { d = await load(); } catch (e) { $v.innerHTML = `<a class="back" href="#/eq">← Инструменты</a><div class="err">${esc(e.message)}</div>`; return; }
   const e = d.byId.get(id);
   if (!e) { $v.innerHTML = `<a class="back" href="#/eq">← Инструменты</a><p>Такого инструмента нет (удалён или в архиве).</p>`; return; }
-  const ed = isEditor() && d.has30;
+  const ed = isEditor() && d.has31;
+  const br = d.brandById.get(e.brand_id);
   const by = e.request_id ? `по заявке ${isEditor() || e.proposed_by === ctx.uid ? `<a href="#/req/${e.request_id}">№ ${e.request_id}</a>` : '№ ' + e.request_id}${e.proposed_by ? ' · ' + esc(who(e.proposed_by)) : ''}` : '';
   $v.innerHTML = `<a class="back" href="#/eq">← Инструменты</a>
     ${flash ? `<div class="flash">${esc(flash)}</div>` : ''}
     <article class="card eqcard">
       <div><span class="badge">${esc(e.kind || NO_KIND)}</span>${e.grp ? `<span class="badge muted-b">${esc(e.grp)}</span>` : ''}${e.archived_at ? '<span class="badge">в архиве</span>' : ''}</div>
       <h1>${esc(e.name)}</h1>
+      ${d.has31 ? `<div class="muted eqbrand">${br ? `Производитель: <a href="#/kb/b/${br.id}">${esc(br.name)}</a>` : 'Бренд не указан' + (ed ? ' — «Править»' : '')}</div>` : ''}
       ${e.url ? `<div class="kb-site"><a href="${esc(e.url)}" target="_blank" rel="noopener">${GLOBE} ${esc(shortUrl(e.url))}</a></div>` : ''}
       ${e.purpose ? `<p class="text">${esc(e.purpose)}</p>` : '<p class="muted">Для чего — не указано.</p>'}
       ${by ? `<div class="origin"><span>${by}</span></div>` : ''}
@@ -307,6 +320,7 @@ export async function showEqEdit($v, id, opt = {}) {
   if (id && !e) { $v.innerHTML = `<a class="back" href="#/eq">← Инструменты</a><p>Такого инструмента нет.</p>`; return; }
   if (e?.archived_at) { ctx.go('#/eq/' + e.id); return; }
   if (!d.has30) { $v.innerHTML = `<a class="back" href="#/eq">← Инструменты</a>${need30()}`; return; }
+  if (!d.has31) { $v.innerHTML = `<a class="back" href="#/eq">← Инструменты</a>${need31()}`; return; }
   let req = null;
   if (opt.reqId) {
     const { data } = await ctx.sb.from('requests').select('id, kind, payload, body, status, author_id').eq('id', opt.reqId).maybeSingle();
@@ -319,8 +333,18 @@ export async function showEqEdit($v, id, opt = {}) {
   }
   const pl = req?.payload?.v === 2 ? req.payload : null;
   const prodById = new Map((ctx.db()?.list || []).map(p => [p.id, p]));
+  // бренд: у инструмента; из заявки — по номеру или по имени (нет в списке — «новый», имя подставлено)
+  const live = d.brands.filter(b => !b.archived_at || b.id === e?.brand_id);
+  let b0 = e?.brand_id ? d.brandById.get(e.brand_id) : pl?.brand_id ? d.brandById.get(+pl.brand_id) : null;
+  if (!b0 && pl?.brand_name) b0 = d.brands.find(b => lc(b.name) === lc(pl.brand_name)) || null;
+  let title0 = e ? (e.title || e.name) : pl ? (pl.title || pl.name || '') : '';
+  if (!b0 && !e?.brand_id && title0) {                 // без бренда: узнать его в начале названия
+    b0 = live.filter(b => lc(title0).startsWith(lc(b.name) + ' ')).sort((a, c) => c.name.length - a.name.length)[0] || null;
+  }
+  if (b0) title0 = stripBrand(title0, b0.name);
   const f = {
-    name: e?.name || pl?.name || '', kind: e?.kind || pl?.kind || '', grp: e?.grp || pl?.grp || '',
+    brand: b0 ? String(b0.id) : pl?.brand_name ? 'new' : '', newBrand: !b0 && pl?.brand_name ? pl.brand_name : '',
+    name: title0, kind: e?.kind || pl?.kind || '', grp: e?.grp || pl?.grp || '',
     purpose: e?.purpose || pl?.purpose || '', url: e?.url || pl?.url || '',
     prods: e ? e.prods.map(p => p.id) : (pl?.products || []).filter(x => prodById.has(x)),
     body: propose && req ? req.body || '' : '',
@@ -334,10 +358,21 @@ export async function showEqEdit($v, id, opt = {}) {
   $v.innerHTML = `<a class="back" href="${back}">← ${req ? 'Заявка' : e ? esc(e.name) : 'Инструменты'}</a>
     <form class="pedit" id="ef" autocomplete="off">
       <h1>${propose ? (req ? `Заявка № ${req.id} — новый инструмент` : 'Предложить инструмент') : intake ? 'Проверить и внести' : e ? 'Инструмент' : 'Новый инструмент'}</h1>
-      ${propose ? '<div class="hint pintro">Та же форма, что у инструментов в базе. Обязательны название, вид и «словами» внизу. Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом.</div>' : ''}
+      ${propose ? '<div class="hint pintro">Та же форма, что у инструментов в базе. Обязательны бренд, название, вид и «словами» внизу. Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом.</div>' : ''}
       ${intake ? `<div class="flash">Заявка <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(who(req.author_id))}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}<div class="muted small">Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.</div></div>` : ''}
-      <label for="e-name">Название</label>
-      <input type="text" id="e-name" maxlength="120" value="${esc(f.name)}" placeholder="напр. Помповый распылитель 2 л" required>
+      <label for="e-brand">Бренд <span class="muted">— безымянное: «NoName», «AliExpress», «Temu»</span></label>
+      <select id="e-brand" class="full">
+        <option value=""${f.brand === '' ? ' selected' : ''}>— выбрать</option>
+        ${live.map(b => `<option value="${b.id}"${String(b.id) === f.brand ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}
+        <option value="new"${f.brand === 'new' ? ' selected' : ''}>+ новый бренд…</option>
+      </select>
+      <div id="e-newb"${f.brand === 'new' ? '' : ' hidden'}>
+        <label for="e-nb">Новый бренд <span class="muted">— как пишет производитель или продавец; встанет и в «Знания › Производители»</span></label>
+        <input type="text" id="e-nb" maxlength="40" value="${esc(f.newBrand)}" placeholder="MAXSHINE">
+      </div>
+      <label for="e-name">Название <span class="muted">— без бренда</span></label>
+      <input type="text" id="e-name" maxlength="120" value="${esc(f.name)}" placeholder="напр. помповый распылитель 2 л" required>
+      <div class="hint" id="e-full"></div>
       <div class="hint" id="e-twin"></div>
       <label>Вид</label>
       <div class="seg" id="e-kind">${KINDS.map(k => `<button type="button" data-k="${k}"${k === f.kind ? ' class="on"' : ''}>${k}</button>`).join('')}</div>
@@ -367,12 +402,16 @@ export async function showEqEdit($v, id, opt = {}) {
   const drawChips = () => {
     $('e-chips').innerHTML = f.prods.map((pid, i) => `<span class="chip">${esc(prodById.get(pid)?.name || '?')}<button type="button" data-i="${i}" title="убрать">✕</button></span>`).join('');
   };
+  const brandName = () => f.brand === 'new' ? f.newBrand.trim() : d.brandById.get(+f.brand)?.name || '';
+  const fullName = () => [brandName(), f.name.trim()].filter(Boolean).join(' ');
   const twin = () => {
-    const n = norm(f.name.trim());
+    if (!brandName()) return null;
+    const n = norm(fullName());
     return n ? d.list.find(x => x.id !== e?.id && norm(x.name.trim()) === n) : null;
   };
   const showTwin = () => {
-    const t = twin();
+    const t = twin(), bn = brandName();
+    $('e-full').innerHTML = bn && f.name.trim() ? `В базе: <b>${esc(fullName())}</b>` : '';
     $('e-twin').innerHTML = t ? `<span class="cwarn">Уже есть: <a href="#/eq/${t.id}">${esc(t.name)}</a>${t.archived_at ? ' (в архиве)' : ''}.</span>` : '';
   };
   drawChips(); showTwin();
@@ -381,6 +420,19 @@ export async function showEqEdit($v, id, opt = {}) {
   $('e-kind').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; f.kind = f.kind === b.dataset.k ? '' : b.dataset.k;
     $('e-kind').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.k === f.kind)); $('e-err').textContent = ''; };
   $('e-name').oninput = () => { f.name = $('e-name').value; showTwin(); };
+  // бренд в начале названия: выбран бренд — убрать его; не выбран — узнать по списку
+  $('e-name').onchange = () => {
+    let t = f.name.trim();
+    if (!f.brand) {
+      const b = live.filter(x => lc(t).startsWith(lc(x.name) + ' ')).sort((a, c) => c.name.length - a.name.length)[0];
+      if (b) { f.brand = String(b.id); $('e-brand').value = f.brand; }
+    }
+    const t2 = stripBrand(t, brandName());
+    if (t2 && t2 !== t) { f.name = t2; $('e-name').value = t2; }
+    showTwin();
+  };
+  $('e-brand').onchange = () => { f.brand = $('e-brand').value; $('e-newb').hidden = f.brand !== 'new'; if (f.brand === 'new') $('e-nb').focus(); $('e-err').textContent = ''; showTwin(); };
+  $('e-nb').oninput = () => { f.newBrand = $('e-nb').value; showTwin(); };
   $('e-grp').oninput = () => { f.grp = $('e-grp').value; };
   $('e-purpose').oninput = () => { f.purpose = $('e-purpose').value; };
   $('e-url').oninput = () => { f.url = $('e-url').value; };
@@ -389,14 +441,19 @@ export async function showEqEdit($v, id, opt = {}) {
   $('ef').onsubmit = async ev => {
     ev.preventDefault();
     const $err = $('e-err'), $b = $('e-save'), url = fixUrl(f.url);
+    if (!f.brand) { $err.textContent = 'Выберите бренд (безымянное — «NoName», или «+ новый бренд…»).'; return; }
+    if (f.brand === 'new' && !f.newBrand.trim()) { $err.textContent = 'Впишите новый бренд.'; return; }
+    if (f.brand === 'new' && d.brands.some(b => lc(b.name) === lc(f.newBrand))) {
+      const b = d.brands.find(x => lc(x.name) === lc(f.newBrand)); f.brand = String(b.id); $('e-brand').value = f.brand; $('e-newb').hidden = true; }
     if (!f.name.trim()) { $err.textContent = 'Нужно название.'; return; }
+    if (lc(f.name).startsWith(lc(brandName()) + ' ')) { f.name = stripBrand(f.name, brandName()); $('e-name').value = f.name; }
     if (!f.kind) { $err.textContent = 'Выберите вид: инструмент, оборудование или расходник.'; return; }
     const t = twin();
     if (t) { $err.innerHTML = `Такой уже есть: <a href="#/eq/${t.id}">${esc(t.name)}</a> — откройте его.`; return; }
     if (!okUrl(url)) { $err.textContent = 'Ссылка не похожа на адрес сайта.'; return; }
     if (propose) return sendRequest($err, $b, url);
     if (e && !dirty()) { ctx.go('#/eq/' + e.id); return; }
-    const p = { name: f.name.trim(), kind: f.kind, grp: f.grp.trim(), purpose: f.purpose.trim(), url, products: f.prods };
+    const p = { title: f.name.trim(), ...(f.brand === 'new' ? { brand: { name: f.newBrand.trim() } } : { brand_id: +f.brand }), kind: f.kind, grp: f.grp.trim(), purpose: f.purpose.trim(), url, products: f.prods };
     if (e) { p.id = e.id; p.updated_at = e.updated_at; }
     if (intake) { p.request_id = req.id; p.review_comment = $('e-com').value.trim(); }
     const label0 = $b.textContent;
@@ -404,11 +461,12 @@ export async function showEqEdit($v, id, opt = {}) {
     const { data, error } = await ctx.sb.rpc('save_equipment', { p });
     if (error) {
       $b.disabled = false; $b.textContent = label0;
-      $err.textContent = /save_equipment|schema cache|does not exist/i.test(error.message) ? 'В базе нет функции сохранения — владельцу: запустить 30_equipment.sql.' : error.message;
+      $err.textContent = /save_equipment|schema cache|does not exist/i.test(error.message) ? 'В базе нет функции сохранения — владельцу: запустить 30_equipment.sql.'
+        : /Нет названия/.test(error.message) ? 'В базе ещё старая функция сохранения — владельцу: запустить 31_equipment_brands.sql.' : error.message;
       return;
     }
     dirty = () => false;
-    await ctx.reload();                                  // процедуры показывают названия инструментов
+    await ctx.reload();                                  // процедуры — названия инструментов; список брендов — новый бренд
     if (intake) {
       const n = await notify(ctx.sb, 'request_decided', { id: req.id });
       setReqFlash(`«${data.name}» внесён — заявка «принято»${n.ok && n.sent ? ', автору ушло письмо' : ''}.${n.ok ? '' : ' ' + n.msg}`);
@@ -422,7 +480,7 @@ export async function showEqEdit($v, id, opt = {}) {
   async function sendRequest($err, $b, url) {
     if (!f.body.trim()) { $err.textContent = 'Напишите словами, зачем этот инструмент в базе (внизу формы).'; return; }
     if (req && !dirty()) { ctx.go('#/req/' + req.id); return; }
-    const payload = { v: 2, name: f.name.trim(), kind: f.kind, grp: f.grp.trim(), purpose: f.purpose.trim(), url,
+    const payload = { v: 2, name: fullName(), title: f.name.trim(), brand_id: f.brand && f.brand !== 'new' ? +f.brand : null, brand_name: brandName(), kind: f.kind, grp: f.grp.trim(), purpose: f.purpose.trim(), url,
       products: f.prods, product_names: f.prods.map(x => prodById.get(x)?.name).filter(Boolean) };
     const row = { kind: 'новый инструмент', target_table: null, target_code: null, payload, body: f.body.trim() };
     const label0 = $b.textContent;
@@ -447,7 +505,7 @@ export async function showEqEdit($v, id, opt = {}) {
 export function eqRequestHtml(p) {
   const rows = [];
   const put = (t, v) => { if (v) rows.push(`<dt>${esc(t)}</dt><dd>${esc(v)}</dd>`); };
-  put('Вид', p.kind); put('Группа', p.grp); put('Для чего', p.purpose); put('Со средствами', (p.product_names || []).join(', '));
+  put('Бренд', p.brand_name ? p.brand_name + (p.brand_id ? '' : ' (новый)') : ''); put('Вид', p.kind); put('Группа', p.grp); put('Для чего', p.purpose); put('Со средствами', (p.product_names || []).join(', '));
   return `<div class="rqprod"><b>${esc(p.name || '')}</b>${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(shortUrl(p.url))}</a>` : ''}
     <dl class="facts">${rows.join('')}</dl></div>`;
 }

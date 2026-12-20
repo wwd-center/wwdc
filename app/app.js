@@ -27,6 +27,7 @@
 //       своё имя (ник) в «Профиле» (нужен 27_my_name.sql).
 // 0.41: инструменты (eq.js, #/eq — «База › Инструменты»): список по группам, карточка, «есть / хочу» (и на «Полке»),
 //       цены инструментов, заявка «новый инструмент» (нужен 30_equipment.sql).
+// 0.42: бренд у инструмента, как у средства — обязателен (нужен 31_equipment_brands.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -192,7 +193,7 @@ async function enter() {
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setKbCtx({ sb: st.sb, all, role: me.role, db: () => st.db, reloadCatalog,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
-  setEqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadProcedures,
+  setEqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadCatalog,   // 0.42: и список брендов
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setHelpCtx({ sb: st.sb, user: () => st.user, me, db: () => st.db, fnOrder: FN_ORDER,
     onUser: u => { st.user = u; setMembersCtx({ user: u }); } });
