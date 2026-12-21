@@ -13,7 +13,7 @@
 // у RTU-строки своей нет; крепче базы / крепче «осторожно … не крепче 1:N» / место в «Не на» — предупреждение,
 // сохранить не мешает; заметка (note) из старых данных сохраняется как была.
 
-import { t, rz, rm } from './i18n.js';   // 0.48; 0.51 — справочники
+import { t, rz, rm, txp, txh } from './i18n.js';   // 0.48; 0.51 — справочники
 
 const ctx = {};
 export function setMyCtx(c) { Object.assign(ctx, c); }
@@ -25,7 +25,7 @@ const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 
 export function ratioText(a) {
   if (!a) return '';
-  if (a.ratio_note) return a.ratio_note;
+  if (a.ratio_note) return txp(a, 'ratio_note');             // 0.52: словами — по-английски, если есть
   if (a.is_rtu) return 'RTU';
   const w = a.ratio_weak, s = a.ratio_strong;
   if (w == null && s == null) return '—';
@@ -44,7 +44,8 @@ export function applyMyRatios(apps, mine, uid) {
     if (a.is_rtu) continue;                                  // у RTU своей нет — запись видна только в правке
     const has = r.ratio_weak != null || r.ratio_strong != null;
     if (!has && !r.note) continue;
-    a.base = { is_rtu: a.is_rtu, ratio_weak: a.ratio_weak, ratio_strong: a.ratio_strong, ratio_note: a.ratio_note };
+    a.base = { is_rtu: a.is_rtu, ratio_weak: a.ratio_weak, ratio_strong: a.ratio_strong, ratio_note: a.ratio_note, ratio_note_en: a.ratio_note_en };
+    a.ratio_note_en = null;                                  // 0.52: своё — словами участника, перевода нет
     if (has) {
       a.ratio_weak = r.ratio_weak ?? r.ratio_strong;
       a.ratio_strong = r.ratio_strong ?? r.ratio_weak;
@@ -183,7 +184,7 @@ export function showMyRatios($view, code) {
     const foot = `${others ? `<div class="myb muted small myexp">${esc(others)}</div>` : ''}<div class="mywarn" id="my-w${r.i}"></div>`;
     if (r.rtu) return `<div class="myrow" data-i="${r.i}">${head}<div class="myb muted">${t('база RTU — своей пропорции нет, только отметка «использую»')}${r.my?.note ? ` · ${t('заметка:')} ${esc(r.my.note)}` : ''}</div>${foot}</div>`;
     return `<div class="myrow" data-i="${r.i}">${head}
-      <div class="myb"><span class="muted">${t('база {r}', { r: esc(ratioText(a.base || a)) })}</span>${a.start_hint ? ` <span class="muted">· ${t('начинать с {s}', { s: esc(a.start_hint) })}</span>` : ''}</div>
+      <div class="myb"><span class="muted">${t('база {r}', { r: esc(ratioText(a.base || a)) })}</span>${a.start_hint ? ` <span class="muted">· ${t('начинать с {s}', { s: txh(a, 'start_hint', esc, true) })}</span>` : ''}</div>
       <div class="myin"><span>${t('моя 1:')}</span><input type="text" inputmode="numeric" data-w="${r.i}" value="${esc(r.w)}" placeholder="${esc(t('база'))}" aria-label="${esc(t('своя, 1:N'))}">
         <span class="muted">… 1:</span><input type="text" inputmode="numeric" data-s="${r.i}" value="${esc(r.s)}" placeholder="—" aria-label="${esc(t('крепче, по желанию'))}">
         ${r.my?.note ? `<span class="muted small">${t('заметка:')} ${esc(r.my.note)}</span>` : ''}</div>

@@ -11,7 +11,7 @@
 // Чистые функции: данные приходят готовыми (каталог из app.js + справочники из jobprint.js).
 
 import { strOf } from './strength.js';
-import { t, rm } from './i18n.js';   // 0.47; 0.51 — материалы по-английски
+import { t, rm, txp } from './i18n.js';   // 0.47; 0.51 — материалы по-английски
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 export const UPHOLSTERY = ['кожа', 'ткань', 'алькантара'];   // отсеиваются по машине, как в AppSheet («Материалы салона»)
@@ -19,7 +19,7 @@ export const UPHOLSTERY = ['кожа', 'ткань', 'алькантара'];   
 export const shortName = n => String(n || '').replace(/\s*\([^)]*\)/g, '').trim();
 const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 export function ratioText(a) {
-  if (a.ratio_note) return a.ratio_note;
+  if (a.ratio_note) return txp(a, 'ratio_note');   // 0.52
   if (a.is_rtu) return t('без разб.');                  // на бумаге — как в AppSheet, не «RTU»
   const w = a.ratio_weak, s = a.ratio_strong;
   if (w == null && s == null) return '';

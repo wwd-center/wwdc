@@ -12,7 +12,7 @@
 
 import { strOf, strHtml, STR_MARK, STR_NAME } from './strength.js';
 import { expLine, myMark } from './myratio.js';   // 0.35: опыт группы под средством
-import { t, vol, rz, rm, rf } from './i18n.js';   // 0.48; 0.51 — справочники
+import { t, vol, rz, rm, rf, txh, txp } from './i18n.js';   // 0.48; 0.51 — справочники
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE = { 'основной': 0, 'допустимый': 1 };
@@ -22,7 +22,7 @@ const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 const KEY = 'wwdc.pick';
 
 export function ratioText(a) {
-  if (a.ratio_note) return a.ratio_note;
+  if (a.ratio_note) return txp(a, 'ratio_note');   // 0.52
   if (a.is_rtu) return 'RTU';
   const w = a.ratio_weak, s = a.ratio_strong;
   if (w == null && s == null) return '';
@@ -149,7 +149,7 @@ function resultHtml(res, db, zName, mName) {
     </section>`;
   }).join('');
   const noHtml = res.no.length ? `<div class="no pk-no"><b>${t('Нельзя на «{p}»:', { p: place })}</b> ${res.no.map(({ p, rs }) => {
-    const bits = rs.flatMap(r => [r.note, r.max_strength ? t('не крепче 1:{n}', { n: r.max_strength }) : null]).filter(Boolean);
+    const bits = rs.flatMap(r => [r.note ? txp(r, 'note') : null, r.max_strength ? t('не крепче 1:{n}', { n: r.max_strength }) : null]).filter(Boolean);
     return `<a href="#/p/${esc(p.code)}">${esc(p.name)}</a>${bits.length ? ` (${esc(bits.join(', '))})` : ''}`;
   }).join('; ')}</div>` : '';
   if (!res.fns.length) return `<p class="muted">${t('На «{p}» в «Применении» средств нет.', { p: place })}</p>${noHtml}`;
@@ -163,12 +163,12 @@ function rowHtml(r) {
     ...r.group.map(s => `<span class="tag" title="${esc(t('полка участника'))}">${esc(s.who)}${s.volume ? ' · ' + esc(vol(s.volume)) : ''}</span>`)
   ].join('');
   const rt = ratioText(a);
-  const care = r.care.map(c => [c.note, c.max_strength ? t('не крепче 1:{n}', { n: c.max_strength }) : null].filter(Boolean).join(', ')).filter(Boolean);
+  const care = r.care.map(c => [c.note ? txp(c, 'note') : null, c.max_strength ? t('не крепче 1:{n}', { n: c.max_strength }) : null].filter(Boolean).join(', ')).filter(Boolean);
   return `<li class="pk-row s${r.str}">
     <div class="pk-top"><a href="#/p/${esc(p.code)}" class="pk-n">${esc(p.name)}</a>${a.strength ? ' ' + strHtml(a.strength) : ''}${a.role === 'допустимый' ? ` <span class="muted">· ${t('допустимый')}</span>` : ''}</div>
-    <div class="pk-meta">${rt ? `<b>${a.base ? t('моя {r}', { r: esc(rt) }) : esc(rt)}</b>` : ''}${a.base ? ` <span class="muted">· ${t('база {r}', { r: esc(ratioText(a.base) || '—') })}</span>` : ''}${a.start_hint ? ` <span class="muted">· ${t('начинать с {s}', { s: esc(a.start_hint) })}</span>` : ''}${where ? ` ${where}` : ''}</div>
+    <div class="pk-meta">${rt ? `<b>${a.base ? t('моя {r}', { r: esc(rt) }) : esc(rt)}</b>` : ''}${a.base ? ` <span class="muted">· ${t('база {r}', { r: esc(ratioText(a.base) || '—') })}</span>` : ''}${a.start_hint ? ` <span class="muted">· ${t('начинать с {s}', { s: txh(a, 'start_hint', esc, true) })}</span>` : ''}${where ? ` ${where}` : ''}</div>
     ${care.length ? `<div class="careful">${t('Осторожно:')} ${esc(care.join('; '))}</div>` : ''}
     ${myMark(a) || expLine(a) ? `<div class="muted pk-c pk-exp">${esc([myMark(a), expLine(a)].filter(Boolean).join(' · '))}</div>` : ''}
-    ${a.comment ? `<div class="muted pk-c">${esc(a.comment)}</div>` : ''}
+    ${a.comment ? `<div class="muted pk-c">${txh(a, 'comment', esc, true)}</div>` : ''}
   </li>`;
 }

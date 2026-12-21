@@ -915,3 +915,8 @@ ul.buyfind li { display: flex; justify-content: space-between; gap: 12px; paddin
 .langpick { display: flex; gap: 22px; flex-wrap: wrap; margin: 6px 0 4px; }
 .langpick .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; margin: 0; color: var(--fg); font-size: 15px; }
 .langpick .check input { width: 18px; height: 18px; accent-color: #F2F2F2; }
+
+/* 0.52 (шаг 4): «not translated» — русский текст вместо английского; и на экране, и на бумаге */
+.nt { display: inline-block; font-size: 11px; font-style: normal; font-weight: normal; color: var(--muted); border: 1px solid currentColor;
+  border-radius: 3px; padding: 0 4px; line-height: 1.35; vertical-align: 1px; white-space: nowrap; letter-spacing: 0; text-transform: none; }
+@media print { .nt { color: #555; border-color: #999; font-size: 8pt; } }

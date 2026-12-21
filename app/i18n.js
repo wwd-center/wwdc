@@ -1841,3 +1841,34 @@ export const ri = (code, meaning) => ref('code', code, meaning); // значен
 export const rsurf = (z, m) => `${rz(z)}: ${rm(m)}`;
 // английские названия справочника — для поиска (в любом режиме: ищется и по-русски, и по-английски)
 export const refAlt = s => [REF.zone?.get(s), REF.mat?.get(s)].filter(Boolean);
+
+// 0.52 (шаг 4): тексты базы — английская пара *_en рядом с русским полем (38_texts_en.sql: средства, «Применение»,
+// ограничения, процедуры и шаги, примечания пунктов регламента, пояснения функций, «для чего» у инструментов).
+// Решено пользователем 21.12: переводы не вписываются заранее — по мере надобности; нет английского — русский
+// текст с пометкой «not translated» (и на экране, и на бумаге). В русском режиме — всегда русский, без пометок.
+// Без 38 (_en в строке нет) — то же, что «нет перевода». Тексты участников (отзывы, «Практика», заявки, заметки) — не здесь.
+const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+// {s: текст на экран, nt: true — показан русский вместо английского}
+export function tx(o, k) {
+  const ru = o?.[k] ?? '';
+  if (cur !== 'en' || !String(ru).trim()) return { s: ru, nt: false };
+  const en = o?.[k + '_en'];
+  return en && String(en).trim() ? { s: en, nt: false } : { s: ru, nt: true };
+}
+export const txs = (o, k) => tx(o, k).s;
+// пометка: длинный текст — «not translated», короткий (ячейка, строка в перечне) — «ru»
+export const ntMark = (short = false) => short
+  ? '<span class="nt" title="not translated">ru</span>'
+  : '<span class="nt">not translated</span>';
+// HTML: текст (через fmt, по умолчанию экранирование) + пометка, если русский вместо английского
+export function txh(o, k, fmt = escH, short = false) {
+  const r = tx(o, k);
+  return String(r.s ?? '').trim() ? fmt(r.s) + (r.nt ? ' ' + ntMark(short) : '') : '';
+}
+// простым текстом (в пропорциях, подписях, на стене) — «… [ru]»
+export function txp(o, k) {
+  const r = tx(o, k);
+  return r.nt ? r.s + ' [ru]' : r.s;
+}
+// для поиска — оба языка
+export const txAll = (o, ...ks) => ks.flatMap(k => [o?.[k], o?.[k + '_en']]).filter(Boolean);

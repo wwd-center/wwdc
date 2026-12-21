@@ -39,12 +39,16 @@
 // 0.50: двуязычность, шаг 2 «Клуб» — req.js, group.js, help.js, members.js и карточка заявки на инструмент (eq.js) по-английски.
 // 0.51: двуязычность, шаг 3 — справочники: зоны, материалы, детали, действия, этапы, способы мойки, коды осмотра, названия
 //       функций — английские названия из базы (нужен 37_ref_en.sql; без него — по-русски), loadRef / rz… в i18n.js.
+// 0.52: двуязычность, шаг 4 — тексты базы (38_texts_en.sql): описание, способ, меры, примечание средства; «начинать с»,
+//   комментарий, пропорция словами; пояснения ограничений; процедуры (название, нужно, время, внимание, уточнение, шаги);
+//   примечания пунктов регламента; пояснения функций; «для чего» инструментов. Нет английского — русский с пометкой
+//   «not translated» (короткая — «ru», простым текстом — «[ru]»), и на бумаге. Поиск — по обоим языкам. Без 38 — то же, ошибок нет.
 // 0.46: двуязычность, шаг 1 — i18n.js (t(), словарь RU→EN), язык в «Профиле» (member_settings.lang, нужен 36_lang.sql);
 //       переведены вход, шапка, «Главная», «Профиль»; остальное — по-русски до следующих шагов.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
-import { t, lang, setLang, vol, loadRef, rz, rm, rf, rsurf, refAlt } from './i18n.js';   // 0.46; 0.51 — справочники
+import { t, lang, setLang, vol, loadRef, rz, rm, rf, rsurf, refAlt, txh, txp } from './i18n.js';   // 0.46; 0.51 — справочники; 0.52 — тексты базы
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
 import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, showProcPropose, showProcIntake, setProcCtx, procCanLeave } from './proc.js';
@@ -89,7 +93,7 @@ const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit'
 const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 
 function ratioText(a) {
-  if (a.ratio_note) return a.ratio_note;
+  if (a.ratio_note) return txp(a, 'ratio_note');   // 0.52: словами — по-английски, если есть
   if (a.is_rtu) return 'RTU';
   const w = a.ratio_weak, s = a.ratio_strong;
   if (w == null && s == null) return '—';
@@ -450,7 +454,7 @@ async function all(table, cols = '*', tweak = q => q) {
 
 async function loadCatalog() {
   const [products, apps, restr, fns, zones, mats, surfs, shelf, reviews, members, myr, brands] = await Promise.all([
-    all('products'), all('applications'), all('restrictions'), all('functions', 'code, name, note'),
+    all('products'), all('applications'), all('restrictions'), all('functions'),
     all('zones', 'id, name'), all('materials', 'id, name'), all('surfaces', 'id, zone_id, material_id, archived_at'),
     all('shelf'), all('reviews'), all('members', 'user_id, display_name'), all('my_ratios'),
     all('brands').catch(() => null)                  // 0.26: нет таблицы (21_brands.sql не запущен) — работаем как раньше
@@ -758,7 +762,7 @@ function showList() {
 function targetText(r) {
   const tg = r.surface ? rsurf(r.surface.zone?.name, r.surface.material?.name) : r.material ? rm(r.material.name) : '';
   const bits = [];
-  if (r.note) bits.push(r.note);
+  if (r.note) bits.push(txp(r, 'note'));            // 0.52
   if (r.max_strength && !(r.note || '').includes('1:' + r.max_strength)) bits.push(t('не крепче 1:{n}', { n: r.max_strength }));
   return tg ? (bits.length ? `${tg} — ${bits.join(', ')}` : tg) : bits.join(', ');
 }
@@ -788,7 +792,7 @@ function showCard(code) {
   for (const a of p.apps) {
     const z = a.surface?.zone; const zk = z ? z.id : 0;
     if (!zones.has(zk)) zones.set(zk, { name: z?.name || '—', id: zk, rows: new Map() });
-    const key = [a.function_code, a.role, a.strength ?? '', ratioText(a), a.base ? ratioText(a.base) : '', a.start_hint, a.comment, myMark(a), expLine(a)].join('|');
+    const key = [a.function_code, a.role, a.strength ?? '', ratioText(a), a.base ? ratioText(a.base) : '', a.start_hint, a.comment, a.start_hint_en, a.comment_en, myMark(a), expLine(a)].join('|');
     const rows = zones.get(zk).rows;
     if (!rows.has(key)) rows.set(key, { ...a, mats: [] });
     const m = a.surface?.material?.name; if (m && !rows.get(key).mats.includes(m)) rows.get(key).mats.push(m);
@@ -803,9 +807,9 @@ function showCard(code) {
         <td><span class="code">${esc(a.function_code)}</span></td>
         <td>${esc(a.mats.map(rm).join(', '))}</td>
         <td>${esc(t(a.role))}${a.strength ? ' ' + strHtml(a.strength) : ''}</td>
-        <td class="r">${a.base ? `<span class="my">${t('моя {r}', { r: esc(ratioText(a)) })}</span><span class="base">${t('база {r}', { r: esc(ratioText(a.base)) })}</span>` : esc(ratioText(a))}${myMark(a) ? `<span class="xp mine">${esc(myMark(a))}</span>` : ''}${expLine(a) ? `<span class="xp no-print">${esc(expLine(a))}</span>` : ''}${a.start_hint ? `<span class="sub">${t('начинать с {s}', { s: esc(a.start_hint) })}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
-        <td class="c-start">${esc(a.start_hint || '')}</td>
-        <td class="c-comment">${esc(a.comment || '')}</td></tr>`).join('')}
+        <td class="r">${a.base ? `<span class="my">${t('моя {r}', { r: esc(ratioText(a)) })}</span><span class="base">${t('база {r}', { r: esc(ratioText(a.base)) })}</span>` : esc(ratioText(a))}${myMark(a) ? `<span class="xp mine">${esc(myMark(a))}</span>` : ''}${expLine(a) ? `<span class="xp no-print">${esc(expLine(a))}</span>` : ''}${a.start_hint ? `<span class="sub">${t('начинать с {s}', { s: txh(a, 'start_hint', esc, true) })}</span>` : ''}${a.comment ? `<span class="sub">${txh(a, 'comment', esc, true)}</span>` : ''}</td>
+        <td class="c-start">${txh(a, 'start_hint', esc, true)}</td>
+        <td class="c-comment">${txh(a, 'comment', esc, true)}</td></tr>`).join('')}
       </tbody></table>`;
   }).join('');
 
@@ -818,7 +822,7 @@ function showCard(code) {
     ['pH', phText(p) || stateText('ph'), !phText(p)],
     [t('Код'), p.code],
   ].filter(([, v]) => v);
-  const textSec = (k, h) => p[k]?.trim() ? `<h2>${t(h)}</h2><div class="text">${esc(p[k])}</div>`
+  const textSec = (k, h) => p[k]?.trim() ? `<h2>${t(h)}</h2><div class="text">${txh(p, k)}</div>`
     : `<h2>${t(h)}</h2><div class="text state">${esc(stateText(k))}</div>`;
 
   const groupHtml = p.group.length
@@ -839,7 +843,7 @@ function showCard(code) {
       ${no.length ? `<div class="no"><b>${t('Не на:')}</b> ${no.map(r => esc(targetText(r))).join('; ')}</div>` : ''}
       ${careful.map(r => `<div class="careful">${t('Осторожно:')} ${esc(targetText(r))}</div>`).join('')}
       ${p.restr.length ? '' : `<div class="rstate">${t('Ограничения:')} <span class="state">${esc(stateText('restrictions'))}</span></div>`}
-      ${p.note ? `<p class="text">${esc(p.note)}</p>` : ''}
+      ${p.note ? `<p class="text">${txh(p, 'note')}</p>` : ''}
       ${todo.length && !p.archived_at ? todoHtml(todo, { links: canEdit, why: p.apps.length ? '' : '«Подбор», стена и чек-лист наряда покажут средство, когда будет внесено «Применение».' }) : ''}
       <div class="actions no-print"><button class="btn ghost" onclick="window.print()">${t('Печать A4')}</button>${cardActions(p)}</div>
       <div class="err no-print" id="p-err" style="margin-top:4px"></div>
@@ -847,7 +851,7 @@ function showCard(code) {
       ${p.apps.length ? `<h2>${t('Применение')} <a class="h2link no-print" href="#/p/${esc(p.code)}/my">${t('мой опыт')}</a>${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">${t('править базу')}</a>` : ''}</h2>${zoneHtml}`
         : `<h2>${t('Применение')}${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">${t('добавить')}</a>` : ''}</h2><div class="text state">${t('в процессе')}</div>`}
       ${p.procs?.length ? `<h2>${t('Процедуры')}</h2><ul class="eq">${p.procs.map(x =>
-        `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${esc(x.name)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}
+        `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${txh(x, 'name', esc, true)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}
       <div class="no-print" id="practbox"></div>
       ${textSec('description', 'Описание')}
       ${textSec('usage', 'Способ применения')}

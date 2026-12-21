@@ -1,6 +1,6 @@
 // WWDC · стена (wall.js): правила сборки листов из базы. Чистая функция — без DOM и без Supabase.
 // На входе — связанный каталог (как loadCatalog в app.js), на выходе — листы с текстом.
-import { t, rz, rm, rsurf } from './i18n.js';   // 0.47; 0.51 — справочники
+import { t, rz, rm, rsurf, txp } from './i18n.js';   // 0.47; 0.51 — справочники
 
 export const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 
@@ -35,7 +35,7 @@ const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 export const shortName = n => n.replace(/\s*\([^)]*\)/g, '').trim();   // «Koch MZR (Mehrzweckreiniger)» → «Koch MZR»
 
 export function ratioOf(a) {                          // от слабой к крепкой
-  if (a.ratio_note) return a.ratio_note;
+  if (a.ratio_note) return txp(a, 'ratio_note');   // 0.52
   const w = a.ratio_weak, s = a.ratio_strong;
   if (w == null && s == null) return a.is_rtu ? t('без разбавления') : null;
   if (w == null || s == null || w === s) return r1(w ?? s);
@@ -67,7 +67,7 @@ function linesOf(p, zoneOrder) {
     const m = a.surface?.material?.name || '';
     if (!g.mats.has(m)) g.mats.set(m, { w: null, s: null, notes: [], rtu: false });
     const M = g.mats.get(m);
-    if (a.ratio_note) { if (!M.notes.includes(a.ratio_note)) M.notes.push(a.ratio_note); }
+    if (a.ratio_note) { const rn = txp(a, 'ratio_note'); if (!M.notes.includes(rn)) M.notes.push(rn); }   // 0.52
     else if (a.ratio_weak == null && a.ratio_strong == null) M.rtu = true;
     else {
       const w = a.ratio_weak ?? a.ratio_strong, s = a.ratio_strong ?? a.ratio_weak;
@@ -124,17 +124,18 @@ export function buildWall(db, opts = {}) {
   const targets = new Map(), careful = new Map();
   for (const p of pool) for (const r of p.restr) {
     const tg = targetOf(r);
+    const rn = r.note ? txp(r, 'note') : '';          // 0.52: пояснение — по-английски, если есть
     if (r.kind === 'осторожно') {
       const lim = r.max_strength && !(r.note || '').includes('1:' + r.max_strength) ? t('не крепче 1:{n}', { n: r.max_strength }) : '';
-      const tail = [r.note, lim].filter(Boolean).join(', ');
+      const tail = [rn, lim].filter(Boolean).join(', ');
       const k = tg + '|' + tail;
-      if (!careful.has(k)) careful.set(k, { target: cap(tg || r.note), prods: [], tail: tg ? tail : '' });
+      if (!careful.has(k)) careful.set(k, { target: cap(tg || rn), prods: [], tail: tg ? tail : '' });
       careful.get(k).prods.push(shortName(p.name));
       continue;
     }
-    const key = tg || r.note;
+    const key = tg || rn;
     if (!targets.has(key)) targets.set(key, { target: key, prods: [] });
-    const nm = shortName(p.name) + (tg && r.note ? ` (${r.note})` : '');
+    const nm = shortName(p.name) + (tg && rn ? ` (${rn})` : '');
     if (!targets.get(key).prods.includes(nm)) targets.get(key).prods.push(nm);
   }
   // цели с одинаковым набором средств — в одну строку; поверхности одной зоны — через запятую

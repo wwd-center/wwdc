@@ -11,7 +11,7 @@
 // 0.10.1: неделя цикла — по выходным (пт, сб, вс; решено 18.12): неделя вт–пн, отсчёт с пятницы по понедельник
 // относится к одним выходным, следующая неделя — следующие выходные, как бы ни сдвинулся день.
 // 0.11: «Общий перечень» (items.js) — правка общих пунктов владельцем и модераторами; ссылка внизу регламента.
-import { t, rz, rp, ra, rs, rm, rw, ri } from './i18n.js';   // 0.47; 0.51 — справочники
+import { t, rz, rp, ra, rs, rm, rw, ri, txh } from './i18n.js';   // 0.47; 0.51 — справочники
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -199,7 +199,7 @@ function render($view, carId, kindKey, data) {
     <div class="no-print schedmore">
       ${off.length ? `<label class="check"><input type="checkbox" id="showoff"${view.off ? ' checked' : ''}> ${t('показать выключенные у меня ({n})', { n: off.length })}</label>` : ''}
       ${fresh.length ? `<h2>${t('Новое в общем перечне — можно добавить ({n})', { n: fresh.length })}</h2>
-        <ul class="eq">${fresh.map(r => { const lb = label(r.i); return `<li><span class="pcode">${esc(r.code)}</span>${esc(lb.zone + lb.text)}${r.i.fns.length ? ' · ' + r.i.fns.map(esc).join(', ') : ''}${r.i.note ? ` <span class="muted">— ${esc(r.i.note)}</span>` : ''}</li>`; }).join('')}</ul>
+        <ul class="eq">${fresh.map(r => { const lb = label(r.i); return `<li><span class="pcode">${esc(r.code)}</span>${esc(lb.zone + lb.text)}${r.i.fns.length ? ' · ' + r.i.fns.map(esc).join(', ') : ''}${r.i.note ? ` <span class="muted">— ${txh(r.i, 'note', esc, true)}</span>` : ''}</li>`; }).join('')}</ul>
         <div class="muted small">${t('Новые пункты сами не включаются. Добавить — в «Править набор».')}</div>` : ''}
       <div class="actions"><button class="btn ghost" type="button" id="sprint">${t('Печать A4')}</button>
         <a class="btn ghost" href="#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}/edit">${t('Править набор')}</a>
@@ -238,9 +238,9 @@ function rowHtml(r, isReg, L, nowLv) {
     r.own ? `<span class="tag mine">${t('не как в эталоне')}</span>` : '',
   ].filter(Boolean).join(' ');
   const sub = [
-    i.methods.length ? t('способ: {m}', { m: i.methods.map(rw).join(', ') }) : '',
-    i.note || '',
-  ].filter(Boolean).map(esc).join(' · ');
+    i.methods.length ? esc(t('способ: {m}', { m: i.methods.map(rw).join(', ') })) : '',
+    txh(i, 'note', esc, true),                        // 0.52: примечание — по-английски, если есть
+  ].filter(Boolean).join(' · ');
   const cell = `<td class="it">
       <div class="nm">${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}</div>
       ${meta ? `<div class="meta">${meta}</div>` : ''}

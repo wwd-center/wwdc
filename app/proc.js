@@ -13,7 +13,7 @@ import { procGaps, todoHtml, todoLine, procWhy } from './gaps.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
 import { mountPracticeRefs } from './practice.js';   // 0.44
-import { t, rz, rm, rf, rsurf, refAlt } from './i18n.js';   // 0.48; 0.51 — справочники
+import { t, rz, rm, rf, rsurf, refAlt, txs, txh, txp, txAll } from './i18n.js';   // 0.48; 0.51 — справочники
 // 0.39 (29_forms.sql, пользователь 20.12): ОДНА ФОРМА В ДВУХ РЕЖИМАХ, как у средства (0.36).
 //   * друг (и любой участник) — #/proc/propose: та же форма, обязательны название и «словами: зачем»;
 //     статуса и «по существу» нет; уходит ЗАЯВКОЙ «новая процедура» (payload v2 — форма целиком), письмо редакторам;
@@ -54,7 +54,7 @@ export function coverLines(keys, surfaces, zoneOrder) {
 }
 const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 function ratioText(a) {                              // как в карточке средства: от слабой к крепкой
-  if (a.ratio_note) return a.ratio_note;
+  if (a.ratio_note) return txp(a, 'ratio_note');   // 0.52
   if (a.is_rtu) return 'RTU';
   const w = a.ratio_weak, s = a.ratio_strong;
   if (w == null && s == null) return '—';
@@ -83,8 +83,8 @@ export async function loadProcedures(all, cat) {
     p.steps.sort((a, b) => a.step_no - b.step_no);
     p.equipment.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
     const alt = p.cov.flatMap(c => { const x = surfById.get(c.surface_id); return x ? [...refAlt(x.zone?.name), ...refAlt(x.material?.name), x.zone?.name, x.material?.name] : []; });
-    p.hay = norm([p.code, p.name, p.covers, ...p.cover.map(c => c.fn + ' ' + c.text), ...alt, p.needs, p.attention, ...p.steps.map(s => s.body),
-      ...p.equipment.map(e => e.name)].filter(Boolean).join(' '));
+    p.hay = norm([p.code, ...txAll(p, 'name', 'covers', 'needs', 'attention'), ...p.cover.map(c => c.fn + ' ' + c.text), ...alt,
+      ...p.steps.flatMap(s => txAll(s, 'body')), ...p.equipment.map(e => e.name)].filter(Boolean).join(' '));   // 0.52: тексты — оба языка
   }
   // «Чем»: функция × поверхность процедуры → строки «Применения»
   const appsByKey = new Map();
@@ -181,7 +181,7 @@ export function showProcList($view, db) {
     </div>
     <ul class="list" id="pl"></ul>
     ${ed && db.archived.length ? `<details class="arch"><summary>${t('В архиве: {n}', { n: db.archived.length })}</summary><ul class="list">${db.archived.map(p => `
-      <li><a href="#/proc/${esc(p.code)}"><div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}<span class="tag">${t('в архиве')}</span></div></a></li>`).join('')}</ul></details>` : ''}`;
+      <li><a href="#/proc/${esc(p.code)}"><div class="name"><span class="pcode">${esc(p.code)}</span>${txh(p, 'name', esc, true)}<span class="tag">${t('в архиве')}</span></div></a></li>`).join('')}</ul></details>` : ''}`;
   const $q = document.getElementById('pq');
   $q.oninput = () => { q = $q.value; try { sessionStorage.setItem('wwdc.procq', q); } catch {} draw(); };
   const $g = document.getElementById('pgaps');
@@ -194,8 +194,8 @@ export function showProcList($view, db) {
     document.getElementById('pn').textContent = t('{n} из {m}', { n: rows.length, m: n }) + (tba ? ` · TBA ${tba}` : '');
     document.getElementById('pl').innerHTML = rows.length ? rows.map(p => `
       <li><a href="#/proc/${esc(p.code)}">
-        <div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}${isTBA(p) ? '<span class="tag">TBA</span>' : ''}${p.status === 'проверено' ? `<span class="tag mine">${t('проверено')}</span>` : ''}</div>
-        ${p.cover?.length ? `<div class="meta">${p.cover.map(c => esc(c.fn + ' — ' + c.text)).join(' · ')}</div>` : p.covers ? `<div class="meta">${esc(p.covers)}</div>` : ''}
+        <div class="name"><span class="pcode">${esc(p.code)}</span>${txh(p, 'name', esc, true)}${isTBA(p) ? '<span class="tag">TBA</span>' : ''}${p.status === 'проверено' ? `<span class="tag mine">${t('проверено')}</span>` : ''}</div>
+        ${p.cover?.length ? `<div class="meta">${p.cover.map(c => esc(c.fn + ' — ' + c.text)).join(' · ')}</div>` : p.covers ? `<div class="meta">${txh(p, 'covers', esc, true)}</div>` : ''}
         ${onlyGaps ? todoLine(p.gaps, 'не готово') : ''}
       </a></li>`).join('') : `<li class="empty">${t('Ничего не нашлось.')}</li>`;
   }
@@ -204,22 +204,23 @@ export function showProcList($view, db) {
 // ---------------------------------------------------------------- карточка
 function cardHtml(p, db) {
   const known = db.byCode;
+  const lk = s => linkify(s, known);                  // 0.52: тексты — txh(p, поле, lk): английский или русский с пометкой
   // «Покрывает»: строки из привязки (функция — зона: материалы), под ними — уточнение словами
   const coverHtml = (p.cover || []).map(c => `<div><span class="code">${esc(c.fn)}</span> ${esc(c.text)}</div>`).join('')
-    + (p.covers ? `<div class="${p.cover?.length ? 'covnote' : ''}">${linkify(p.covers, known)}</div>` : '');
-  const facts = [[t('Покрывает'), coverHtml, true], [t('Нужно'), p.needs], [t('Время'), p.duration]].filter(([, v]) => v);
+    + (p.covers ? `<div class="${p.cover?.length ? 'covnote' : ''}">${txh(p, 'covers', lk)}</div>` : '');
+  const facts = [[t('Покрывает'), coverHtml], [t('Нужно'), txh(p, 'needs', lk)], [t('Время'), txh(p, 'duration', lk)]].filter(([, v]) => v);
   const tba = isTBA(p);
   return `<article class="card proc">
       <div class="pcodebig">${esc(p.code)}${p.archived_at ? ` <span class="badge no-print">${t('в архиве')}</span>` : ''}${tba ? ` <span class="badge">${t('TBA — текста пока нет')}</span>` : ''}${p.status === 'черновик' ? ` <span class="badge muted-b no-print">${t('черновик')}</span>` : ''}</div>
-      <h1>${esc(p.name)}</h1>
-      ${facts.length ? `<dl class="facts">${facts.map(([k, v, html]) => `<dt>${esc(k)}</dt><dd${html ? ' class="cover"' : ''}>${html ? v : linkify(v, known)}</dd>`).join('')}</dl>` : ''}
+      <h1>${txh(p, 'name')}</h1>
+      ${facts.length ? `<dl class="facts">${facts.map(([k, v], i) => `<dt>${esc(k)}</dt><dd${i === 0 ? ' class="cover"' : ''}>${v}</dd>`).join('')}</dl>` : ''}
       ${p.attention ? (tba
-        ? `<div class="todo"><b>${t('Что заполнить:')}</b> ${linkify(p.attention, known)}</div>`
-        : `<div class="careful">${t('Внимание:')} ${linkify(p.attention, known)}</div>`) : ''}
-      ${p.steps.length ? `<h2>${t('Шаги')}</h2><ol class="steps">${p.steps.map(s => `<li value="${s.step_no}">${linkify(s.body, known)}</li>`).join('')}</ol>` : ''}
+        ? `<div class="todo"><b>${t('Что заполнить:')}</b> ${txh(p, 'attention', lk)}</div>`
+        : `<div class="careful">${t('Внимание:')} ${txh(p, 'attention', lk)}</div>`) : ''}
+      ${p.steps.length ? `<h2>${t('Шаги')}</h2><ol class="steps">${p.steps.map(s => `<li value="${s.step_no}">${txh(s, 'body', lk)}</li>`).join('')}</ol>` : ''}
       ${usingHtml(p, db)}
       ${p.equipment.length ? `<h2>${t('Оборудование')}</h2><ul class="eq">${p.equipment.map(e =>
-        `<li><a href="#/eq/${e.id}">${esc(e.name)}</a>${e.purpose ? ` <span class="muted">— ${esc(e.purpose)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+        `<li><a href="#/eq/${e.id}">${esc(e.name)}</a>${e.purpose ? ` <span class="muted">— ${txh(e, 'purpose', esc, true)}</span>` : ''}</li>`).join('')}</ul>` : ''}
       <div class="printfoot">WWDC · ${esc(p.code)} · ${p.changed_on ? t('ред. {d}', { d: ruDate(p.changed_on) }) : t('напечатано {d}', { d: ruDate(new Date()) })}</div>
     </article>`;
 }
@@ -242,8 +243,8 @@ export function showProcCard($view, db, code) {
     <div class="err" id="perr"></div>
     <div class="no-print prrefs" id="pr-pract"></div>
     <nav class="pnav no-print">
-      ${prev ? `<a href="#/proc/${prev.code}">← ${esc(prev.code)} ${esc(prev.name)}</a>` : '<span></span>'}
-      ${next ? `<a href="#/proc/${next.code}">${esc(next.code)} ${esc(next.name)} →</a>` : '<span></span>'}
+      ${prev ? `<a href="#/proc/${prev.code}">← ${esc(prev.code)} ${esc(txs(prev, 'name'))}</a>` : '<span></span>'}
+      ${next ? `<a href="#/proc/${next.code}">${esc(next.code)} ${esc(txs(next, 'name'))} →</a>` : '<span></span>'}
     </nav>`;
   window.wwdcPrintName = window.wwdcPrintFile?.(p.code, p.changed_on);   // WWDC_<ред.>_P21
   mountPracticeRefs(document.getElementById('pr-pract'), 'procedure_id', p.id);   // 0.44

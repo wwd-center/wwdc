@@ -16,7 +16,7 @@
 import { schedReset, label as itemLabel } from './sched.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
-import { t, pl, rz, rp, ra, rm, rs, rw, rf, ri } from './i18n.js';   // 0.47; 0.51 — справочники
+import { t, pl, rz, rp, ra, rm, rs, rw, rf, ri, txh } from './i18n.js';   // 0.47; 0.51 — справочники
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -104,14 +104,14 @@ export function showItems($view, kindKey = '') {
     function draw() {
       const words = norm(q).split(/\s+/).filter(Boolean);
       const rows = d.items.filter(i => i.kind === kind[1] &&
-        words.every(w => norm([i.code, i.zone, i.part, i.action, i.only, i.note, ...i.fns, rz(i.zone), rp(i.part), ra(i.action), rm(i.only)].join(' ')).includes(w)));
+        words.every(w => norm([i.code, i.zone, i.part, i.action, i.only, i.note, i.note_en, ...i.fns, rz(i.zone), rp(i.part), ra(i.action), rm(i.only)].join(' ')).includes(w)));
       const stages = new Map();
       for (const i of rows) { if (!stages.has(i.stage)) stages.set(i.stage, []); stages.get(i.stage).push(i); }
       document.getElementById('il').innerHTML = stages.size ? [...stages].map(([st, list]) => `
         <div class="stage">${esc(rs(st))}</div>
         <ul class="list ilist">${list.map(i => `<li><a href="#/items/${esc(i.code)}">
           <div class="name"><span class="pcode">${esc(i.code)}</span>${labelHtml(i)}</div>
-          <div class="meta">${levelsText(i)}${i.fns.length ? ' · ' + i.fns.map(f => `<span class="code">${esc(f)}</span>`).join(' ') : ''}${i.only ? ` · ${t('только {m}', { m: esc(rm(i.only)) })}` : ''}${i.note ? ` · ${esc(i.note)}` : ''}</div>
+          <div class="meta">${levelsText(i)}${i.fns.length ? ' · ' + i.fns.map(f => `<span class="code">${esc(f)}</span>`).join(' ') : ''}${i.only ? ` · ${t('только {m}', { m: esc(rm(i.only)) })}` : ''}${i.note ? ` · ${txh(i, 'note', esc, true)}` : ''}</div>
         </a></li>`).join('')}</ul>`).join('') : `<p class="empty">${t('Ничего не нашлось.')}</p>`;
     }
   }, true);

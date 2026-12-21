@@ -15,7 +15,7 @@
 // производителей или новый, ОБЯЗАТЕЛЕН (безымянное — «NoName», «AliExpress», «Temu»); название — без бренда,
 // полное имя собирает база. Инструмент без бренда (до 31 или заведён формой процедуры) — «бренд не указан».
 import { mountPrices } from './kb.js';
-import { t } from './i18n.js';   // 0.47
+import { t, txh, txs, txAll } from './i18n.js';   // 0.47; 0.52 — «для чего» по-английски
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
 import { mountPracticeRefs } from './practice.js';   // 0.44
@@ -80,7 +80,7 @@ async function load() {
     e.procs.sort((a, b) => String(a.code).localeCompare(String(b.code), 'ru', { numeric: true }));
     const pr = e.prices.filter(r => r.price_eur != null && r.stock !== 'нет вообще').map(r => +r.price_eur);
     e.from = pr.length ? Math.min(...pr) : null;
-    e.hay = norm([e.name, e.kind, e.grp, e.purpose, ...e.prods.map(p => p.name)].filter(Boolean).join(' '));
+    e.hay = norm([e.name, e.kind, e.grp, ...txAll(e, 'purpose'), ...e.prods.map(p => p.name)].filter(Boolean).join(' '));
   }
   const list = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const grps = [...new Set(list.map(e => e.grp?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
@@ -138,10 +138,10 @@ export async function showEqList($v) {
   window.scrollTo(0, 0);
 
   function row(e) {
-    const meta = [t(e.kind || NO_KIND), e.purpose, e.from != null ? t('от {p}', { p: eur(e.from) }) : ''].filter(Boolean).join(' · ');
+    const meta = [esc(t(e.kind || NO_KIND)), txh(e, 'purpose', esc, true), e.from != null ? esc(t('от {p}', { p: eur(e.from) })) : ''].filter(Boolean).join(' · ');   // 0.52: HTML
     return `<li><a href="#/eq/${e.id}">
       <div class="name">${esc(e.name)}${myTag(e)}${d.has31 ? noBrand(e) : ''}${e.archived_at ? `<span class="tag">${t('в архиве')}</span>` : ''}</div>
-      <div class="meta">${esc(meta)}</div></a></li>`;
+      <div class="meta">${meta}</div></a></li>`;
   }
   function draw() {
     const words = norm(filt.q).split(/\s+/).filter(Boolean);
@@ -176,7 +176,7 @@ export async function showEqCard($v, id) {
       <h1>${esc(e.name)}</h1>
       ${d.has31 ? `<div class="muted eqbrand">${br ? `${t('Производитель:')} <a href="#/kb/b/${br.id}">${esc(br.name)}</a>` : t('Бренд не указан') + (ed ? t(' — «Править»') : '')}</div>` : ''}
       ${e.url ? `<div class="kb-site"><a href="${esc(e.url)}" target="_blank" rel="noopener">${GLOBE} ${esc(shortUrl(e.url))}</a></div>` : ''}
-      ${e.purpose ? `<p class="text">${esc(e.purpose)}</p>` : `<p class="muted">${t('Для чего — не указано.')}</p>`}
+      ${e.purpose ? `<p class="text">${txh(e, 'purpose')}</p>` : `<p class="muted">${t('Для чего — не указано.')}</p>`}
       ${by ? `<div class="origin"><span>${by}</span></div>` : ''}
       ${ed ? `<div class="actions">${e.archived_at ? '' : `<a class="btn ghost small" href="#/eq/${e.id}/edit">${t('Править')}</a>`}
         <button type="button" class="btn ghost small" id="eq-arch">${e.archived_at ? t('Вернуть из архива') : t('В архив')}</button>
@@ -187,7 +187,7 @@ export async function showEqCard($v, id) {
       ${e.group.length ? `<div class="muted eqhave">${t('Есть у:')} ${e.group.filter(m => m.state === 'есть').map(m => esc(m.who)).join(', ') || '—'}${
         e.group.some(m => m.state === 'хочу') ? ` · ${t('хотят:')} ${e.group.filter(m => m.state === 'хочу').map(m => esc(m.who)).join(', ')}` : ''}</div>` : ''}
       ${e.prods.length ? `<h2>${t('Со средствами')}</h2><ul class="eq">${e.prods.map(p => `<li><a href="#/p/${esc(p.code)}">${esc(p.name)}</a></li>`).join('')}</ul>` : ''}
-      ${e.procs.length ? `<h2>${t('В процедурах')}</h2><ul class="eq">${e.procs.map(p => `<li><a href="#/proc/${esc(p.code)}">${esc(p.code)}</a> ${esc(p.name)}</li>`).join('')}</ul>` : ''}
+      ${e.procs.length ? `<h2>${t('В процедурах')}</h2><ul class="eq">${e.procs.map(p => `<li><a href="#/proc/${esc(p.code)}">${esc(p.code)}</a> ${txh(p, 'name', esc, true)}</li>`).join('')}</ul>` : ''}
       <div id="eq-pract"></div>
       <h2>${t('Где купить')} <a class="h2link" href="#/kb/prices">${t('все цены')}</a></h2><div id="eq-prices"></div>
     </article>`;
