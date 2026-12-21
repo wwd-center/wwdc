@@ -17,6 +17,7 @@
 //   * участника удалили — его записи остаются, подпись «участник удалён».
 
 import { notify } from './notify.js';   // 0.45: письмо о дополнении
+import { t, pl } from './i18n.js';        // 0.49: двуязычность, «Знания»
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -24,7 +25,7 @@ const lc = s => String(s ?? '').trim().toLowerCase();
 const ruDate = d => { if (!d) return ''; const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ru-RU', { timeZone: 'Europe/Riga' }); };
 const shortDate = d => { if (!d) return ''; const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ru-RU', { timeZone: 'Europe/Riga', day: '2-digit', month: '2-digit' }); };
 const cleanTag = s => String(s ?? '').trim().replace(/\s+/g, ' ');
-const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c); };
+const plural = (n, ru, en) => n + ' ' + pl(n, ru, en);   // 0.49: через pl() из i18n.js
 // текст: экранировать, ссылки — кликабельны (хвостовая точка / запятая / скобка — не часть ссылки)
 const textHtml = s => esc(s).replace(/https?:\/\/[^\s<]+/g, u => {
   const m = u.match(/^(.*?)([.,;:!?)»]*)$/); const url = m[1], tail = m[2];
@@ -36,20 +37,20 @@ const KIND = { p: ['product_id', 'средство'], e: ['equipment_id', 'ин�
 const ctx = { sb: null, all: null, role: '', uid: '', db: () => null, go: h => { location.hash = h; } };
 export function setPracticeCtx(c) { Object.assign(ctx, c); }
 const isEditor = () => ctx.role === 'владелец' || ctx.role === 'модератор';
-const whoName = id => id ? (ctx.db()?.who?.get(id) || '—') : 'участник удалён';
+const whoName = id => id ? (ctx.db()?.who?.get(id) || '—') : t('участник удалён');
 
 // ---------------------------------------------------------------- несохранённое
 let dirty = () => false;
 export function practiceCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Текст не сохранён. Уйти и потерять его?')) return false;
+  if (!confirm(t('Текст не сохранён. Уйти и потерять его?'))) return false;
   dirty = () => false;
   return true;
 }
 window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 let flash = '';
-const need34 = () => `<div class="cwarn">В базе ещё нет «Практики»: владельцу — запустить <b>34_practice.sql</b> (SQL Editor, роль postgres). Он же перенесёт шесть разделов документа «Практика WWDC».</div>`;
+const need34 = () => `<div class="cwarn">${t('В базе ещё нет «Практики»: владельцу — запустить <b>34_practice.sql</b> (SQL Editor, роль postgres). Он же перенесёт шесть разделов документа «Практика WWDC».')}</div>`;
 const autogrow = el => { if (!el) return; const f = () => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }; el.addEventListener('input', f); f(); };
 
 // ---------------------------------------------------------------- данные
@@ -69,9 +70,9 @@ async function load() {
   for (const a of posts) if (a.parent_id != null) { byId.get(a.parent_id)?.adds.push(a); addParent.set(a.id, a.parent_id); }
   for (const l of links) {
     const p = byId.get(l.post_id); if (!p) continue;
-    if (l.product_id) { const x = prodById.get(l.product_id); p.links.push({ k: 'p', id: l.product_id, name: x?.name || 'средство №' + l.product_id, href: x ? '#/p/' + x.code : '' }); }
-    else if (l.equipment_id) { const x = eqById.get(l.equipment_id); p.links.push({ k: 'e', id: l.equipment_id, name: x?.name || 'инструмент №' + l.equipment_id, href: '#/eq/' + l.equipment_id }); }
-    else if (l.procedure_id) { const x = procById.get(l.procedure_id); p.links.push({ k: 'r', id: l.procedure_id, name: x ? `${x.code} ${x.name}` : 'процедура №' + l.procedure_id, href: x ? '#/proc/' + x.code : '' }); }
+    if (l.product_id) { const x = prodById.get(l.product_id); p.links.push({ k: 'p', id: l.product_id, name: x?.name || t('средство №{n}', { n: l.product_id }), href: x ? '#/p/' + x.code : '' }); }
+    else if (l.equipment_id) { const x = eqById.get(l.equipment_id); p.links.push({ k: 'e', id: l.equipment_id, name: x?.name || t('инструмент №{n}', { n: l.equipment_id }), href: '#/eq/' + l.equipment_id }); }
+    else if (l.procedure_id) { const x = procById.get(l.procedure_id); p.links.push({ k: 'r', id: l.procedure_id, name: x ? `${x.code} ${x.name}` : t('процедура №{n}', { n: l.procedure_id }), href: x ? '#/proc/' + x.code : '' }); }
   }
   for (const p of byId.values()) {
     p.adds.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id - b.id);
@@ -96,19 +97,19 @@ const saveFilt = () => { try { sessionStorage.setItem('wwdc.prf', JSON.stringify
 
 export async function showPracticeList($v) {
   dirty = () => false;
-  $v.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $v.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let d;
   try { d = await load(); } catch (e) { $v.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
-  if (!d) { $v.innerHTML = `<div class="prpage"><h1 class="ph">Практика</h1>${need34()}</div>`; return; }
+  if (!d) { $v.innerHTML = `<div class="prpage"><h1 class="ph">${t('Практика')}</h1>${need34()}</div>`; return; }
   filt.tags = filt.tags.filter(t => d.tags.some(x => lc(x.t) === lc(t)));
   $v.innerHTML = `<div class="prpage">
-    <h1 class="ph">Практика <span class="muted">· ${d.list.length}</span></h1>
-    <p class="muted prlead">Знания и советы для работы руками: чем отмерять, на чём печатать, как не ошибиться. Пишут все; новое к чужой записи — дополнением под ней.</p>
+    <h1 class="ph">${t('Практика')} <span class="muted">· ${d.list.length}</span></h1>
+    <p class="muted prlead">${t('Знания и советы для работы руками: чем отмерять, на чём печатать, как не ошибиться. Пишут все; новое к чужой записи — дополнением под ней.')}</p>
     ${flash ? `<div class="flash">${esc(flash)}</div>` : ''}
     <div class="tools">
-      <input type="search" id="pr-q" placeholder="Заголовок, текст, метка, средство" value="${esc(filt.q)}" autocomplete="off">
+      <input type="search" id="pr-q" placeholder="${t('Заголовок, текст, метка, средство')}" value="${esc(filt.q)}" autocomplete="off">
       ${d.tags.length ? `<div class="codes" id="pr-tags">${d.tags.map(x => `<button type="button" class="code${filt.tags.some(t => lc(t) === lc(x.t)) ? ' on' : ''}" data-t="${esc(x.t)}">${esc(x.t)} · ${x.n}</button>`).join('')}</div>` : ''}
-      <div class="count"><span id="pr-n"></span><span class="links"><button type="button" class="link" id="pr-reset">сбросить</button><a class="link" href="#/practice/new">новая запись</a></span></div>
+      <div class="count"><span id="pr-n"></span><span class="links"><button type="button" class="link" id="pr-reset">${t('сбросить')}</button><a class="link" href="#/practice/new">${t('новая запись')}</a></span></div>
     </div>
     <ul class="list prlist" id="pr-list"></ul>
   </div>`;
@@ -129,58 +130,58 @@ export async function showPracticeList($v) {
   function draw() {
     const words = norm(filt.q).split(/\s+/).filter(Boolean);
     const rows = d.list.filter(p => words.every(w => p.hay.includes(w)) && filt.tags.every(t => p.tags.some(x => lc(x) === lc(t))));
-    $v.querySelector('#pr-n').textContent = `${rows.length} из ${d.list.length}`;
+    $v.querySelector('#pr-n').textContent = t('{a} из {b}', { a: rows.length, b: d.list.length });
     $v.querySelector('#pr-list').innerHTML = rows.length ? rows.map(p => {
       const meta = [ruDate(p.created_at), whoName(p.author_id),
-        p.adds.length ? plural(p.adds.length, 'дополнение', 'дополнения', 'дополнений') + (p.last !== p.created_at ? ' · последнее ' + shortDate(p.last) : '') : '',
+        p.adds.length ? plural(p.adds.length, ['дополнение', 'дополнения', 'дополнений'], ['addition', 'additions']) + (p.last !== p.created_at ? t(' · последнее {d}', { d: shortDate(p.last) }) : '') : '',
         p.links.length ? p.links.map(l => l.name).join(', ') : ''].filter(Boolean).join(' · ');
       const snip = p.body.replace(/\s+/g, ' ').slice(0, 160);
       return `<li><a href="#/practice/${p.id}">
-        <div class="name">${esc(p.title)}${p.author_id === ctx.uid ? '<span class="tag mine">моё</span>' : ''}</div>
+        <div class="name">${esc(p.title)}${p.author_id === ctx.uid ? `<span class="tag mine">${t('моё')}</span>` : ''}</div>
         <div class="meta">${esc(meta)}</div>
         <div class="prsnip">${esc(snip)}${p.body.length > 160 ? '…' : ''}</div>
         ${p.tags.length ? `<div class="codes" style="margin:0">${p.tags.map(t => `<span class="code">${esc(t)}</span>`).join('')}</div>` : ''}
       </a></li>`;
-    }).join('') : `<li class="empty">${d.list.length ? 'Ничего не нашлось.' : 'Записей пока нет — «новая запись».'}</li>`;
+    }).join('') : `<li class="empty">${d.list.length ? t('Ничего не нашлось.') : t('Записей пока нет — «новая запись».')}</li>`;
   }
 }
 
 // ---------------------------------------------------------------- карточка (#/practice/<id>)
 export async function showPracticeCard($v, id) {
   dirty = () => false;
-  $v.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $v.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let d;
-  try { d = await load(); } catch (e) { $v.innerHTML = `<a class="back" href="#/practice">← Практика</a><div class="err">${esc(e.message)}</div>`; return; }
-  if (!d) { $v.innerHTML = `<a class="back" href="#/practice">← Практика</a>${need34()}`; return; }
+  try { d = await load(); } catch (e) { $v.innerHTML = `<a class="back" href="#/practice">← ${t('Практика')}</a><div class="err">${esc(e.message)}</div>`; return; }
+  if (!d) { $v.innerHTML = `<a class="back" href="#/practice">← ${t('Практика')}</a>${need34()}`; return; }
   const p = d.byId.get(id);
   if (!p && d.addParent.has(id)) { ctx.go('#/practice/' + d.addParent.get(id)); return; }   // адрес дополнения — к его записи
   if (!p) {
-    $v.innerHTML = `<a class="back" href="#/practice">← Практика</a><p>Такой записи нет (убрана?).</p>`; return;
+    $v.innerHTML = `<a class="back" href="#/practice">← ${t('Практика')}</a><p>${t('Такой записи нет (убрана?).')}</p>`; return;
   }
   const mine = p.author_id === ctx.uid;
   const canDel = mine || isEditor();
-  const stamp = x => [ruDate(x.created_at), whoName(x.author_id), x.edited_at ? 'поправлено ' + shortDate(x.edited_at) : ''].filter(Boolean).join(' · ');
+  const stamp = x => [ruDate(x.created_at), whoName(x.author_id), x.edited_at ? t('поправлено {d}', { d: shortDate(x.edited_at) }) : ''].filter(Boolean).join(' · ');
   const addHtml = a => `<div class="pradd" data-a="${a.id}">
       <div class="muted prmeta">${esc(stamp(a))}</div>
       <div class="text prtext">${textHtml(a.body)}</div>
-      ${a.author_id === ctx.uid || isEditor() ? `<div class="practs">${a.author_id === ctx.uid ? '<button type="button" class="link pr-aed">править</button>' : ''}<button type="button" class="link pr-adel">убрать</button></div>` : ''}
+      ${a.author_id === ctx.uid || isEditor() ? `<div class="practs">${a.author_id === ctx.uid ? `<button type="button" class="link pr-aed">${t('править')}</button>` : ''}<button type="button" class="link pr-adel">${t('убрать')}</button></div>` : ''}
     </div>`;
-  $v.innerHTML = `<a class="back" href="#/practice">← Практика</a>
+  $v.innerHTML = `<a class="back" href="#/practice">← ${t('Практика')}</a>
     ${flash ? `<div class="flash">${esc(flash)}</div>` : ''}
     <article class="card prcard">
       <h1>${esc(p.title)}</h1>
       <div class="muted prmeta">${esc(stamp(p))}</div>
-      ${p.tags.length ? `<div class="codes prtags">${p.tags.map(t => `<button type="button" class="code" data-t="${esc(t)}" title="все записи с меткой">${esc(t)}</button>`).join('')}</div>` : ''}
-      ${p.links.length ? `<div class="prlinks">К чему: ${p.links.map(l => `${KIND[l.k][1]} ${l.href ? `<a href="${esc(l.href)}">${esc(l.name)}</a>` : esc(l.name)}`).join(' · ')}</div>` : ''}
+      ${p.tags.length ? `<div class="codes prtags">${p.tags.map(x => `<button type="button" class="code" data-t="${esc(x)}" title="${t('все записи с меткой')}">${esc(x)}</button>`).join('')}</div>` : ''}
+      ${p.links.length ? `<div class="prlinks">${t('К чему:')} ${p.links.map(l => `${t(KIND[l.k][1])} ${l.href ? `<a href="${esc(l.href)}">${esc(l.name)}</a>` : esc(l.name)}`).join(' · ')}</div>` : ''}
       <div class="text prtext prbody">${textHtml(p.body)}</div>
-      ${mine || canDel ? `<div class="actions no-print">${mine ? `<a class="btn ghost small" href="#/practice/${p.id}/edit">Править</a>` : ''}${canDel ? '<button type="button" class="btn ghost small danger" id="pr-del">Убрать</button>' : ''}</div>` : ''}
+      ${mine || canDel ? `<div class="actions no-print">${mine ? `<a class="btn ghost small" href="#/practice/${p.id}/edit">${t('Править')}</a>` : ''}${canDel ? `<button type="button" class="btn ghost small danger" id="pr-del">${t('Убрать')}</button>` : ''}</div>` : ''}
       <div class="err" id="pr-err"></div>
-      <h2>Дополнения${p.adds.length ? ` <span class="muted">· ${p.adds.length}</span>` : ''}</h2>
-      <div id="pr-adds">${p.adds.length ? p.adds.map(addHtml).join('') : '<p class="muted">Пока нет.</p>'}</div>
+      <h2>${t('Дополнения')}${p.adds.length ? ` <span class="muted">· ${p.adds.length}</span>` : ''}</h2>
+      <div id="pr-adds">${p.adds.length ? p.adds.map(addHtml).join('') : `<p class="muted">${t('Пока нет.')}</p>`}</div>
       <form class="pedit no-print" id="pr-addf" autocomplete="off">
-        <label for="pr-add">Дополнить <span class="muted">— своё, под записью; исходный текст не меняется</span></label>
-        <textarea id="pr-add" rows="3" placeholder="Что узнали нового, где купили, что не сработало…"></textarea>
-        <div class="actions"><button class="btn small" type="submit" id="pr-addb">Добавить</button></div>
+        <label for="pr-add">${t('Дополнить')} <span class="muted">${t('— своё, под записью; исходный текст не меняется')}</span></label>
+        <textarea id="pr-add" rows="3" placeholder="${t('Что узнали нового, где купили, что не сработало…')}"></textarea>
+        <div class="actions"><button class="btn small" type="submit" id="pr-addb">${t('Добавить')}</button></div>
         <div class="err" id="pr-adderr"></div>
       </form>
     </article>`;
@@ -196,28 +197,29 @@ export async function showPracticeCard($v, id) {
   $('#pr-addf').onsubmit = async ev => {
     ev.preventDefault();
     const body = $add.value.trim(), $err = $('#pr-adderr'), $b = $('#pr-addb');
-    if (!body) { $err.textContent = 'Нечего добавлять.'; return; }
-    $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+    if (!body) { $err.textContent = t('Нечего добавлять.'); return; }
+    $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
     const { data, error } = await ctx.sb.rpc('save_practice', { p: { parent_id: p.id, body } });
-    if (error) { $b.disabled = false; $b.textContent = 'Добавить'; $err.textContent = errText(error); return; }
+    if (error) { $b.disabled = false; $b.textContent = t('Добавить'); $err.textContent = errText(error); return; }
     dirty = () => false;
     // 0.45: письмо автору записи и прочим дополнившим (не ушло — дополнение всё равно сохранено)
     const n = data?.id ? await notify(ctx.sb, 'practice_reply', { id: data.id }) : null;
-    flash = 'Дополнение добавлено.' + (n ? (n.ok ? (n.sent ? ' ' + n.msg : '') : ' ' + n.msg) : '');
+    flash = t('Дополнение добавлено.') + (n ? (n.ok ? (n.sent ? ' ' + n.msg : '') : ' ' + n.msg) : '');
     showPracticeCard($v, id);
   };
 
   const $del = $('#pr-del');
   if ($del) $del.onclick = async () => {
     const foreign = p.adds.filter(a => a.author_id !== ctx.uid).length;
-    if (!isEditor() && foreign) { $('#pr-err').textContent = `Под записью есть чужие дополнения (${foreign}) — убрать её может владелец или модератор. Исправить — «Править».`; return; }
-    const q = p.adds.length ? `Убрать запись «${p.title}» вместе с ${plural(p.adds.length, 'дополнением', 'дополнениями', 'дополнениями')}${foreign ? ` (чужих: ${foreign})` : ''}?` : `Убрать запись «${p.title}»?`;
-    if (!confirm(q + '\nВернуть будет нельзя.' + (mine ? ' Опечатку лучше исправить — «Править».' : ''))) return;
+    if (!isEditor() && foreign) { $('#pr-err').textContent = t('Под записью есть чужие дополнения ({n}) — убрать её может владелец или модератор. Исправить — «Править».', { n: foreign }); return; }
+    const q = p.adds.length ? t('Убрать запись «{a}» вместе с {k}{f}?', { a: p.title, k: plural(p.adds.length, ['дополнением', 'дополнениями', 'дополнениями'], ['addition', 'additions']), f: foreign ? t(' (чужих: {n})', { n: foreign }) : '' })
+      : t('Убрать запись «{a}»?', { a: p.title });
+    if (!confirm(q + '\n' + t('Вернуть будет нельзя.') + (mine ? ' ' + t('Опечатку лучше исправить — «Править».') : ''))) return;
     $del.disabled = true;
     const { error } = await ctx.sb.rpc('delete_practice', { p_id: p.id });
     if (error) { $del.disabled = false; $('#pr-err').textContent = errText(error); return; }
     dirty = () => false;
-    flash = `Запись «${p.title}» убрана.`;
+    flash = t('Запись «{a}» убрана.', { a: p.title });
     ctx.go('#/practice');
   };
 
@@ -225,17 +227,17 @@ export async function showPracticeCard($v, id) {
     const box = ev.target.closest('.pradd'); if (!box) return;
     const a = p.adds.find(x => x.id === +box.dataset.a); if (!a) return;
     if (ev.target.closest('.pr-adel')) {
-      if (!confirm(`Убрать дополнение (${ruDate(a.created_at)}, ${whoName(a.author_id)})?\nВернуть будет нельзя.`)) return;
+      if (!confirm(t('Убрать дополнение ({d}, {w})?', { d: ruDate(a.created_at), w: whoName(a.author_id) }) + '\n' + t('Вернуть будет нельзя.'))) return;
       const { error } = await ctx.sb.rpc('delete_practice', { p_id: a.id });
       if (error) { box.insertAdjacentHTML('beforeend', `<div class="err">${esc(errText(error))}</div>`); return; }
-      flash = 'Дополнение убрано.';
+      flash = t('Дополнение убрано.');
       showPracticeCard($v, id);
     } else if (ev.target.closest('.pr-aed')) {
       if (editing) return;
       box.innerHTML = `<div class="muted prmeta">${esc(stamp(a))}</div>
         <div class="pedit"><textarea class="pr-aedt" rows="3">${esc(a.body)}</textarea>
-        <div class="hint">Опечатки и формулировки. Новое по сути — новым дополнением: так видно, когда и кто.</div>
-        <div class="actions"><button type="button" class="btn small pr-asave">Сохранить</button><button type="button" class="btn ghost small pr-acancel">Отмена</button></div>
+        <div class="hint">${t('Опечатки и формулировки. Новое по сути — новым дополнением: так видно, когда и кто.')}</div>
+        <div class="actions"><button type="button" class="btn small pr-asave">${t('Сохранить')}</button><button type="button" class="btn ghost small pr-acancel">${t('Отмена')}</button></div>
         <div class="err pr-aerr"></div></div>`;
       const el = box.querySelector('.pr-aedt');
       autogrow(el); el.focus();
@@ -243,13 +245,13 @@ export async function showPracticeCard($v, id) {
       box.querySelector('.pr-acancel').onclick = () => { editing = null; box.outerHTML = addHtml(a); };
       box.querySelector('.pr-asave').onclick = async ev2 => {
         const body = el.value.trim(), $b = ev2.target;
-        if (!body) { box.querySelector('.pr-aerr').textContent = 'Пустым не сохранить — убрать можно кнопкой «убрать».'; return; }
+        if (!body) { box.querySelector('.pr-aerr').textContent = t('Пустым не сохранить — убрать можно кнопкой «убрать».'); return; }
         if (body === a.body) { editing = null; box.outerHTML = addHtml(a); return; }
         $b.disabled = true;
         const { error } = await ctx.sb.rpc('save_practice', { p: { id: a.id, body, updated_at: a.updated_at } });
         if (error) { $b.disabled = false; box.querySelector('.pr-aerr').textContent = errText(error); return; }
         editing = null; dirty = () => false;
-        flash = 'Дополнение поправлено.';
+        flash = t('Дополнение поправлено.');
         showPracticeCard($v, id);
       };
     }
@@ -260,21 +262,21 @@ export async function showPracticeCard($v, id) {
 function errText(error) {
   const m = error?.message || String(error);
   return /save_practice|delete_practice|schema cache|does not exist/i.test(m) && !/Записи нет/.test(m)
-    ? 'В базе нет «Практики» — владельцу: запустить 34_practice.sql.' : m;
+    ? t('В базе нет «Практики» — владельцу: запустить 34_practice.sql.') : m;
 }
 
 // ---------------------------------------------------------------- форма записи (#/practice/new, #/practice/<id>/edit)
 // pre — привязка из карточки: { k: 'p'|'e'|'r', id }
 export async function showPracticeEdit($v, id, pre = null) {
   dirty = () => false;
-  $v.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $v.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let d;
-  try { d = await load(); } catch (e) { $v.innerHTML = `<a class="back" href="#/practice">← Практика</a><div class="err">${esc(e.message)}</div>`; return; }
-  if (!d) { $v.innerHTML = `<a class="back" href="#/practice">← Практика</a>${need34()}`; return; }
+  try { d = await load(); } catch (e) { $v.innerHTML = `<a class="back" href="#/practice">← ${t('Практика')}</a><div class="err">${esc(e.message)}</div>`; return; }
+  if (!d) { $v.innerHTML = `<a class="back" href="#/practice">← ${t('Практика')}</a>${need34()}`; return; }
   const p = id ? d.byId.get(id) : null;
-  if (id && !p) { $v.innerHTML = `<a class="back" href="#/practice">← Практика</a><p>Такой записи нет (убрана?).</p>`; return; }
+  if (id && !p) { $v.innerHTML = `<a class="back" href="#/practice">← ${t('Практика')}</a><p>${t('Такой записи нет (убрана?).')}</p>`; return; }
   if (p && p.author_id !== ctx.uid) {
-    $v.innerHTML = `<a class="back" href="#/practice/${p.id}">← ${esc(p.title)}</a><p>Править можно только своё: чужой текст не правит никто. Добавить к записи — «Дополнить» в её карточке.</p>`; return;
+    $v.innerHTML = `<a class="back" href="#/practice/${p.id}">← ${esc(p.title)}</a><p>${t('Править можно только своё: чужой текст не правит никто. Добавить к записи — «Дополнить» в её карточке.')}</p>`; return;
   }
   const db = ctx.db();
   const prods = (db?.list || []).filter(x => !x.archived_at);
@@ -294,51 +296,51 @@ export async function showPracticeEdit($v, id, pre = null) {
   const back = p ? '#/practice/' + p.id : pre ? { p: () => '#/p/' + (db?.list?.find(x => x.id === pre.id)?.code || ''), e: () => '#/eq/' + pre.id,
     r: () => '#/proc/' + (procs.find(x => x.id === pre.id)?.code || '') }[pre.k]() : '#/practice';
 
-  $v.innerHTML = `<a class="back" href="${esc(back)}">← ${p ? esc(p.title) : pre ? 'Назад' : 'Практика'}</a>
+  $v.innerHTML = `<a class="back" href="${esc(back)}">← ${p ? esc(p.title) : pre ? t('Назад') : t('Практика')}</a>
     <form class="pedit prform" id="pf" autocomplete="off">
-      <h1>${p ? 'Правка записи' : 'Новая запись'}</h1>
-      ${p ? '<div class="hint pintro">Опечатки и формулировки. Новое по сути — лучше дополнением в карточке записи: так видно, когда и кто. Прежний текст останется в журнале правок.</div>'
-        : '<div class="hint pintro">Одна запись — одна тема: «Шприцы», «Печать этикеток на HP». Видят все участники; к вашей записи другие смогут дописывать дополнения.</div>'}
-      <label for="pr-title">Заголовок</label>
-      <input type="text" id="pr-title" maxlength="200" value="${esc(f.title)}" placeholder="напр. Губки для колёсных арок">
-      <label for="pr-body">Текст</label>
-      <textarea id="pr-body" rows="10" placeholder="Как есть, своими словами.">${esc(f.body)}</textarea>
-      <div class="hint">Абзацы — пустой строкой, пункты — с «- » в начале строки; ссылки https://… станут кликабельными.</div>
-      <label for="pr-tin">Метки <span class="muted">— выберите из уже введённых или впишите свою; Enter — добавить</span></label>
+      <h1>${t(p ? 'Правка записи' : 'Новая запись')}</h1>
+      ${p ? `<div class="hint pintro">${t('Опечатки и формулировки. Новое по сути — лучше дополнением в карточке записи: так видно, когда и кто. Прежний текст останется в журнале правок.')}</div>`
+        : `<div class="hint pintro">${t('Одна запись — одна тема: «Шприцы», «Печать этикеток на HP». Видят все участники; к вашей записи другие смогут дописывать дополнения.')}</div>`}
+      <label for="pr-title">${t('Заголовок')}</label>
+      <input type="text" id="pr-title" maxlength="200" value="${esc(f.title)}" placeholder="${t('напр. Губки для колёсных арок')}">
+      <label for="pr-body">${t('Текст')}</label>
+      <textarea id="pr-body" rows="10" placeholder="${t('Как есть, своими словами.')}">${esc(f.body)}</textarea>
+      <div class="hint">${t('Абзацы — пустой строкой, пункты — с «- » в начале строки; ссылки https://… станут кликабельными.')}</div>
+      <label for="pr-tin">${t('Метки')} <span class="muted">${t('— выберите из уже введённых или впишите свою; Enter — добавить')}</span></label>
       <div class="chips" id="pr-tchips"></div>
-      <input type="text" id="pr-tin" list="pr-tlist" maxlength="${TAG_LEN}" placeholder="отмеривание, этикетки, колёса…">
+      <input type="text" id="pr-tin" list="pr-tlist" maxlength="${TAG_LEN}" placeholder="${t('отмеривание, этикетки, колёса…')}">
       <datalist id="pr-tlist">${d.tags.map(x => `<option value="${esc(x.t)}">`).join('')}</datalist>
-      <label>К чему относится <span class="muted">— необязательно; запись появится в карточке средства, инструмента, процедуры</span></label>
+      <label>${t('К чему относится')} <span class="muted">${t('— необязательно; запись появится в карточке средства, инструмента, процедуры')}</span></label>
       <div class="chips" id="pr-lchips"></div>
       <div class="prlsel">
-        <select id="pr-lp"><option value="">+ средство…</option>${prods.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
-        <select id="pr-le"><option value="">+ инструмент…</option>${d.eqs.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
-        <select id="pr-lr"><option value="">+ процедура…</option>${procs.map(x => `<option value="${x.id}">${esc(x.code + ' ' + x.name)}</option>`).join('')}</select>
+        <select id="pr-lp"><option value="">${t('+ средство…')}</option>${prods.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+        <select id="pr-le"><option value="">${t('+ инструмент…')}</option>${d.eqs.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+        <select id="pr-lr"><option value="">${t('+ процедура…')}</option>${procs.map(x => `<option value="${x.id}">${esc(x.code + ' ' + x.name)}</option>`).join('')}</select>
       </div>
       <div class="actions">
-        <button class="btn small" type="submit" id="pr-save">${p ? 'Сохранить' : 'Опубликовать'}</button>
-        <a class="btn ghost small" href="${esc(back)}">Отмена</a>
+        <button class="btn small" type="submit" id="pr-save">${t(p ? 'Сохранить' : 'Опубликовать')}</button>
+        <a class="btn ghost small" href="${esc(back)}">${t('Отмена')}</a>
       </div>
       <div class="err" id="pr-ferr"></div>
     </form>`;
   const $ = i => document.getElementById(i);
   autogrow($('pr-body'));
   const drawTags = () => {
-    $('pr-tchips').innerHTML = f.tags.map((t, i) => `<span class="chip">${esc(t)}<button type="button" data-i="${i}" title="убрать">✕</button></span>`).join('');
+    $('pr-tchips').innerHTML = f.tags.map((x, i) => `<span class="chip">${esc(x)}<button type="button" data-i="${i}" title="${t('убрать')}">✕</button></span>`).join('');
   };
   const drawLinks = () => {
-    $('pr-lchips').innerHTML = f.links.map((l, i) => `<span class="chip"><i>${KIND[l.k][1]}</i> ${esc(l.name)}<button type="button" data-i="${i}" title="убрать">✕</button></span>`).join('');
+    $('pr-lchips').innerHTML = f.links.map((l, i) => `<span class="chip"><i>${t(KIND[l.k][1])}</i> ${esc(l.name)}<button type="button" data-i="${i}" title="${t('убрать')}">✕</button></span>`).join('');
   };
   // метка: написание — как у уже введённой (без учёта регистра), иначе как вписано
   const addTag = raw => {
     const err = $('pr-ferr');
     for (const part of String(raw).split(',')) {
-      let t = cleanTag(part); if (!t) continue;
-      if (t.length > TAG_LEN) { err.textContent = `Метка длиннее ${TAG_LEN} знаков.`; return false; }
-      t = d.tags.find(x => lc(x.t) === lc(t))?.t || t;
-      if (f.tags.some(x => lc(x) === lc(t))) continue;
-      if (f.tags.length >= TAG_MAX) { err.textContent = `Меток больше ${TAG_MAX} — оставьте главные.`; return false; }
-      f.tags.push(t);
+      let tg = cleanTag(part); if (!tg) continue;
+      if (tg.length > TAG_LEN) { err.textContent = t('Метка длиннее {n} знаков.', { n: TAG_LEN }); return false; }
+      tg = d.tags.find(x => lc(x.t) === lc(tg))?.t || tg;
+      if (f.tags.some(x => lc(x) === lc(tg))) continue;
+      if (f.tags.length >= TAG_MAX) { err.textContent = t('Меток больше {n} — оставьте главные.', { n: TAG_MAX }); return false; }
+      f.tags.push(tg);
     }
     err.textContent = '';
     drawTags();
@@ -369,19 +371,19 @@ export async function showPracticeEdit($v, id, pre = null) {
     ev.preventDefault();
     const $err = $('pr-ferr'), $b = $('pr-save');
     if ($('pr-tin').value.trim()) { if (!addTag($('pr-tin').value)) return; $('pr-tin').value = ''; }
-    if (!f.title.trim()) { $err.textContent = 'Нужен заголовок.'; $('pr-title').focus(); return; }
-    if (!f.body.trim()) { $err.textContent = 'Нужен текст.'; $('pr-body').focus(); return; }
+    if (!f.title.trim()) { $err.textContent = t('Нужен заголовок.'); $('pr-title').focus(); return; }
+    if (!f.body.trim()) { $err.textContent = t('Нужен текст.'); $('pr-body').focus(); return; }
     const twin = d.list.find(x => x.id !== p?.id && lc(x.title) === lc(f.title));
-    if (twin && !confirm(`Запись «${twin.title}» уже есть. Может, лучше дополнить её?\n«ОК» — всё равно сохранить отдельной записью.`)) return;
+    if (twin && !confirm(t('Запись «{a}» уже есть. Может, лучше дополнить её?', { a: twin.title }) + '\n' + t('«ОК» — всё равно сохранить отдельной записью.'))) return;
     if (p && !dirty()) { ctx.go('#/practice/' + p.id); return; }
     const body = { title: f.title.trim(), body: f.body, tags: f.tags, links: f.links.map(l => ({ [KIND[l.k][0]]: l.id })) };
     if (p) { body.id = p.id; body.updated_at = p.updated_at; }
     const label0 = $b.textContent;
-    $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+    $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
     const { data, error } = await ctx.sb.rpc('save_practice', { p: body });
     if (error) { $b.disabled = false; $b.textContent = label0; $err.textContent = errText(error); return; }
     dirty = () => false;
-    flash = p ? 'Сохранено.' : 'Запись опубликована.';
+    flash = t(p ? 'Сохранено.' : 'Запись опубликована.');
     ctx.go('#/practice/' + data.id);
   };
   window.scrollTo(0, 0);
@@ -398,7 +400,7 @@ export async function mountPracticeRefs($box, key, id) {
     const { data: ps, error: e2 } = await ctx.sb.from('practice_posts').select('id, title, created_at').in('id', [...new Set(ls.map(l => l.post_id))]);
     if (e2 || !ps?.length || !$box.isConnected) return;
     ps.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-    $box.innerHTML = `<h2>Практика <a class="h2link" href="#/practice/new/${k}${id}">написать</a></h2>
+    $box.innerHTML = `<h2>${t('Практика')} <a class="h2link" href="#/practice/new/${k}${id}">${t('написать')}</a></h2>
       <ul class="eq">${ps.map(x => `<li><a href="#/practice/${x.id}">${esc(x.title)}</a> <span class="muted">· ${esc(ruDate(x.created_at))}</span></li>`).join('')}</ul>`;
   } catch {}
 }
