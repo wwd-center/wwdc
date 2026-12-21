@@ -508,8 +508,8 @@ export async function showEqEdit($v, id, opt = {}) {
 // заявка «новый инструмент» — как её заполнил автор (для req.js)
 export function eqRequestHtml(p) {
   const rows = [];
-  const put = (t, v) => { if (v) rows.push(`<dt>${esc(t)}</dt><dd>${esc(v)}</dd>`); };
-  put('Бренд', p.brand_name ? p.brand_name + (p.brand_id ? '' : ' (новый)') : ''); put('Вид', p.kind); put('Группа', p.grp); put('Для чего', p.purpose); put('Со средствами', (p.product_names || []).join(', '));
+  const put = (k, v) => { if (v) rows.push(`<dt>${esc(t(k))}</dt><dd>${esc(v)}</dd>`); };   // 0.50: «Клуб» — карточка заявки
+  put('Бренд', p.brand_name ? p.brand_name + (p.brand_id ? '' : ' ' + t('(новый)')) : ''); put('Вид', p.kind && t(p.kind)); put('Группа', p.grp); put('Для чего', p.purpose); put('Со средствами', (p.product_names || []).join(', '));
   return `<div class="rqprod"><b>${esc(p.name || '')}</b>${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(shortUrl(p.url))}</a>` : ''}
     <dl class="facts">${rows.join('')}</dl></div>`;
 }

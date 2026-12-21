@@ -10,7 +10,7 @@
 // личное — каскадом; перед этим функция называет, что уйдёт). Невостребованные приглашения — «отменить».
 // #/me — у всех: кто я, «Сменить пароль».
 import { notify } from './notify.js';
-import { t, lang, setLang, LANGS } from './i18n.js';   // 0.46: «Профиль» и язык; список участников — следующим шагом     // 0.36.1: пробное письмо владельцу
+import { t, lang, setLang, LANGS } from './i18n.js';   // 0.46: «Профиль» и язык; 0.50: «Участники», тексты для мессенджера — на языке владельца     // 0.36.1: пробное письмо владельцу
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FN = 'members-admin';
@@ -46,22 +46,22 @@ export function genPassword() {
 }
 export function messengerText(email, pw, fresh) {
   return [
-    fresh ? 'Привет! Это WWDC — наш справочник по автохимии, регламентам и нарядам.' : 'Новый пароль для WWDC.',
-    `Адрес: ${APP_URL}`,
-    `Почта: ${email}`,
-    `Пароль (временный): ${pw}`,
-    'После входа смените пароль: имя вверху справа (на телефоне — рядом с «Выйти») › «Сменить пароль».',
-    fresh ? 'На телефоне удобно поставить как приложение: Chrome › меню ⋮ › «Установить приложение».' : '',
+    fresh ? t('Привет! Это WWDC — наш справочник по автохимии, регламентам и нарядам.') : t('Новый пароль для WWDC.'),
+    t('Адрес: {u}', { u: APP_URL }),
+    t('Почта: {e}', { e: email }),
+    t('Пароль (временный): {p}', { p: pw }),
+    t('После входа смените пароль: имя вверху справа (на телефоне — рядом с «Выйти») › «Сменить пароль».'),
+    fresh ? t('На телефоне удобно поставить как приложение: Chrome › меню ⋮ › «Установить приложение».') : '',
   ].filter(Boolean).join('\n');
 }
 // 0.37: к письму-приглашению — предупредить мессенджером (пароля в тексте нет)
 export function inviteText(email, again) {
   return [
-    again ? 'Прислал приглашение в WWDC ещё раз.' : 'Привет! Это WWDC — наш справочник по автохимии, регламентам и нарядам.',
-    `На ${email} ушло письмо-приглашение — на английском, тема «You have been invited». Нет во «Входящих» — загляни в «Спам» и пометь «не спам».`,
-    `В письме ссылка «Accept the invite»: откроется WWDC, там задашь себе пароль. Ссылка действует ${LINK_TEXT} и срабатывает один раз.`,
-    `Адрес приложения на потом: ${APP_URL}`,
-    again ? '' : 'На телефоне удобно поставить как приложение: Chrome › меню ⋮ › «Установить приложение».',
+    again ? t('Прислал приглашение в WWDC ещё раз.') : t('Привет! Это WWDC — наш справочник по автохимии, регламентам и нарядам.'),
+    t('На {e} ушло письмо-приглашение — на английском, тема «You have been invited». Нет во «Входящих» — загляни в «Спам» и пометь «не спам».', { e: email }),
+    t('В письме ссылка «Accept the invite»: откроется WWDC, там задашь себе пароль. Ссылка действует {link} и срабатывает один раз.', { link: t(LINK_TEXT) }),
+    t('Адрес приложения на потом: {u}', { u: APP_URL }),
+    again ? '' : t('На телефоне удобно поставить как приложение: Chrome › меню ⋮ › «Установить приложение».'),
   ].filter(Boolean).join('\n');
 }
 
@@ -69,36 +69,36 @@ export function inviteText(email, again) {
 async function call(action, body = {}) {
   let res;
   try { res = await ctx.sb.functions.invoke(FN, { body: { action, ...body } }); }
-  catch (e) { return { error: 'Функция не ответила: ' + (e?.message || e), missing: true }; }
+  catch (e) { return { error: t('Функция не ответила: {e}', { e: e?.message || e }), missing: true }; }
   if (!res.error) return res.data || {};
   const e = res.error, st = e.context?.status;
   let msg = '';
   try { msg = (await e.context.json())?.error || ''; } catch {}
-  if (st === 404) return { error: `Серверной функции ${FN} нет — её нужно один раз создать в панели Supabase.`, missing: true };
-  if (!st) return { error: `Серверная функция ${FN} не отвечает (не создана или выключена проверка?).`, missing: true };
+  if (st === 404) return { error: t('Серверной функции {f} нет — её нужно один раз создать в панели Supabase.', { f: FN }), missing: true };
+  if (!st) return { error: t('Серверная функция {f} не отвечает (не создана или выключена проверка?).', { f: FN }), missing: true };
   if (/Неизвестное действие: (invite|reinvite)/.test(msg))
-    return { error: `Серверная функция ${FN} старая — письмом не умеет. Замените её текст на «members-admin.ts» 0.37 (Edge Functions › ${FN} › Code › Deploy). Временным паролем — можно и так.` };
-  return { error: msg || `Сбой функции (${st})` };
+    return { error: t('Серверная функция {f} старая — письмом не умеет. Замените её текст на «members-admin.ts» 0.37 (Edge Functions › {f} › Code › Deploy). Временным паролем — можно и так.', { f: FN }) };
+  return { error: msg || t('Сбой функции ({s})', { s: st }) };
 }
 
 async function copy(text, $btn) {
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch {}
   if (!ok) {
-    const t = document.getElementById('mb-msg');
-    if (t) { t.select(); try { ok = document.execCommand('copy'); } catch {} }
+    const ta = document.getElementById('mb-msg');
+    if (ta) { ta.select(); try { ok = document.execCommand('copy'); } catch {} }
   }
-  if ($btn) { const was = $btn.textContent; $btn.textContent = ok ? 'Скопировано' : 'Выделите и скопируйте сами'; setTimeout(() => { $btn.textContent = was; }, 2000); }
+  if ($btn) { const was = $btn.textContent; $btn.textContent = ok ? t('Скопировано') : t('Выделите и скопируйте сами'); setTimeout(() => { $btn.textContent = was; }, 2000); }
 }
 
 // ---------------------------------------------------------------- список (#/members)
 export async function showMembers($view) {
   dirty = () => false;
   if (ctx.me?.role !== 'владелец') {
-    $view.innerHTML = '<div class="card"><h1>Участники</h1><p class="muted">Участников заводит владелец.</p></div>';
+    $view.innerHTML = `<div class="card"><h1>${t('Участники')}</h1><p class="muted">${t('Участников заводит владелец.')}</p></div>`;
     return;
   }
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let mem, inv, users = null, fnErr = '';
   try {
     const [m, i] = await Promise.all([
@@ -122,35 +122,35 @@ export async function showMembers($view) {
     const email = u?.email || mail.get(m.user_id) || '';
     const st = u ? status(u) : null, seen = st ? st.text : '';
     return `<li class="mbrow" data-id="${esc(m.user_id)}">
-      <div class="name">${esc(m.display_name)} <span class="muted">· ${esc(m.role)}${self ? ' · это вы' : ''}</span></div>
-      <div class="meta">${esc(email)}${email ? ' · ' : ''}с ${ruDate(m.joined_at)}${seen ? ' · ' + seen : ''}${u?.temp ? ' · пароль временный' : ''}</div>
+      <div class="name">${esc(m.display_name)} <span class="muted">· ${esc(t(m.role))}${self ? ' · ' + t('это вы') : ''}</span></div>
+      <div class="meta">${esc(email)}${email ? ' · ' : ''}${t('с {d}', { d: ruDate(m.joined_at) })}${seen ? ' · ' + seen : ''}${u?.temp ? ' · ' + t('пароль временный') : ''}</div>
       ${self ? '' : `<div class="actions mbact">
-        ${st?.re ? '<button type="button" class="btn small" data-a="re">Прислать ещё раз</button>' : ''}
-        <button type="button" class="btn ghost small" data-a="edit">Править</button>
-        <button type="button" class="btn ghost small" data-a="pw"${users ? '' : ' disabled'}>Новый пароль</button>
-        <button type="button" class="btn ghost small danger" data-a="del"${users ? '' : ' disabled'}>Удалить</button>
+        ${st?.re ? `<button type="button" class="btn small" data-a="re">${t('Прислать ещё раз')}</button>` : ''}
+        <button type="button" class="btn ghost small" data-a="edit">${t('Править')}</button>
+        <button type="button" class="btn ghost small" data-a="pw"${users ? '' : ' disabled'}>${t('Новый пароль')}</button>
+        <button type="button" class="btn ghost small danger" data-a="del"${users ? '' : ' disabled'}>${t('Удалить')}</button>
       </div>`}
       <div class="mbedit"></div></li>`;
   };
 
   $view.innerHTML = `<div class="card mbpage">
-    <h1>Участники · ${mem.length}</h1>
-    <p class="muted">Новый участник: почта, имя, роль. Письмом — придёт ссылка, пароль он задаст сам. Не дошло письмо (спам, не та почта) — заведите с временным паролем и перешлите сами. Машины, регламент и полку участник заводит себе сам.</p>
-    ${fnErr ? `<div class="cwarn mbwarn">${esc(fnErr)} Пока работают список, имя и роль; завести, новый пароль и удалить — после создания функции.</div>` : ''}
+    <h1>${t('Участники')} · ${mem.length}</h1>
+    <p class="muted">${t('Новый участник: почта, имя, роль. Письмом — придёт ссылка, пароль он задаст сам. Не дошло письмо (спам, не та почта) — заведите с временным паролем и перешлите сами. Машины, регламент и полку участник заводит себе сам.')}</p>
+    ${fnErr ? `<div class="cwarn mbwarn">${esc(fnErr)} ${t('Пока работают список, имя и роль; завести, новый пароль и удалить — после создания функции.')}</div>` : ''}
     ${f ? doneHtml(f) : ''}
-    <div class="actions"><button type="button" class="btn small" id="mb-new"${users ? '' : ' disabled'}>Новый участник</button></div>
+    <div class="actions"><button type="button" class="btn small" id="mb-new"${users ? '' : ' disabled'}>${t('Новый участник')}</button></div>
     <div id="mb-form"></div>
     <ul class="list mbl">${mem.map(row).join('')}</ul>
-    ${open.length ? `<h2>Приглашения без аккаунта · ${open.length}</h2>
-      <p class="muted small">Остались с прежних времён: адрес вписан, а аккаунта нет. Заведите человека заново («Новый участник») или отмените.</p>
-      <ul class="list">${open.map(x => `<li class="mbrow"><div class="name">${esc(x.display_name)} <span class="muted">· ${esc(x.role)}</span></div>
-        <div class="meta">${esc(x.email)} · вписано ${ruDate(x.created_at)}</div>
-        <div class="actions mbact"><button type="button" class="btn ghost small" data-inv="${x.id}">Отменить</button></div></li>`).join('')}</ul>` : ''}
+    ${open.length ? `<h2>${t('Приглашения без аккаунта')} · ${open.length}</h2>
+      <p class="muted small">${t('Остались с прежних времён: адрес вписан, а аккаунта нет. Заведите человека заново («Новый участник») или отмените.')}</p>
+      <ul class="list">${open.map(x => `<li class="mbrow"><div class="name">${esc(x.display_name)} <span class="muted">· ${esc(t(x.role))}</span></div>
+        <div class="meta">${esc(x.email)} · ${t('вписано {d}', { d: ruDate(x.created_at) })}</div>
+        <div class="actions mbact"><button type="button" class="btn ghost small" data-inv="${x.id}">${t('Отменить')}</button></div></li>`).join('')}</ul>` : ''}
     <div class="err" id="mb-err"></div>
   </div>`;
 
   const $ = i => document.getElementById(i);
-  const err = t => { $('mb-err').textContent = t || ''; };
+  const err = s => { $('mb-err').textContent = s || ''; };
   if ($('mb-copy')) $('mb-copy').onclick = () => copy($('mb-msg').value, $('mb-copy'));
   $('mb-new').onclick = () => newForm($('mb-form'), mem, err, () => showMembers($view));
 
@@ -161,21 +161,21 @@ export async function showMembers($view) {
     if (!$b('edit')) return;
     $b('edit').onclick = () => editForm($li.querySelector('.mbedit'), m, err, () => showMembers($view));
     if ($b('re')) $b('re').onclick = async () => {
-      if (!confirm(`Прислать ${m.display_name} письмо-приглашение ещё раз на ${email}? Прежняя ссылка перестанет действовать.`)) return;
-      $b('re').disabled = true; $b('re').textContent = 'Отправляю…'; err('');
+      if (!confirm(t('Прислать {n} письмо-приглашение ещё раз на {e}? Прежняя ссылка перестанет действовать.', { n: m.display_name, e: email }))) return;
+      $b('re').disabled = true; $b('re').textContent = t('Отправляю…'); err('');
       const r = await call('reinvite', { user_id: id, redirect: APP_URL });
-      if (r.error) { $b('re').disabled = false; $b('re').textContent = 'Прислать ещё раз'; return err(r.error); }
-      flash = { text: `${m.display_name}: письмо ушло ещё раз на ${r.email || email}. Можно предупредить мессенджером:`, msg: inviteText(r.email || email, true), invite: true };
+      if (r.error) { $b('re').disabled = false; $b('re').textContent = t('Прислать ещё раз'); return err(r.error); }
+      flash = { text: t('{n}: письмо ушло ещё раз на {e}. Можно предупредить мессенджером:', { n: m.display_name, e: r.email || email }), msg: inviteText(r.email || email, true), invite: true };
       showMembers($view);
     };
     $b('pw').onclick = async () => {
-      if (!email) return err('Почта не известна — функция не ответила.');
-      if (!confirm(`Задать ${m.display_name} новый временный пароль? Старый перестанет работать.`)) return;
+      if (!email) return err(t('Почта не известна — функция не ответила.'));
+      if (!confirm(t('Задать {n} новый временный пароль? Старый перестанет работать.', { n: m.display_name }))) return;
       const pw = genPassword();
       $b('pw').disabled = true; err('');
       const r = await call('password', { user_id: id, password: pw });
       if (r.error) { $b('pw').disabled = false; return err(r.error); }
-      flash = { text: `${m.display_name}: новый пароль задан. Отправьте ему:`, msg: messengerText(email, pw, !u?.last_sign_in_at || u?.need_pw) };
+      flash = { text: t('{n}: новый пароль задан. Отправьте ему:', { n: m.display_name }), msg: messengerText(email, pw, !u?.last_sign_in_at || u?.need_pw) };
       showMembers($view);
     };
     $b('del').onclick = async () => {
@@ -183,23 +183,23 @@ export async function showMembers($view) {
       const p = await call('preview', { user_id: id });
       if (p.error) return err(p.error);
       const c = p.counts, parts = [['машин', c.cars], ['нарядов', c.jobs], ['строк полки', c.shelf], ['отзывов', c.reviews], ['заявок', c.requests]]
-        .filter(([, n]) => n).map(([t, n]) => `${t}: ${n}`);
-      const typed = prompt(`Удалить ${m.display_name} (${email}) совсем?\n` +
-        `Уйдёт аккаунт и всё личное: ${parts.length ? parts.join(', ') : 'личного пока нет'}; регламент, отсчёты и настройки тоже. Вернуть нельзя.\n\n` +
-        `Чтобы подтвердить, впишите имя: ${m.display_name}`);
+        .filter(([, n]) => n).map(([w, n]) => `${t(w)}: ${n}`);
+      const typed = prompt(t('Удалить {n} ({e}) совсем?', { n: m.display_name, e: email }) + '\n' +
+        t('Уйдёт аккаунт и всё личное: {p}; регламент, отсчёты и настройки тоже. Вернуть нельзя.', { p: parts.length ? parts.join(', ') : t('личного пока нет') }) + '\n\n' +
+        t('Чтобы подтвердить, впишите имя: {n}', { n: m.display_name }));
       if (typed === null) return;
-      if (typed.trim() !== m.display_name) return err('Имя не совпало — ничего не удалено.');
+      if (typed.trim() !== m.display_name) return err(t('Имя не совпало — ничего не удалено.'));
       $b('del').disabled = true;
       const r = await call('delete', { user_id: id });
       if (r.error) { $b('del').disabled = false; return err(r.error); }
-      flash = { text: `${m.display_name} удалён(а).` };
+      flash = { text: t('{n} удалён(а).', { n: m.display_name }) };
       showMembers($view);
     };
   });
   $view.querySelectorAll('[data-inv]').forEach(b => b.onclick = async () => {
-    if (!confirm('Отменить приглашение?')) return;
+    if (!confirm(t('Отменить приглашение?'))) return;
     const { error } = await ctx.sb.from('invitations').delete().eq('id', +b.dataset.inv);
-    if (error) return err('Не отменилось: ' + error.message);
+    if (error) return err(t('Не отменилось: {e}', { e: error.message }));
     showMembers($view);
   });
   window.scrollTo(0, 0);
@@ -209,46 +209,46 @@ export async function showMembers($view) {
 function status(u) {
   if (u.need_pw && !u.confirmed) {
     const at = u.invited_at || u.created_at, old = at && Date.now() - new Date(at) > LINK_MS;
-    return { re: true, text: `<b>приглашён письмом ${ruDT(at)}</b>, ссылку ещё не открывал${old ? ' — ссылка, скорее всего, устарела' : ''}` };
+    return { re: true, text: t('<b>приглашён письмом {d}</b>, ссылку ещё не открывал', { d: ruDT(at) }) + (old ? t(' — ссылка, скорее всего, устарела') : '') };
   }
-  if (u.need_pw) return { text: '<b>ссылку открыл, пароль ещё не задал</b> (при следующем входе по ссылке или «Забыли пароль?» — задаст)' };
-  return { text: u.last_sign_in_at ? 'входил ' + ruDate(u.last_sign_in_at) : '<b>ещё не входил</b>' };
+  if (u.need_pw) return { text: t('<b>ссылку открыл, пароль ещё не задал</b> (при следующем входе по ссылке или «Забыли пароль?» — задаст)') };
+  return { text: u.last_sign_in_at ? t('входил {d}', { d: ruDate(u.last_sign_in_at) }) : t('<b>ещё не входил</b>') };
 }
 
 const doneHtml = f => `<div class="okmsg mbdone">${esc(f.text)}${f.msg ? `
     <textarea id="mb-msg" class="mbmsg" rows="7" readonly>${esc(f.msg)}</textarea>
-    <div class="actions"><button type="button" class="btn small" id="mb-copy">Скопировать</button></div>
-    <div class="hint">${f.invite ? `Пароля в тексте нет — его человек задаст сам. Письмо не пришло и в «Спаме» нет — «Прислать ещё раз» или «Новый пароль» (временный, переслать самому).`
-      : 'Пароль больше нигде не показывается — скопируйте сейчас. Потерялся — «Новый пароль».'}</div>` : ''}</div>`;
+    <div class="actions"><button type="button" class="btn small" id="mb-copy">${t('Скопировать')}</button></div>
+    <div class="hint">${f.invite ? t('Пароля в тексте нет — его человек задаст сам. Письмо не пришло и в «Спаме» нет — «Прислать ещё раз» или «Новый пароль» (временный, переслать самому).')
+      : t('Пароль больше нигде не показывается — скопируйте сейчас. Потерялся — «Новый пароль».')}</div>` : ''}</div>`;
 
 // ---------------------------------------------------------------- новый участник
 function newForm($box, mem, err, reload) {
   if ($box.innerHTML) { $box.innerHTML = ''; dirty = () => false; return; }
   $box.innerHTML = `<form class="pedit cform" id="mb-nf" autocomplete="off">
-    <label for="mb-email">Почта <span class="muted">— ею он будет входить</span></label>
-    <input type="text" id="mb-email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="имя@gmail.com">
+    <label for="mb-email">${t('Почта')} <span class="muted">${t('— ею он будет входить')}</span></label>
+    <input type="text" id="mb-email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="${esc(t('имя@gmail.com'))}">
     <div class="two">
-      <div><label for="mb-name">Имя <span class="muted">— так его видит группа</span></label><input type="text" id="mb-name" maxlength="60" placeholder="напр. Петя"></div>
-      <div><label for="mb-role">Роль</label><select id="mb-role"><option>друг</option><option>модератор</option></select></div>
+      <div><label for="mb-name">${t('Имя')} <span class="muted">${t('— так его видит группа')}</span></label><input type="text" id="mb-name" maxlength="60" placeholder="${esc(t('напр. Петя'))}"></div>
+      <div><label for="mb-role">${t('Роль')}</label><select id="mb-role">${['друг', 'модератор'].map(x => `<option value="${x}">${t(x)}</option>`).join('')}</select></div>
     </div>
-    <div class="hint">Друг — смотрит базу, своя полка, машины, наряды, отзывы, заявки. Модератор — ещё и правит общую базу (не удаляет и не приглашает).</div>
-    <label>Как</label>
-    <label class="check"><input type="radio" name="mb-how" value="mail" checked> письмом <span class="muted">— придёт ссылка (на английском), пароль задаст сам; ссылка действует ${LINK_TEXT}</span></label>
-    <label class="check"><input type="radio" name="mb-how" value="pw"> временный пароль <span class="muted">— переслать самому мессенджером</span></label>
+    <div class="hint">${t('Друг — смотрит базу, своя полка, машины, наряды, отзывы, заявки. Модератор — ещё и правит общую базу (не удаляет и не приглашает).')}</div>
+    <label>${t('Как')}</label>
+    <label class="check"><input type="radio" name="mb-how" value="mail" checked> ${t('письмом')} <span class="muted">${t('— придёт ссылка (на английском), пароль задаст сам; ссылка действует {link}', { link: t(LINK_TEXT) })}</span></label>
+    <label class="check"><input type="radio" name="mb-how" value="pw"> ${t('временный пароль')} <span class="muted">${t('— переслать самому мессенджером')}</span></label>
     <div id="mb-pwbox" hidden>
-      <label for="mb-pw">Временный пароль</label>
+      <label for="mb-pw">${t('Временный пароль')}</label>
       <div class="mbpw"><input type="text" id="mb-pw" value="${esc(genPassword())}" autocapitalize="off" spellcheck="false">
-        <button type="button" class="link" id="mb-gen">другой</button></div>
+        <button type="button" class="link" id="mb-gen">${t('другой')}</button></div>
     </div>
-    <div class="actions"><button class="btn small" type="submit" id="mb-save">Пригласить письмом</button>
-      <button type="button" class="btn ghost small" id="mb-cancel">Отмена</button></div>
+    <div class="actions"><button class="btn small" type="submit" id="mb-save">${t('Пригласить письмом')}</button>
+      <button type="button" class="btn ghost small" id="mb-cancel">${t('Отмена')}</button></div>
   </form>`;
   const $ = i => document.getElementById(i);
   dirty = () => !!($('mb-email').value.trim() || $('mb-name').value.trim());
   $('mb-email').focus();
   $('mb-gen').onclick = () => { $('mb-pw').value = genPassword(); };
   const how = () => $box.querySelector('input[name=mb-how]:checked').value;
-  const label = () => how() === 'mail' ? 'Пригласить письмом' : 'Завести';
+  const label = () => how() === 'mail' ? t('Пригласить письмом') : t('Завести');
   $box.querySelectorAll('input[name=mb-how]').forEach(r => r.onchange = () => {
     $('mb-pwbox').hidden = how() === 'mail'; $('mb-save').textContent = label();
   });
@@ -258,25 +258,25 @@ function newForm($box, mem, err, reload) {
     const email = $('mb-email').value.trim().toLowerCase(), name = $('mb-name').value.trim(),
       role = $('mb-role').value, pw = $('mb-pw').value.trim();
     const mail = how() === 'mail';
-    const e = !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? 'Почта — целиком, вида имя@домен.'
-      : !name ? 'Впишите имя.'
-      : mem.some(m => m.display_name.toLowerCase() === name.toLowerCase()) ? 'Такое имя уже есть — сделайте различимым (Петя К.).'
+    const e = !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? t('Почта — целиком, вида имя@домен.')
+      : !name ? t('Впишите имя.')
+      : mem.some(m => m.display_name.toLowerCase() === name.toLowerCase()) ? t('Такое имя уже есть — сделайте различимым (Петя К.).')
       : mail ? ''
-      : pw.length < 8 ? 'Пароль — не короче 8 знаков.' : /\s/.test(pw) ? 'В пароле не должно быть пробелов.' : '';
+      : pw.length < 8 ? t('Пароль — не короче 8 знаков.') : /\s/.test(pw) ? t('В пароле не должно быть пробелов.') : '';
     if (e) return err(e);
     err('');
-    const $b = $('mb-save'); $b.disabled = true; $b.textContent = mail ? 'Отправляю…' : 'Завожу…';
+    const $b = $('mb-save'); $b.disabled = true; $b.textContent = mail ? t('Отправляю…') : t('Завожу…');
     if (mail) {
       const r = await call('invite', { email, name, role, redirect: APP_URL });
       if (r.error) { $b.disabled = false; $b.textContent = label(); return err(r.error); }
       dirty = () => false;
-      flash = { text: `${name} — ${role}: письмо-приглашение ушло на ${email}. Можно предупредить мессенджером:`, msg: inviteText(email, false), invite: true };
+      flash = { text: t('{n} — {r}: письмо-приглашение ушло на {e}. Можно предупредить мессенджером:', { n: name, r: t(role), e: email }), msg: inviteText(email, false), invite: true };
       return reload();
     }
     const r = await call('create', { email, name, role, password: pw });
     if (r.error) { $b.disabled = false; $b.textContent = label(); return err(r.error); }
     dirty = () => false;
-    flash = { text: `${name} — ${role}, заведён(а)${r.existed ? ' (аккаунт на этот адрес уже был — пароль задан новый)' : ''}. Отправьте ему:`,
+    flash = { text: t('{n} — {r}, заведён(а){x}. Отправьте ему:', { n: name, r: t(role), x: r.existed ? t(' (аккаунт на этот адрес уже был — пароль задан новый)') : '' }),
       msg: messengerText(email, pw, true) };
     reload();
   };
@@ -287,21 +287,21 @@ function editForm($box, m, err, reload) {
   if ($box.innerHTML) { $box.innerHTML = ''; dirty = () => false; return; }
   $box.innerHTML = `<form class="pedit cform" autocomplete="off">
     <div class="two">
-      <div><label>Имя</label><input type="text" name="n" maxlength="60" value="${esc(m.display_name)}"></div>
-      <div><label>Роль</label><select name="r">${['друг', 'модератор'].map(x => `<option${x === m.role ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div><label>${t('Имя')}</label><input type="text" name="n" maxlength="60" value="${esc(m.display_name)}"></div>
+      <div><label>${t('Роль')}</label><select name="r">${['друг', 'модератор'].map(x => `<option value="${x}"${x === m.role ? ' selected' : ''}>${t(x)}</option>`).join('')}</select></div>
     </div>
-    <div class="actions"><button class="btn small" type="submit">Сохранить</button>
-      <button type="button" class="btn ghost small" data-x>Отмена</button></div></form>`;
+    <div class="actions"><button class="btn small" type="submit">${t('Сохранить')}</button>
+      <button type="button" class="btn ghost small" data-x>${t('Отмена')}</button></div></form>`;
   const $f = $box.querySelector('form');
   dirty = () => $f.n.value.trim() !== m.display_name || $f.r.value !== m.role;
   $f.querySelector('[data-x]').onclick = () => { dirty = () => false; $box.innerHTML = ''; };
   $f.onsubmit = async ev => {
     ev.preventDefault();
     const n = $f.n.value.trim(), r = $f.r.value;
-    if (!n) return err('Имя не может быть пустым.');
+    if (!n) return err(t('Имя не может быть пустым.'));
     if (!dirty()) { $box.innerHTML = ''; return; }
     const { data, error } = await ctx.sb.from('members').update({ display_name: n, role: r }).eq('user_id', m.user_id).select();
-    if (error || !data?.length) return err('Не сохранилось: ' + (error?.message || 'нет прав'));
+    if (error || !data?.length) return err(t('Не сохранилось: {e}', { e: error?.message || t('нет прав') }));
     dirty = () => false;
     reload();
   };

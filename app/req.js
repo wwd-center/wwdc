@@ -17,6 +17,7 @@ import { label as itemLabel } from './sched.js';
 import { notify } from './notify.js';
 import { NA_FIELDS } from './gaps.js';
 import { eqRequestHtml } from './eq.js';
+import { t } from './i18n.js';   // 0.50: слова — при отрисовке; вид, статус, «к чему» хранятся по-русски
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -26,7 +27,7 @@ const KINDS = ['новое средство', 'правка', 'новый пун
 const FORM = { 'новое средство': ['#/cat/propose', '#/cat/new/'], 'новый пункт': ['#/items/propose', '#/items/new/'],
   'новая процедура': ['#/proc/propose', '#/proc/new/'], 'новый инструмент': ['#/eq/propose', '#/eq/new/'] };
 const TARGETS = [['products', 'средство'], ['procedures', 'процедура'], ['schedule_items', 'пункт регламента'], ['', 'общее, без привязки']];
-const PH = {
+const PH = {   // 0.50: t() — при показе
   'новое средство': 'Что за средство, для чего, пропорции, чем лучше того, что есть. Ссылка на паспорт — в поле выше.',
   'правка': 'Что не так и как правильно. Откуда известно (паспорт, опыт) — ссылку можно в поле выше.',
   'новый пункт': 'Что делать, где (зона, деталь), как часто, обязательно или по необходимости.',
@@ -50,7 +51,7 @@ let dirty = () => false;
 const isDirty = () => { try { return dirty(); } catch { return false; } };   // форма уже ушла со страницы — не грязно
 export function reqCanLeave() {
   if (!isDirty()) return true;
-  if (!confirm('Заявка не сохранена. Уйти и потерять её?')) return false;
+  if (!confirm(t('Заявка не сохранена. Уйти и потерять её?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -59,7 +60,7 @@ window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault
 // ---------------------------------------------------------------- «видел решения» — браузер помнит (только удобство)
 const seenKey = () => 'wwdc.req.seen.' + ctx.uid;
 const getSeen = () => { try { return localStorage.getItem(seenKey()) || ''; } catch { return ''; } };
-const setSeen = t => { try { localStorage.setItem(seenKey(), t); } catch {} };
+const setSeen = s => { try { localStorage.setItem(seenKey(), s); } catch {} };
 
 // число на вкладке: у редакторов — на рассмотрении; у всех — новые решения по своим
 export async function reqCount() {
@@ -105,7 +106,7 @@ function target(r) {
              href: i && isEditor() ? '#/items/' + i.code : '' };
   }
   if (r.target_table === 'equipment' && r.target_code) {          // 0.41: номер инструмента; имя — из заявки
-    return { t: 'инструмент', name: r.payload?.name || '№ ' + r.target_code, href: '#/eq/' + r.target_code };
+    return { t: 'инструмент', name: r.payload?.name || t('№ {n}', { n: r.target_code }), href: '#/eq/' + r.target_code };
   }
   return null;
 }
@@ -114,14 +115,14 @@ const firstLine = s => { const l = String(s || '').split('\n')[0]; return l.leng
 const reqTitle = r => r.kind === 'новое средство' ? r.payload?.name || ''
   : r.kind === 'новая процедура' || r.kind === 'новый инструмент' ? r.payload?.name || ''
   : r.kind === 'новый пункт' && r.payload?.v === 2 ? (l => l.zone + l.text)(itemLabel({ zone: r.payload.zone_name || '', part: r.payload.part_name || '', action: r.payload.action || '…' })) : '';
-const stTxt = r => r.status === PENDING ? 'на рассмотрении' : r.status;
+const stTxt = r => t(r.status === PENDING ? 'на рассмотрении' : r.status);
 
 function newProd(r) {
   const p = r.payload || {};
   if (r.kind === 'новый пункт' && p.v === 2) return newItem(p);
   if (r.kind === 'новая процедура' && p.v === 2) return newProc(p);
   if (r.kind === 'новый инструмент' && p.v === 2) return eqRequestHtml(p);
-  if (r.kind !== 'новое средство' && p.url) return `<div class="rqprod">Ссылка: <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.url.replace(/^https?:\/\//, '').slice(0, 80))}</a></div>`;
+  if (r.kind !== 'новое средство' && p.url) return `<div class="rqprod">${t('Ссылка:')} <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.url.replace(/^https?:\/\//, '').slice(0, 80))}</a></div>`;
   if (r.kind === 'новое средство' && p.v === 2) return newProd2(p);
   if (r.kind !== 'новое средство' || !(p.name || p.maker || p.url)) return '';
   return `<div class="rqprod"><b>${esc([p.maker, p.name].filter(Boolean).join(' · '))}</b>${p.url
@@ -133,11 +134,11 @@ const LV = { 1: 'нед', 2: '2 нед', 3: 'мес' };
 function newItem(p) {
   const l = itemLabel({ zone: p.zone_name || '', part: p.part_name || '', action: p.action || '…' });
   const lv = p.kind === 'регулярный' || !p.kind
-    ? [p.m ? '☐ с ' + LV[p.m] : '', p.o ? '◯ с ' + LV[p.o] : ''].filter(Boolean).join(' · ') || 'уровни не указаны'
-    : p.s ? '☐ обязательно' : '◯ по состоянию';
+    ? [p.m ? t('☐ с {lv}', { lv: t(LV[p.m]) }) : '', p.o ? t('◯ с {lv}', { lv: t(LV[p.o]) }) : ''].filter(Boolean).join(' · ') || t('уровни не указаны')
+    : p.s ? t('☐ обязательно') : t('◯ по состоянию');
   const rows = [];
-  const put = (t, v) => { if (v) rows.push(`<dt>${esc(t)}</dt><dd>${esc(v)}</dd>`); };
-  put('Вид', p.kind); put('Этап', p.stage); put('Уровни', lv); put('Только материал', p.only_name);
+  const put = (k, v) => { if (v) rows.push(`<dt>${esc(t(k))}</dt><dd>${esc(v)}</dd>`); };
+  put('Вид', p.kind && t(p.kind)); put('Этап', p.stage); put('Уровни', lv); put('Только материал', p.only_name);
   put('Функции', (p.functions || []).join(', ')); put('Способы мойки', (p.method_names || []).join(', '));
   put('Коды осмотра', (p.codes || []).join(', ')); put('Примечание', p.note);
   return `<div class="rqprod"><b>${esc(l.zone + l.text)}</b><dl class="facts">${rows.join('')}</dl></div>`;
@@ -145,51 +146,51 @@ function newItem(p) {
 // 0.39: новая процедура — как её заполнил автор
 function newProc(p) {
   const rows = [];
-  const put = (t, v) => { if (v) rows.push(`<dt>${esc(t)}</dt><dd>${esc(v)}</dd>`); };
+  const put = (k, v) => { if (v) rows.push(`<dt>${esc(t(k))}</dt><dd>${esc(v)}</dd>`); };
   put('Покрывает', (p.cover_lines || []).join('; ')); put('Уточнение', p.covers); put('Нужно', p.needs); put('Время', p.duration);
   put('Оборудование', (p.equipment || []).join(', '));
   const steps = (p.steps || []).filter(Boolean);
   return `<div class="rqprod"><b>${esc(p.name || '')}</b><dl class="facts">${rows.join('')}</dl>
-    ${p.attention ? `<div class="careful">Внимание: ${esc(p.attention)}</div>` : ''}
-    ${steps.length ? `<ol class="steps">${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : '<div class="gaps"><b>Шагов нет.</b></div>'}</div>`;
+    ${p.attention ? `<div class="careful">${t('Внимание:')} ${esc(p.attention)}</div>` : ''}
+    ${steps.length ? `<ol class="steps">${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : `<div class="gaps"><b>${t('Шагов нет.')}</b></div>`}</div>`;
 }
 
 // заявка 0.36: карточка, как её заполнил автор; незаполненное — строкой «не заполнено»
 function newProd2(p) {
   const db = ctx.db();
   const st = k => p.st?.[k] || 'wip';
-  const tgt = t => { const [k, id] = String(t || '').split(':');
-    if (k === 'm') return (db?.materials.find(m => m.id === +id)?.name || '?') + ' — везде';
+  const tgt = x => { const [k, id] = String(x || '').split(':');
+    if (k === 'm') return (db?.materials.find(m => m.id === +id)?.name || '?') + t(' — везде');
     if (k === 's') { const s = db?.surfaces.find(x => x.id === +id); return s ? `${s.zone?.name}: ${s.material?.name}` : '?'; }
     return ''; };
   const rows = [];
-  const put = (t, v) => { if (v) rows.push(`<dt>${esc(t)}</dt><dd>${esc(v)}</dd>`); };
-  put('Форма', p.form); put('Пропорция производителя', p.maker_ratio); put('pH', p.ph);
+  const put = (k, v) => { if (v) rows.push(`<dt>${esc(t(k))}</dt><dd>${esc(v)}</dd>`); };
+  put('Форма', p.form && t(p.form)); put('Пропорция производителя', p.maker_ratio); put('pH', p.ph);
   put('Функции', (p.functions || []).join(', '));
   for (const k of ['description', 'usage', 'safety']) put(NA_FIELDS.find(x => x.k === k).t, p[k]);
   const no = (p.restr || []).filter(r => r.kind === 'нельзя'), care = (p.restr || []).filter(r => r.kind === 'осторожно');
-  const rt = r => [tgt(r.t), r.note, r.max ? 'не крепче 1:' + r.max : ''].filter(Boolean).join(' — ');
+  const rt = r => [tgt(r.t), r.note, r.max ? t('не крепче 1:{n}', { n: r.max }) : ''].filter(Boolean).join(' — ');
   put('Примечание', p.note); put('Источник', p.source);
-  const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
+  const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
   const appLine = a => { const ss = (a.sids || []).map(id => db?.surfaces.find(x => x.id === +id)).filter(Boolean);
     const rt = a.rtu ? '' : a.w != null && a.s != null && a.w !== a.s ? `${r1(a.w)} … ${r1(a.s)}` : a.w != null || a.s != null ? r1(a.w ?? a.s) : '';
     return `${a.fn} · ${ss[0]?.zone?.name || '—'}: ${ss.map(x => x.material?.name).join(', ')}${[rt, a.note].filter(Boolean).length ? ' — ' + [rt, a.note].filter(Boolean).join(', ') : ''}`; };
   put('Где и как', (p.apps || []).map(appLine).join('; '));
-  const na = NA_FIELDS.filter(x => st(x.k) === 'na').map(x => `${x.w}: ${x.na}`);
-  const wip = NA_FIELDS.filter(x => st(x.k) === 'wip' && !(x.k === 'restrictions' && (p.restr || []).length)).map(x => x.w);
+  const na = NA_FIELDS.filter(x => st(x.k) === 'na').map(x => `${t(x.w)}: ${t(x.na)}`);
+  const wip = NA_FIELDS.filter(x => st(x.k) === 'wip' && !(x.k === 'restrictions' && (p.restr || []).length)).map(x => t(x.w));
   return `<div class="rqprod"><b>${esc(p.name || p.title || '')}</b>${p.brand_full ? ` <span class="muted">${esc(p.brand_full)}</span>` : ''}
-    ${p.brand_name ? '' : ' <span class="muted">· бренд не указан</span>'}
+    ${p.brand_name ? '' : ` <span class="muted">· ${t('бренд не указан')}</span>`}
     <dl class="facts">${rows.join('')}</dl>
-    ${no.length ? `<div class="no"><b>Не на:</b> ${no.map(r => esc(rt(r))).join('; ')}</div>` : ''}
-    ${care.map(r => `<div class="careful">Осторожно: ${esc(rt(r))}</div>`).join('')}
+    ${no.length ? `<div class="no"><b>${t('Не на:')}</b> ${no.map(r => esc(rt(r))).join('; ')}</div>` : ''}
+    ${care.map(r => `<div class="careful">${t('Осторожно:')} ${esc(rt(r))}</div>`).join('')}
     ${na.length ? `<div class="muted small">${esc(na.join(' · '))}</div>` : ''}
-    ${wip.length ? `<div class="gaps"><b>Не заполнено:</b> ${esc(wip.join(', '))}</div>` : ''}</div>`;
+    ${wip.length ? `<div class="gaps"><b>${t('Не заполнено:')}</b> ${esc(wip.join(', '))}</div>` : ''}</div>`;
 }
 
 // ---------------------------------------------------------------- список (#/req)
 export async function showReqList($view) {
   dirty = () => false;
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let rows;
   try {
     const [r] = await Promise.all([ctx.all('requests', '*', q => q.order('created_at', { ascending: false })), loadItems()]);
@@ -200,25 +201,25 @@ export async function showReqList($view) {
   const pend = rows.filter(r => r.status === PENDING);
   const done = rows.filter(r => r.status !== PENDING).sort((a, b) => String(b.reviewed_at).localeCompare(String(a.reviewed_at)));
   const row = r => {
-    const t = target(r), fresh = r.author_id === ctx.uid && r.status !== PENDING && r.reviewed_at > seen;
+    const tg = target(r), fresh = r.author_id === ctx.uid && r.status !== PENDING && r.reviewed_at > seen;
     return `<li><a href="#/req/${r.id}">
-      <span class="name">${esc(r.kind)}${t ? ` · <span class="rqt">${esc(t.name)}</span>` : reqTitle(r) ? ` · <span class="rqt">${esc(reqTitle(r))}</span>` : ''}</span>
+      <span class="name">${esc(t(r.kind))}${tg ? ` · <span class="rqt">${esc(tg.name)}</span>` : reqTitle(r) ? ` · <span class="rqt">${esc(reqTitle(r))}</span>` : ''}</span>
       <span class="meta">${esc(who(r.author_id))} · ${ruDate(r.created_at)}${r.status !== PENDING
-        ? ` · <b class="rqs ${r.status === 'принято' ? 'yes' : 'no'}">${esc(r.status)}</b> ${ruDate(r.reviewed_at)}` : ''}${fresh ? ' · <b>новое</b>' : ''}</span>
+        ? ` · <b class="rqs ${r.status === 'принято' ? 'yes' : 'no'}">${esc(t(r.status))}</b> ${ruDate(r.reviewed_at)}` : ''}${fresh ? ` · <b>${t('новое')}</b>` : ''}</span>
       <span class="rqb">${esc(firstLine(r.body))}</span></a></li>`;
   };
   const sect = (h, list, empty) => `<h2>${h}${list.length ? ' · ' + list.length : ''}</h2>${list.length
     ? `<ul class="list rql">${list.map(row).join('')}</ul>` : `<p class="muted">${empty}</p>`}`;
   $view.innerHTML = `<div class="card rqpage">
-    <h1>Заявки</h1>
+    <h1>${t('Заявки')}</h1>
     <p class="muted rqhint">${isEditor()
-      ? 'Друзья предлагают новое средство, новый пункт регламента, новую процедуру, новый инструмент, правку общего. Новое — «Проверить и внести» в заявке: форма уже заполнена, заявка закроется сама. Правка и «другое» — записки: внесите правку сами (в карточке, «Применении», процедуре, перечне), потом поставьте решение.'
-      : 'Нет средства в базе, ошибка в пропорции, не хватает пункта регламента — напишите. Разбирают владелец и модераторы; ответ появится здесь.'}</p>
+      ? t('Друзья предлагают новое средство, новый пункт регламента, новую процедуру, новый инструмент, правку общего. Новое — «Проверить и внести» в заявке: форма уже заполнена, заявка закроется сама. Правка и «другое» — записки: внесите правку сами (в карточке, «Применении», процедуре, перечне), потом поставьте решение.')
+      : t('Нет средства в базе, ошибка в пропорции, не хватает пункта регламента — напишите. Разбирают владелец и модераторы; ответ появится здесь.')}</p>
     ${flash ? `<div class="okmsg">${esc(flash)}</div>` : ''}
-    <div class="actions"><a class="btn small" href="#/req/new">Новая заявка</a></div>
+    <div class="actions"><a class="btn small" href="#/req/new">${t('Новая заявка')}</a></div>
     ${isEditor()
-      ? sect('На рассмотрении', pend, 'Нет заявок на рассмотрении.') + sect('Разобранные', done, 'Пока ни одной.')
-      : sect('Мои — на рассмотрении', mine.filter(r => r.status === PENDING), 'Нет.') + sect('Мои — разобранные', mine.filter(r => r.status !== PENDING), 'Пока ни одной.')}
+      ? sect(t('На рассмотрении'), pend, t('Нет заявок на рассмотрении.')) + sect(t('Разобранные'), done, t('Пока ни одной.'))
+      : sect(t('Мои — на рассмотрении'), mine.filter(r => r.status === PENDING), t('Нет.')) + sect(t('Мои — разобранные'), mine.filter(r => r.status !== PENDING), t('Пока ни одной.'))}
   </div>`;
   flash = '';
   // список открыт — решения по своим заявкам увидены
@@ -230,52 +231,52 @@ export async function showReqList($view) {
 // ---------------------------------------------------------------- карточка (#/req/N)
 export async function showReqCard($view, id) {
   dirty = () => false;
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let r;
   try {
     await loadItems();
     const { data, error } = await ctx.sb.from('requests').select('*').eq('id', id).maybeSingle();
     if (error) throw error;
     r = data;
-  } catch (e) { $view.innerHTML = `<a class="back" href="#/req">← Заявки</a><div class="err">${esc(e.message)}</div>`; return; }
-  if (!r) { $view.innerHTML = `<a class="back" href="#/req">← Заявки</a><p>Заявки нет (отозвана или удалена).</p>`; return; }
-  const own = r.author_id === ctx.uid, t = target(r);
+  } catch (e) { $view.innerHTML = `<a class="back" href="#/req">${t('← Заявки')}</a><div class="err">${esc(e.message)}</div>`; return; }
+  if (!r) { $view.innerHTML = `<a class="back" href="#/req">${t('← Заявки')}</a><p>${t('Заявки нет (отозвана или удалена).')}</p>`; return; }
+  const own = r.author_id === ctx.uid, tg = target(r);
   let deciding = false, pending;
   const draw = (msg = '') => {
     dirty = () => false;
     pending = r.status === PENDING;
-    $view.innerHTML = `<a class="back" href="#/req">← Заявки</a>
+    $view.innerHTML = `<a class="back" href="#/req">${t('← Заявки')}</a>
     <div class="card rqcard">
-      <div class="muted">Заявка № ${r.id} · ${esc(who(r.author_id))} · ${ruDate(r.created_at)}</div>
-      <h1>${esc(r.kind)}</h1>
-      ${t ? `<div class="rqto">${esc(t.t)}: ${t.href ? `<a href="${t.href}">${esc(t.name)}</a>` : esc(t.name)}</div>` : ''}
+      <div class="muted">${t('Заявка № {n}', { n: r.id })} · ${esc(who(r.author_id))} · ${ruDate(r.created_at)}</div>
+      <h1>${esc(t(r.kind))}</h1>
+      ${tg ? `<div class="rqto">${esc(t(tg.t))}: ${tg.href ? `<a href="${tg.href}">${esc(tg.name)}</a>` : esc(tg.name)}</div>` : ''}
       ${newProd(r)}
-      ${isEditor() && pending && FORM[r.kind] ? `<div class="actions" style="margin-top:8px"><a class="btn small" href="${FORM[r.kind][1]}${r.id}">Проверить и внести</a></div>` : ''}
+      ${isEditor() && pending && FORM[r.kind] ? `<div class="actions" style="margin-top:8px"><a class="btn small" href="${FORM[r.kind][1]}${r.id}">${t('Проверить и внести')}</a></div>` : ''}
       <div class="rqbody">${esc(r.body)}</div>
-      <h2>Решение</h2>
-      ${pending ? '<p class="muted">На рассмотрении.</p>' : `<p><b class="rqs ${r.status === 'принято' ? 'yes' : 'no'}">${esc(r.status)}</b>
+      <h2>${t('Решение')}</h2>
+      ${pending ? `<p class="muted">${t('На рассмотрении.')}</p>` : `<p><b class="rqs ${r.status === 'принято' ? 'yes' : 'no'}">${esc(t(r.status))}</b>
         · ${esc(who(r.reviewed_by))} · ${ruDate(r.reviewed_at)}</p>
         ${r.review_comment ? `<div class="rqbody">${esc(r.review_comment)}</div>` : ''}`}
       ${isEditor() && (pending || deciding) ? decideHtml() : ''}
       <div class="actions">
-        ${own && pending ? `<a class="btn ghost small" href="${FORM[r.kind] ? FORM[r.kind][0] + '/' + r.id : '#/req/' + r.id + '/edit'}">Править</a>
-          <button type="button" class="btn ghost small" id="rq-del">Отозвать</button>` : ''}
-        ${isEditor() && !pending && !deciding ? '<button type="button" class="btn ghost small" id="rq-re">Изменить решение</button>' : ''}
-        ${isOwner() && !(own && pending) ? '<button type="button" class="btn ghost small danger" id="rq-kill">Удалить</button>' : ''}
+        ${own && pending ? `<a class="btn ghost small" href="${FORM[r.kind] ? FORM[r.kind][0] + '/' + r.id : '#/req/' + r.id + '/edit'}">${t('Править')}</a>
+          <button type="button" class="btn ghost small" id="rq-del">${t('Отозвать')}</button>` : ''}
+        ${isEditor() && !pending && !deciding ? `<button type="button" class="btn ghost small" id="rq-re">${t('Изменить решение')}</button>` : ''}
+        ${isOwner() && !(own && pending) ? `<button type="button" class="btn ghost small danger" id="rq-kill">${t('Удалить')}</button>` : ''}
       </div>
-      ${msg ? `<div class="${/не ушло/.test(msg) ? 'cwarn' : 'okmsg'}" id="rq-msg">${esc(msg)}</div>` : ''}
+      ${msg ? `<div class="${/не ушло|not sent/.test(msg) ? 'cwarn' : 'okmsg'}" id="rq-msg">${esc(msg)}</div>` : ''}
       <div class="err" id="rq-err"></div>
     </div>`;
     bind();
   };
   const decideHtml = () => `<form class="pedit cform" id="rq-dec" autocomplete="off">
-      <label for="rq-com">Ответ автору <span class="muted">— необязательно; при «отклонено» лучше написать почему</span></label>
+      <label for="rq-com">${t('Ответ автору')} <span class="muted">${t('— необязательно; при «отклонено» лучше написать почему')}</span></label>
       <textarea id="rq-com" rows="2">${esc(r.review_comment || '')}</textarea>
-      <div class="hint">${FORM[r.kind] && pending ? '«Проверить и внести» (выше) — внесёт и закроет заявку сама. «Отклонено» — если не вносим (дубль, не то).' : '«Принято» — когда правка уже внесена: в базу заявка сама ничего не пишет.'} Автору придёт письмо.</div>
+      <div class="hint">${FORM[r.kind] && pending ? t('«Проверить и внести» (выше) — внесёт и закроет заявку сама. «Отклонено» — если не вносим (дубль, не то).') : t('«Принято» — когда правка уже внесена: в базу заявка сама ничего не пишет.')} ${t('Автору придёт письмо.')}</div>
       <div class="actions">
-        <button class="btn small" type="button" data-st="принято">Принято</button>
-        <button class="btn ghost small" type="button" data-st="отклонено">Отклонено</button>
-        ${!pending ? '<button class="btn ghost small" type="button" data-st="на рассмотрении">Снова на рассмотрение</button><button class="link" type="button" id="rq-cancel">отмена</button>' : ''}
+        <button class="btn small" type="button" data-st="принято">${t('Принято')}</button>
+        <button class="btn ghost small" type="button" data-st="отклонено">${t('Отклонено')}</button>
+        ${!pending ? `<button class="btn ghost small" type="button" data-st="на рассмотрении">${t('Снова на рассмотрение')}</button><button class="link" type="button" id="rq-cancel">${t('отмена')}</button>` : ''}
       </div></form>`;
   const bind = () => {
     const $ = i => document.getElementById(i);
@@ -288,23 +289,23 @@ export async function showReqCard($view, id) {
         $('rq-dec').querySelectorAll('button').forEach(x => x.disabled = true);
         const { data, error } = await ctx.sb.from('requests').update({ status, review_comment: com }).eq('id', r.id).select().maybeSingle();
         if (error || !data) { $('rq-dec').querySelectorAll('button').forEach(x => x.disabled = false);
-          $('rq-err').textContent = 'Не сохранилось: ' + (error?.message || 'заявки нет или нет прав'); return; }
+          $('rq-err').textContent = t('Не сохранилось: {e}', { e: error?.message || t('заявки нет или нет прав') }); return; }
         r = data; deciding = false; dirty = () => false;
         recount();
         let msg = '';
-        if (status !== PENDING) { const n = await notify(ctx.sb, 'request_decided', { id: r.id }); msg = n.ok ? (n.sent ? 'Автору ушло письмо.' : '') : n.msg; }
+        if (status !== PENDING) { const n = await notify(ctx.sb, 'request_decided', { id: r.id }); msg = n.ok ? (n.sent ? t('Автору ушло письмо.') : '') : n.msg; }
         draw(msg);
       });
       if ($('rq-cancel')) $('rq-cancel').onclick = () => { deciding = false; draw(); };
     }
     if ($('rq-re')) $('rq-re').onclick = () => { deciding = true; draw(); $('rq-com')?.focus(); };
-    if ($('rq-del')) $('rq-del').onclick = () => del('Отозвать заявку? Она удалится совсем.', 'Заявка отозвана.');
-    if ($('rq-kill')) $('rq-kill').onclick = () => del(`Удалить заявку № ${r.id} совсем? Автор её больше не увидит.`, `Заявка № ${r.id} удалена.`);
+    if ($('rq-del')) $('rq-del').onclick = () => del(t('Отозвать заявку? Она удалится совсем.'), t('Заявка отозвана.'));
+    if ($('rq-kill')) $('rq-kill').onclick = () => del(t('Удалить заявку № {n} совсем? Автор её больше не увидит.', { n: r.id }), t('Заявка № {n} удалена.', { n: r.id }));
   };
   const del = async (q, done) => {
     if (!confirm(q)) return;
     const { data, error } = await ctx.sb.from('requests').delete().eq('id', r.id).select();
-    if (error || !data?.length) { document.getElementById('rq-err').textContent = 'Не удалилось: ' + (error?.message || 'заявку уже разобрали или нет прав'); return; }
+    if (error || !data?.length) { document.getElementById('rq-err').textContent = t('Не удалилось: {e}', { e: error?.message || t('заявку уже разобрали или нет прав') }); return; }
     flash = done; recount();
     ctx.go('#/req');
   };
@@ -315,7 +316,7 @@ export async function showReqCard($view, id) {
 // ---------------------------------------------------------------- новая / правка (#/req/new, #/req/N/edit)
 export async function showReqEdit($view, id) {
   dirty = () => false;
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let r = null;
   try {
     await loadItems();
@@ -324,9 +325,9 @@ export async function showReqEdit($view, id) {
       if (error) throw error;
       r = data;
     }
-  } catch (e) { $view.innerHTML = `<a class="back" href="#/req">← Заявки</a><div class="err">${esc(e.message)}</div>`; return; }
+  } catch (e) { $view.innerHTML = `<a class="back" href="#/req">${t('← Заявки')}</a><div class="err">${esc(e.message)}</div>`; return; }
   if (id && (!r || r.author_id !== ctx.uid || r.status !== PENDING)) {
-    $view.innerHTML = `<a class="back" href="#/req${r ? '/' + r.id : ''}">← Заявка</a><p>Править можно только свою заявку, пока она на рассмотрении.</p>`; return;
+    $view.innerHTML = `<a class="back" href="#/req${r ? '/' + r.id : ''}">${t('← Заявка')}</a><p>${t('Править можно только свою заявку, пока она на рассмотрении.')}</p>`; return;
   }
   if (FORM[r?.kind]) { ctx.go(FORM[r.kind][0] + '/' + r.id); return; }   // 0.36 / 0.39: та же форма, что у редактора
   const db = ctx.db();
@@ -340,34 +341,34 @@ export async function showReqEdit($view, id) {
       .map(p => `<option value="${esc(p.code)}"${p.code === cur ? ' selected' : ''}>${esc(p.code + ' ' + p.name)}</option>`).join('');
     if (tt === 'schedule_items') {
       const g = new Map();
-      for (const i of items.list) { const k = (i.kind === 'регулярный' ? '' : i.kind + ' · ') + i.stage; if (!g.has(k)) g.set(k, []); g.get(k).push(i); }
+      for (const i of items.list) { const k = (i.kind === 'регулярный' ? '' : t(i.kind) + ' · ') + i.stage; if (!g.has(k)) g.set(k, []); g.get(k).push(i); }
       return [...g].map(([k, l]) => `<optgroup label="${esc(k)}">${l.map(i =>
         `<option value="${esc(i.code)}"${i.code === cur ? ' selected' : ''}>${esc(i.code + ' · ' + itemText(i))}</option>`).join('')}</optgroup>`).join('');
     }
     return '';
   };
-  const pl = r?.payload || {};
+  const pay = r?.payload || {};
   if (!r && FORM[kind0]) { ctx.go(FORM[kind0][0]); return; }
-  $view.innerHTML = `<a class="back" href="${r ? '#/req/' + r.id : '#/req'}">← ${r ? 'Заявка' : 'Заявки'}</a>
+  $view.innerHTML = `<a class="back" href="${r ? '#/req/' + r.id : '#/req'}">${r ? t('← Заявка') : t('← Заявки')}</a>
     <form class="pedit" id="rq-form" autocomplete="off">
-      <h1>${r ? 'Заявка № ' + r.id : 'Новая заявка'}</h1>
-      <label for="rq-kind">Что предлагаете</label>
-      <select id="rq-kind">${KINDS.map(k => `<option${k === kind0 ? ' selected' : ''}>${k}</option>`).join('')}</select>
+      <h1>${r ? t('Заявка № {n}', { n: r.id }) : t('Новая заявка')}</h1>
+      <label for="rq-kind">${t('Что предлагаете')}</label>
+      <select id="rq-kind">${KINDS.map(k => `<option value="${k}"${k === kind0 ? ' selected' : ''}>${t(k)}</option>`).join('')}</select>
       <div id="rq-tbox">
-        <label for="rq-tt">К чему</label>
-        <select id="rq-tt">${TARGETS.map(([v, t]) => `<option value="${v}"${v === tt0 ? ' selected' : ''}>${t}</option>`).join('')}</select>
+        <label for="rq-tt">${t('К чему')}</label>
+        <select id="rq-tt">${TARGETS.map(([v, w]) => `<option value="${v}"${v === tt0 ? ' selected' : ''}>${t(w)}</option>`).join('')}</select>
         <div id="rq-cbox"><label for="rq-code" id="rq-clab"></label><select id="rq-code" class="full"></select></div>
       </div>
       <div id="rq-pbox">
-        <label for="rq-url">Ссылка <span class="muted">— паспорт, сайт производителя, видео; необязательно</span></label>
-        <input type="text" id="rq-url" value="${esc(pl.url || '')}" placeholder="https://…" inputmode="url">
+        <label for="rq-url">${t('Ссылка')} <span class="muted">${t('— паспорт, сайт производителя, видео; необязательно')}</span></label>
+        <input type="text" id="rq-url" value="${esc(pay.url || '')}" placeholder="https://…" inputmode="url">
       </div>
-      <label for="rq-body">Словами</label>
+      <label for="rq-body">${t('Словами')}</label>
       <textarea id="rq-body" rows="5">${esc(r?.body || '')}</textarea>
       <div class="hint" id="rq-hint"></div>
       <div class="actions">
-        <button class="btn small" type="submit" id="rq-save">${r ? 'Сохранить' : 'Отправить'}</button>
-        <a class="btn ghost small" href="${r ? '#/req/' + r.id : '#/req'}">Отмена</a>
+        <button class="btn small" type="submit" id="rq-save">${r ? t('Сохранить') : t('Отправить')}</button>
+        <a class="btn ghost small" href="${r ? '#/req/' + r.id : '#/req'}">${t('Отмена')}</a>
       </div>
       <div class="err" id="rq-err"></div>
     </form>`;
@@ -375,16 +376,17 @@ export async function showReqEdit($view, id) {
   const setCodes = () => {
     const tt = $('rq-tt').value;
     $('rq-cbox').hidden = !tt;
-    $('rq-clab').textContent = { products: 'Средство', procedures: 'Процедура', schedule_items: 'Пункт регламента' }[tt] || '';
+    const lab = { products: 'Средство', procedures: 'Процедура', schedule_items: 'Пункт регламента' }[tt];
+    $('rq-clab').textContent = lab ? t(lab) : '';
     const keep = $('rq-code').value;
-    $('rq-code').innerHTML = tt ? `<option value="">— выбрать</option>${opts(tt)}` : '';
+    $('rq-code').innerHTML = tt ? `<option value="">${t('— выбрать')}</option>${opts(tt)}` : '';
     if (keep && [...$('rq-code').options].some(o => o.value === keep)) $('rq-code').value = keep;
   };
   const layout = () => {
     const k = $('rq-kind').value;
     $('rq-tbox').hidden = k !== 'правка';
     $('rq-pbox').hidden = !!FORM[k];
-    $('rq-body').placeholder = PH[k];
+    $('rq-body').placeholder = t(PH[k]);
     $('rq-hint').textContent = '';
   };
   const val = () => {
@@ -409,22 +411,22 @@ export async function showReqEdit($view, id) {
   $('rq-form').onsubmit = async ev => {
     ev.preventDefault();
     const v = val();
-    const e = v.kind === 'правка' && v.target_table && !v.target_code ? 'Выберите, к чему правка (или «общее, без привязки»).'
-      : v.payload?.url && !/^https?:\/\/\S+$/i.test(v.payload.url) ? 'Ссылка — целиком, с https://'
-      : !v.body ? 'Напишите словами, что предлагаете.' : '';
+    const e = v.kind === 'правка' && v.target_table && !v.target_code ? t('Выберите, к чему правка (или «общее, без привязки»).')
+      : v.payload?.url && !/^https?:\/\/\S+$/i.test(v.payload.url) ? t('Ссылка — целиком, с https://')
+      : !v.body ? t('Напишите словами, что предлагаете.') : '';
     if (e) { $('rq-err').textContent = e; return; }
     if (r && !dirty()) { ctx.go('#/req/' + r.id); return; }
-    const $b = $('rq-save'); $b.disabled = true; $b.textContent = r ? 'Сохраняю…' : 'Отправляю…';
+    const $b = $('rq-save'); $b.disabled = true; $b.textContent = r ? t('Сохраняю…') : t('Отправляю…');
     const q = r ? ctx.sb.from('requests').update(v).eq('id', r.id) : ctx.sb.from('requests').insert(v);
     const { data, error } = await q.select().maybeSingle();
     if (error || !data) {
-      $b.disabled = false; $b.textContent = r ? 'Сохранить' : 'Отправить';
-      $('rq-err').textContent = 'Не сохранилось: ' + (error?.message || 'заявку уже разобрали — откройте заново');
+      $b.disabled = false; $b.textContent = r ? t('Сохранить') : t('Отправить');
+      $('rq-err').textContent = t('Не сохранилось: {e}', { e: error?.message || t('заявку уже разобрали — откройте заново') });
       return;
     }
     dirty = () => false;
     if (r) flash = '';
-    else { const n = await notify(ctx.sb, 'request_new', { id: data.id }); flash = 'Заявка отправлена. ' + (n.ok ? (n.sent ? 'Редакторам ушло письмо. ' : '') : n.msg + ' '); }
+    else { const n = await notify(ctx.sb, 'request_new', { id: data.id }); flash = t('Заявка отправлена.') + ' ' + (n.ok ? (n.sent ? t('Редакторам ушло письмо.') + ' ' : '') : n.msg + ' '); }
     recount();
     ctx.go('#/req/' + data.id);
   };
