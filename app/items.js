@@ -13,10 +13,12 @@
 //     Своя заявка на рассмотрении правится там же: #/items/propose/<№>;
 //   * редактор — «Проверить и внести» (#/items/new/<№>): форма заполнена из заявки; save_schedule_item
 //     с request_id — заявка сама «принято», у пункта — автор; автору — письмо.
+// 0.53 (двуязычность, шаг 4, часть 2): у редактора под примечанием — поле «EN» (38_texts_en.sql); сохраняется после
+//   save_schedule_item функцией save_texts_en. Правка только английского — save_schedule_item не зовётся.
 import { schedReset, label as itemLabel } from './sched.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
-import { t, pl, rz, rp, ra, rm, rs, rw, rf, ri, txh } from './i18n.js';   // 0.47; 0.51 — справочники
+import { t, pl, rz, rp, ra, rm, rs, rw, rf, ri, txh, enRow, enNo, enItem, enOrphan, saveTextsEn, enDone, enFail } from './i18n.js';   // 0.47; 0.51 — справочники; 0.53 — английское примечание
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -157,6 +159,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       zone_id: it?.zone_id || '', part_id: it?.part_id || '', action: it?.action || '', only_material_id: it?.only_material_id || '',
       m: it?.mandatory_from || 0, o: it?.optional_from || 0, s: it ? !!it.seasonal_mandatory : true,
       fns: it ? [...it.fns] : [], methods: it ? [...it.methods] : [], codes: it ? [...it.codes] : [], note: it?.note || '',
+      note_en: it?.note_en || '',
       body: propose && req ? req.body || '' : '',
     };
     if (pl) {                                                     // из заявки: то, что заполнил автор (чего уже нет в справочнике — пусто)
@@ -176,6 +179,10 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       fns: [...f.fns].sort(), methods: [...f.methods].sort(), codes: [...f.codes].sort() });
     const start = snap();
     dirty = () => snap() !== start;
+    // 0.53: английское примечание — у редактора и только если в базе есть 38 (note_en)
+    const hasEn = !propose && (it ? 'note_en' in it : d.items.some(i => 'note_en' in i));
+    const snapMain = () => JSON.stringify({ ...JSON.parse(snap()), note_en: 0 });
+    const startMain = snapMain();
     // 0.31.1: #/items/R012 — это сама форма; «Отмена» и «Сохранить» без правок ведут в список (раньше — на себя же)
     const backList = '#/items' + ((KINDS.find(k => k[1] === f.kind) || KINDS[0])[0] ? '/' + KINDS.find(k => k[1] === f.kind)[0] : '');
     const back = propose ? (req ? '#/req/' + req.id : '#/sched') : intake ? '#/req/' + req.id : backList;
@@ -225,6 +232,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
 
         <label for="i-note">${t('Примечание')}</label>
         <textarea id="i-note" rows="2">${esc(f.note)}</textarea>
+        ${propose ? '' : hasEn ? enRow('id="i-note-en"', f.note_en) : enNo()}
         ${propose ? `<label for="i-body">${t('Словами')} <span class="muted">${t('— обязательно: что делать и зачем, чего не хватает в регламенте')}</span></label>
           <textarea id="i-body" rows="3">${esc(f.body)}</textarea>` : ''}
 
@@ -320,6 +328,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
     $('i-act').oninput = e => { f.action = e.target.value; drawPrev(); };
     $('i-only').onchange = e => { f.only_material_id = e.target.value ? +e.target.value : ''; drawPrev(); };
     $('i-note').oninput = e => { f.note = e.target.value; fit(e.target); };
+    if (hasEn) { fit($('i-note-en')); $('i-note-en').oninput = e => { f.note_en = e.target.value; fit(e.target); }; }
     $('i-lv').onclick = e => {
       const b = e.target.closest('.seg button'); if (!b || b.disabled) return;
       const k = b.closest('.seg').dataset.k, v = +b.dataset.v;
@@ -343,8 +352,17 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       if (!f.action.trim()) { $err.textContent = t('Нет действия.'); return; }
 
       if (f.kind === 'регулярный' && !f.m && !f.o) { $err.textContent = t('Нужен хотя бы один уровень: ☐ или ◯.'); return; }
+      if (hasEn && enOrphan(f.note, f.note_en)) { $err.textContent = t('«{f}»: английский текст без русского — впишите русский или сотрите английский.', { f: t('Примечание') }); return; }
       if (!isNew && !dirty()) { location.hash = back; return; }
       $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
+      if (!isNew && hasEn && snapMain() === startMain) {          // правка только английского — save_schedule_item не зовётся
+        const r = await saveEn(it.code);
+        if (!r.ok) { $b.disabled = false; $b.textContent = t('Сохранить'); $err.textContent = r.msg; return; }
+        dirty = () => false;
+        data = null; schedReset();
+        flash = `${esc(it.code)} — ${t('сохранён')}.` + enDone(r.n);
+        ctx.go(backList); return;
+      }
       // место: не трогали (тот же этап, то же место) — прежний порядок; иначе «в начало» / «после» / в конец
       const keep = it && it.kind === f.kind && it.stage === f.stage.trim() && f.after === place0;
       const p = { kind: f.kind, stage: f.stage.trim(), sort: keep ? String(it.sort) : '', zone_id: f.zone_id || null, part_id: f.part_id || null,
@@ -364,6 +382,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
           ? t('В базе нет функции сохранения — запустить 11_schedule_items_edit.sql.') : error.message;
         return;
       }
+      const en = hasEn ? await saveEn(res.code) : { ok: true, n: 0 };   // сбой английского — основное уже легло: сказать
       dirty = () => false;
       data = null; schedReset();
       flash = `${esc(res.code)} — ${isNew ? t('добавлен; у всех он в «можно добавить»') : t('сохранён')}.` +
@@ -374,8 +393,15 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
           flash += ' ' + t('Внесён по заявке <a href="{h}">№ {n}</a> — она «принято»', { h: '#/req/' + req.id, n: req.id }) + `${n.ok && n.sent ? ', ' + t('автору ушло письмо') : ''}.${n.ok ? '' : ' ' + esc(n.msg)}`;
         } else flash += ' ' + t('В базе ещё нет 29_forms.sql — <a href="{h}">заявку № {n}</a> закройте руками.', { h: '#/req/' + req.id, n: req.id });
       }
+      flash += en.ok ? enDone(en.n) : ' ' + esc(enFail(en.msg));
       ctx.go(backList);
     };
+    // 0.53: примечание по-английски — после save_schedule_item (у нового id даёт база — ищем по коду)
+    async function saveEn(code) {
+      const { data: row, error } = await ctx.sb.from('schedule_items').select('id, note_en').eq('code', code).maybeSingle();
+      if (error || !row) return { ok: false, msg: error?.message || t('пункта нет') };
+      return saveTextsEn(ctx.sb, [enItem({ table: 'schedule_items', id: row.id }, row, { note_en: f.note.trim() ? f.note_en : null })]);
+    }
 
     // ---- заявка: та же форма целиком → requests.payload (v2); обязательны только «словами»
     async function sendRequest($err, $b) {

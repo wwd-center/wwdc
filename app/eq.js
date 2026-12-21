@@ -14,8 +14,10 @@
 // 0.42 (31_equipment_brands.sql, пользователь 20.12): бренд у инструмента — как у средства: из списка
 // производителей или новый, ОБЯЗАТЕЛЕН (безымянное — «NoName», «AliExpress», «Temu»); название — без бренда,
 // полное имя собирает база. Инструмент без бренда (до 31 или заведён формой процедуры) — «бренд не указан».
+// 0.53 (двуязычность, шаг 4, часть 2): у редактора под «Для чего» — поле «EN» (38_texts_en.sql, purpose_en);
+//   сохраняется после save_equipment функцией save_texts_en; правка только английского — save_equipment не зовётся.
 import { mountPrices } from './kb.js';
-import { t, txh, txs, txAll } from './i18n.js';   // 0.47; 0.52 — «для чего» по-английски
+import { t, txh, txs, txAll, enRow, enNo, enItem, enOrphan, saveTextsEn, enDone, enFail } from './i18n.js';   // 0.47; 0.52 — «для чего» по-английски; 0.53 — английское поле в форме
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
 import { mountPracticeRefs } from './practice.js';   // 0.44
@@ -350,12 +352,17 @@ export async function showEqEdit($v, id, opt = {}) {
     brand: b0 ? String(b0.id) : pl?.brand_name ? 'new' : '', newBrand: !b0 && pl?.brand_name ? pl.brand_name : '',
     name: title0, kind: e?.kind || pl?.kind || '', grp: e?.grp || pl?.grp || '',
     purpose: e?.purpose || pl?.purpose || '', url: e?.url || pl?.url || '',
+    purpose_en: e?.purpose_en || '',
     prods: e ? e.prods.map(p => p.id) : (pl?.products || []).filter(x => prodById.has(x)),
     body: propose && req ? req.body || '' : '',
   };
   const snap = () => JSON.stringify(f);
   const start = snap();
   dirty = () => snap() !== start;
+  // 0.53: «для чего» по-английски — у редактора и только если в базе есть 38 (purpose_en); после save_equipment — save_texts_en
+  const hasEn = !propose && (e ? 'purpose_en' in e : d.list.some(x => 'purpose_en' in x));
+  const snapMain = () => JSON.stringify({ ...f, purpose_en: 0 });
+  const startMain = snapMain();
   const back = req ? '#/req/' + req.id : e ? '#/eq/' + e.id : '#/eq';
   const grps = [...new Set([...d.grps, ...GRP_HINTS])];
 
@@ -386,6 +393,7 @@ export async function showEqEdit($v, id, opt = {}) {
       <datalist id="e-grps">${grps.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
       <label for="e-purpose">${t('Для чего')}</label>
       <textarea id="e-purpose" rows="2" placeholder="${esc(t('напр. нанесение воска; колёсные арки'))}">${esc(f.purpose)}</textarea>
+      ${propose ? '' : hasEn ? enRow('id="e-purpose-en"', f.purpose_en) : enNo()}
       <label for="e-url">${t('Ссылка')} <span class="muted">${t('— производитель или товар; необязательно')}</span></label>
       <input type="text" id="e-url" maxlength="500" value="${esc(f.url)}" inputmode="url">
       <label for="e-prod">${t('Со средствами')} <span class="muted">${t('— необязательно; напр. аппликатор CeriGlass — CarPro CeriGlass')}</span></label>
@@ -439,6 +447,7 @@ export async function showEqEdit($v, id, opt = {}) {
   $('e-nb').oninput = () => { f.newBrand = $('e-nb').value; showTwin(); };
   $('e-grp').oninput = () => { f.grp = $('e-grp').value; };
   $('e-purpose').oninput = () => { f.purpose = $('e-purpose').value; };
+  if (hasEn) $('e-purpose-en').oninput = () => { f.purpose_en = $('e-purpose-en').value; };
   $('e-url').oninput = () => { f.url = $('e-url').value; };
   if ($('e-body')) $('e-body').oninput = () => { f.body = $('e-body').value; };
 
@@ -456,7 +465,16 @@ export async function showEqEdit($v, id, opt = {}) {
     if (tw) { $err.innerHTML = t('Такой уже есть: {a} — откройте его.', { a: `<a href="#/eq/${tw.id}">${esc(tw.name)}</a>` }); return; }
     if (!okUrl(url)) { $err.textContent = t('Ссылка не похожа на адрес сайта.'); return; }
     if (propose) return sendRequest($err, $b, url);
+    if (hasEn && enOrphan(f.purpose, f.purpose_en)) { $err.textContent = t('«{f}»: английский текст без русского — впишите русский или сотрите английский.', { f: t('Для чего') }); return; }
     if (e && !dirty()) { ctx.go('#/eq/' + e.id); return; }
+    if (e && hasEn && snapMain() === startMain) {               // правка только английского — save_equipment не зовётся
+      $b.disabled = true; $err.textContent = '';
+      const r = await saveEn(e.id);
+      if (!r.ok) { $b.disabled = false; $err.textContent = r.msg; return; }
+      dirty = () => false;
+      flash = t('Сохранено.') + enDone(r.n);
+      ctx.go('#/eq/' + e.id); return;
+    }
     const p = { title: f.name.trim(), ...(f.brand === 'new' ? { brand: { name: f.newBrand.trim() } } : { brand_id: +f.brand }), kind: f.kind, grp: f.grp.trim(), purpose: f.purpose.trim(), url, products: f.prods };
     if (e) { p.id = e.id; p.updated_at = e.updated_at; }
     if (intake) { p.request_id = req.id; p.review_comment = $('e-com').value.trim(); }
@@ -469,16 +487,23 @@ export async function showEqEdit($v, id, opt = {}) {
         : /Нет названия/.test(error.message) ? t('В базе ещё старая функция сохранения — владельцу: запустить 31_equipment_brands.sql.') : error.message;
       return;
     }
+    const en = hasEn ? await saveEn(data.id) : { ok: true, n: 0 };   // сбой английского — основное уже легло: сказать
+    const enMsg = en.ok ? enDone(en.n) : ' ' + enFail(en.msg);
     dirty = () => false;
     await ctx.reload();                                  // процедуры — названия инструментов; список брендов — новый бренд
     if (intake) {
       const n = await notify(ctx.sb, 'request_decided', { id: req.id });
-      setReqFlash(t('«{n}» внесён — заявка «принято»', { n: data.name }) + (n.ok && n.sent ? t(', автору ушло письмо') : '') + '.' + (n.ok ? '' : ' ' + n.msg));
+      setReqFlash(t('«{n}» внесён — заявка «принято»', { n: data.name }) + (n.ok && n.sent ? t(', автору ушло письмо') : '') + '.' + (n.ok ? '' : ' ' + n.msg) + enMsg);
       ctx.go('#/req/' + req.id); return;
     }
-    flash = e ? t('Сохранено.') : t('«{n}» внесён.', { n: data.name });
+    flash = (e ? t('Сохранено.') : t('«{n}» внесён.', { n: data.name })) + enMsg;
     ctx.go('#/eq/' + data.id);
   };
+  async function saveEn(eid) {
+    const { data: row, error } = await ctx.sb.from('equipment').select('id, purpose_en').eq('id', eid).maybeSingle();
+    if (error || !row) return { ok: false, msg: error?.message || t('инструмента нет') };
+    return saveTextsEn(ctx.sb, [enItem({ table: 'equipment', id: eid }, row, { purpose_en: f.purpose.trim() ? f.purpose_en : null })]);
+  }
 
   // заявка: та же форма → requests.payload (v2); обязательны название, вид и «словами»
   async function sendRequest($err, $b, url) {

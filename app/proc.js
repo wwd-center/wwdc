@@ -13,13 +13,17 @@ import { procGaps, todoHtml, todoLine, procWhy } from './gaps.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
 import { mountPracticeRefs } from './practice.js';   // 0.44
-import { t, rz, rm, rf, rsurf, refAlt, txs, txh, txp, txAll } from './i18n.js';   // 0.48; 0.51 — справочники
+import { t, rz, rm, rf, rsurf, refAlt, txs, txh, txp, txAll, enRow, enNo, enItem, enOrphan, saveTextsEn, enDone, enFail } from './i18n.js';   // 0.48; 0.51 — справочники; 0.53 — английские поля
 // 0.39 (29_forms.sql, пользователь 20.12): ОДНА ФОРМА В ДВУХ РЕЖИМАХ, как у средства (0.36).
 //   * друг (и любой участник) — #/proc/propose: та же форма, обязательны название и «словами: зачем»;
 //     статуса и «по существу» нет; уходит ЗАЯВКОЙ «новая процедура» (payload v2 — форма целиком), письмо редакторам;
 //     своя заявка на рассмотрении правится там же: #/proc/propose/<№>;
 //   * редактор — «Проверить и внести» (#/proc/new/<№>): форма заполнена из заявки, статус «черновик»;
 //     save_procedure с request_id — заявка сама «принято», у процедуры — автор; автору — письмо.
+// 0.53 (двуязычность, шаг 4, часть 2): у редактора под названием, уточнением, «Нужно», временем, «Внимание» и каждым
+//   шагом — поле «EN» (38_texts_en.sql). Сохраняется после save_procedure функцией save_texts_en — только изменённое.
+//   Шаг в базе живёт на своём номере, поэтому английское шлётся по номерам после сохранения: шаг переехал (↑ ↓ ✕) —
+//   его английское едет с ним. Правка только английского — save_procedure не зовётся (дата, журнал не меняются).
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -230,8 +234,10 @@ export function showProcCard($view, db, code) {
   if (!p) { $view.innerHTML = `<a class="back" href="#/proc">${t('← Процедуры')}</a><p>${t('Процедуры «{c}» нет.', { c: esc(code) })}</p>`; return; }
   const i = db.list.indexOf(p), prev = i < 0 ? null : db.list[i - 1], next = i < 0 ? null : db.list[i + 1];
   const ed = isEditor();
+  setTimeout(() => { procFlash = ''; });               // 0.53: сообщение после сохранения — один раз
   $view.innerHTML = `
     <a class="back" href="#/proc">${t('← Процедуры')}</a>
+    ${procFlash ? `<div class="flash no-print">${esc(procFlash)}</div>` : ''}
     ${cardHtml(p, db)}
     ${ed ? todoHtml(procGaps(p), { title: 'Не готово:', links: true, why: procWhy(p), print: false }) : ''}
     <div class="actions no-print">
@@ -292,6 +298,7 @@ export function showProcAll($view, db) {
 // ---------------------------------------------------------------- правка (владелец и модераторы)
 // Права решает база (save_procedure проверяет роль сама); здесь — только что показывать.
 const ctx = { sb: null, role: '', uid: '', db: () => null, reload: async () => {}, go: h => { location.hash = h; } };
+let procFlash = '';                                  // 0.53: после сохранения — «По-английски изменено строк: N.»
 export function setProcCtx(c) { Object.assign(ctx, c); }
 const isEditor = () => ctx.role === 'владелец' || ctx.role === 'модератор';
 const isOwner = () => ctx.role === 'владелец';
@@ -335,6 +342,8 @@ export async function showProcEdit($view, db, code, opt = {}) {
     name: p?.name || '', status: p?.status || 'TBA', covers: p?.covers || '', needs: p?.needs || '',
     duration: p?.duration || '', attention: p?.attention || '',
     steps: p ? p.steps.map(s => s.body) : [], equipment: p ? p.equipment.map(e => e.name) : [],
+    name_en: p?.name_en || '', covers_en: p?.covers_en || '', needs_en: p?.needs_en || '', duration_en: p?.duration_en || '',
+    attention_en: p?.attention_en || '', stepsEn: p ? p.steps.map(s => s.body_en || '') : [],
     cov: p ? p.cov.map(c => c.function_code + '|' + c.surface_id) : [],     // «APC|12»
     substantive: false
   };
@@ -344,10 +353,19 @@ export async function showProcEdit($view, db, code, opt = {}) {
     Object.assign(f, { name: pl.name || '', covers: pl.covers || '', needs: pl.needs || '', duration: pl.duration || '',
       attention: pl.attention || '', steps: (pl.steps || []).filter(Boolean), equipment: pl.equipment || [],
       cov: (pl.cov || []).filter(k => { const [fn, sid] = String(k).split('|'); return db.fnCodes.includes(fn) && sids.has(+sid); }) });
+    f.stepsEn = f.steps.map(() => '');
   }
   const snap = () => JSON.stringify({ ...f, steps: f.steps.map(s => s.trim()).filter(Boolean), cov: [...f.cov].sort() });
   const start = snap();
   dirty = () => snap() !== start;
+  // 0.53: английские поля — у редактора и только если в базе есть 38 (столбцы _en)
+  const hasEn = !propose && (p ? 'name_en' in p : db.list.some(x => 'name_en' in x));
+  const EN_KEYS = ['name_en', 'covers_en', 'needs_en', 'duration_en', 'attention_en'];
+  const stepPairs = () => f.steps.map((s, i) => ({ ru: s.trim(), en: f.stepsEn[i] || '' })).filter(x => x.ru);
+  const snapMain = () => JSON.stringify({ ...f, ...Object.fromEntries(EN_KEYS.map(k => [k, 0])), stepsEn: 0,
+    steps: f.steps.map(s => s.trim()).filter(Boolean), cov: [...f.cov].sort() });
+  const startMain = snapMain();
+  const en = (id, k, o) => hasEn ? enRow(`id="${id}"`, f[k], o) : '';
   const back = req ? '#/req/' + req.id : isNew ? '#/proc' : '#/proc/' + p.code;
 
   $view.innerHTML = `
@@ -360,6 +378,7 @@ export async function showProcEdit($view, db, code, opt = {}) {
       ${intake ? `<div class="flash">${t('Заявка')} <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(ctx.db()?.who?.get(req.author_id) || '—')}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}<div class="muted small">${t('Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.')}</div></div>` : ''}
       <label for="f-name">${t('Название')}</label>
       <input type="text" id="f-name" value="${esc(f.name)}" required>
+      ${en('f-name-en', 'name_en', { area: false })}
       <div${propose ? ' hidden' : ''}><label for="f-status">${t('Статус')}</label>
       <select id="f-status">${STATUSES.map(s => `<option value="${esc(s)}"${s === f.status ? ' selected' : ''}>${esc(t(s))}</option>`).join('')}</select>
       <div class="hint">${t('TBA — текста нет; черновик — написано, руками не проверено; проверено — сделано по тексту, работает.')}</div></div>
@@ -367,16 +386,19 @@ export async function showProcEdit($view, db, code, opt = {}) {
       <div class="covauto" id="f-covauto"></div>
       <label for="f-covers">${t('Уточнение словами')} <span class="muted">${t('— необязательно; то, чего привязка не скажет («только сильно загрязнённые», «кроме перфорации»)')}</span></label>
       <textarea id="f-covers" rows="2">${esc(f.covers)}</textarea>
+      ${en('f-covers-en', 'covers_en')}
       <div class="hint" id="f-covdup" hidden>${t('Если текст только повторяет строки привязки (перенесён из AppSheet) — его можно стереть: на карточке он встаёт уточнением под ними.')}</div>
       <div class="two">
-        <div><label for="f-needs">${t('Нужно')}</label><textarea id="f-needs" rows="2">${esc(f.needs)}</textarea></div>
-        <div><label for="f-duration">${t('Время')}</label><input type="text" id="f-duration" value="${esc(f.duration)}" placeholder="${esc(t('40–60 мин'))}"></div>
+        <div><label for="f-needs">${t('Нужно')}</label><textarea id="f-needs" rows="2">${esc(f.needs)}</textarea>${en('f-needs-en', 'needs_en')}</div>
+        <div><label for="f-duration">${t('Время')}</label><input type="text" id="f-duration" value="${esc(f.duration)}" placeholder="${esc(t('40–60 мин'))}">${en('f-duration-en', 'duration_en', { area: false })}</div>
       </div>
       <label for="f-att" id="f-att-l"></label>
       <textarea id="f-att" rows="2">${esc(f.attention)}</textarea>
+      ${en('f-att-en', 'attention_en')}
       <div class="hint" id="f-att-h"></div>
 
       <h2>${t('Шаги')}</h2>
+      ${!propose && !hasEn ? enNo() : ''}
       <ol class="esteps" id="f-steps"></ol>
       <button class="btn ghost small" type="button" id="f-add">${t('+ шаг')}</button>
       <div class="hint">${t('Пустой шаг при сохранении выбрасывается. P07, P33 в тексте станут ссылками.')}</div>
@@ -423,6 +445,10 @@ export async function showProcEdit($view, db, code, opt = {}) {
   $('f-att').oninput = e => { f.attention = e.target.value; fit(e.target); };
   const subst = $('f-subst');
   if (subst) subst.onchange = () => { f.substantive = subst.checked; };
+  if (hasEn) for (const [id, k] of [['f-name-en', 'name_en'], ['f-covers-en', 'covers_en'], ['f-needs-en', 'needs_en'], ['f-duration-en', 'duration_en'], ['f-att-en', 'attention_en']]) {
+    const el = $(id); if (el.tagName === 'TEXTAREA') fit(el);
+    el.oninput = () => { f[k] = el.value; if (el.tagName === 'TEXTAREA') fit(el); };
+  }
 
   const wasTBA = p?.status === 'TBA';
   function att() {
@@ -442,26 +468,30 @@ export async function showProcEdit($view, db, code, opt = {}) {
   function drawSteps(focus) {
     $('f-steps').innerHTML = f.steps.map((s, i) => `
       <li data-i="${i}"><span class="sn">${i + 1}</span>
-        <textarea rows="1" data-i="${i}">${esc(s)}</textarea>
+        ${hasEn ? `<div><textarea rows="1" data-i="${i}">${esc(s)}</textarea>${enRow(`data-ie="${i}"`, f.stepsEn[i])}</div>` : `<textarea rows="1" data-i="${i}">${esc(s)}</textarea>`}
         <span class="sbtn">
           <button type="button" data-a="up" data-i="${i}" title="${esc(t('выше'))}"${i ? '' : ' disabled'}>↑</button>
           <button type="button" data-a="down" data-i="${i}" title="${esc(t('ниже'))}"${i < f.steps.length - 1 ? '' : ' disabled'}>↓</button>
           <button type="button" data-a="del" data-i="${i}" title="${esc(t('убрать шаг'))}">✕</button>
         </span></li>`).join('') || `<li class="muted none">${t('Шагов пока нет.')}</li>`;
-    $('f-steps').querySelectorAll('textarea').forEach(el => {
+    $('f-steps').querySelectorAll('textarea[data-i]').forEach(el => {
       fit(el);
       el.oninput = () => { f.steps[+el.dataset.i] = el.value; fit(el); };
+    });
+    $('f-steps').querySelectorAll('textarea[data-ie]').forEach(el => {
+      fit(el);
+      el.oninput = () => { f.stepsEn[+el.dataset.ie] = el.value; fit(el); };
     });
     if (focus != null) $('f-steps').querySelector(`textarea[data-i="${focus}"]`)?.focus();
   }
   $('f-steps').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    const i = +b.dataset.i, a = b.dataset.a, st = f.steps;
-    if (a === 'up' && i > 0) { [st[i - 1], st[i]] = [st[i], st[i - 1]]; drawSteps(i - 1); }
-    if (a === 'down' && i < st.length - 1) { [st[i + 1], st[i]] = [st[i], st[i + 1]]; drawSteps(i + 1); }
-    if (a === 'del' && (!st[i].trim() || confirm(t('Убрать шаг {n}?', { n: i + 1 })))) { st.splice(i, 1); drawSteps(); }
+    const i = +b.dataset.i, a = b.dataset.a, st = f.steps, se = f.stepsEn;   // английское шага едет вместе с ним
+    if (a === 'up' && i > 0) { [st[i - 1], st[i]] = [st[i], st[i - 1]]; [se[i - 1], se[i]] = [se[i], se[i - 1]]; drawSteps(i - 1); }
+    if (a === 'down' && i < st.length - 1) { [st[i + 1], st[i]] = [st[i], st[i + 1]]; [se[i + 1], se[i]] = [se[i], se[i + 1]]; drawSteps(i + 1); }
+    if (a === 'del' && ((!st[i].trim() && !String(se[i] || '').trim()) || confirm(t('Убрать шаг {n}?', { n: i + 1 })))) { st.splice(i, 1); se.splice(i, 1); drawSteps(); }
   };
-  $('f-add').onclick = () => { f.steps.push(''); drawSteps(f.steps.length - 1); };
+  $('f-add').onclick = () => { f.steps.push(''); f.stepsEn.push(''); drawSteps(f.steps.length - 1); };
   drawSteps();
 
   // оборудование
@@ -544,12 +574,22 @@ export async function showProcEdit($view, db, code, opt = {}) {
     if ($('f-eqin').value.trim()) addEq();                     // вписал, но не нажал «добавить»
     if (!f.name.trim()) { $err.textContent = t('Нет названия.'); return; }
     if (propose) return sendRequest($err, $b);
+    const e2 = enErr(); if (e2) { $err.textContent = e2; return; }
     if (!isNew && !dirty()) { location.hash = back; return; }  // ничего не менялось
     const label0 = $b.textContent;
     $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
+    if (!isNew && hasEn && snapMain() === startMain) {         // правка только английского — save_procedure не зовётся
+      const r = await saveEn(p.code);
+      if (!r.ok) { $b.disabled = false; $b.textContent = label0; $err.textContent = r.msg; return; }
+      dirty = () => false;
+      await ctx.reload();
+      procFlash = t('Сохранено.') + enDone(r.n);
+      ctx.go('#/proc/' + p.code); return;
+    }
     const payload = { ...f, steps: f.steps.map(s => s.trim()).filter(Boolean),
       coverage: f.cov.map(k => { const [fn, s] = k.split('|'); return { f: fn, s: +s }; }) };
-    delete payload.cov; delete payload.body;
+    delete payload.cov; delete payload.body; delete payload.stepsEn;
+    for (const k of EN_KEYS) delete payload[k];
     if (!isNew) { payload.id = p.id; payload.updated_at = p.updated_at; }
     if (intake) payload.request_id = req.id;
     const { data, error } = await ctx.sb.rpc('save_procedure', { p: payload });
@@ -559,6 +599,7 @@ export async function showProcEdit($view, db, code, opt = {}) {
         ? t('В базе нет функции сохранения — запустить 08_procedures_edit.sql.') : error.message;
       return;
     }
+    const en = hasEn ? await saveEn(data) : { ok: true, n: 0 };   // сбой английского — основное уже легло: сказать
     dirty = () => false;
     if (intake) {
       const { data: rq } = await ctx.sb.from('requests').select('status').eq('id', req.id).maybeSingle();
@@ -572,8 +613,30 @@ export async function showProcEdit($view, db, code, opt = {}) {
     const got = fresh?.byCode?.get(data)?.cov.map(c => c.function_code + '|' + c.surface_id).sort().join();
     if (got != null && got !== [...f.cov].sort().join())
       alert(t('Процедура сохранена, а привязка — нет: в базе ещё старая функция сохранения. Запустить 09_procedures_coverage_edit.sql и поправить привязку заново.'));
+    if (!en.ok) alert(enFail(en.msg)); else if (!intake) procFlash = enDone(en.n).trim();
     ctx.go(intake ? '#/req/' + req.id : '#/proc/' + data);   // из заявки — к заявке: там «внесена» и ссылка на процедуру
   };
+
+  // ---- 0.53: английское — проверка и запись после save_procedure (по коду: у новой id даёт база)
+  function enErr() {
+    if (!hasEn) return '';
+    const lab = { name: 'Название', covers: 'Уточнение словами', needs: 'Нужно', duration: 'Время', attention: f.status === 'TBA' ? 'Что заполнить' : 'Внимание' };
+    for (const k of Object.keys(lab)) if (enOrphan(f[k], f[k + '_en'])) return t('«{f}»: английский текст без русского — впишите русский или сотрите английский.', { f: t(lab[k]) });
+    const i = f.steps.findIndex((s, j) => enOrphan(s, f.stepsEn[j]));
+    return i >= 0 ? t('Шаг {n}: английский текст без русского — впишите русский или сотрите английский.', { n: i + 1 }) : '';
+  }
+  async function saveEn(code) {
+    const { data: pr, error } = await ctx.sb.from('procedures').select('id, name_en, covers_en, needs_en, duration_en, attention_en').eq('code', code).maybeSingle();
+    if (error || !pr) return { ok: false, msg: error?.message || t('процедуры нет') };
+    const { data: ss, error: e2 } = await ctx.sb.from('procedure_steps').select('step_no, body_en').eq('procedure_id', pr.id);
+    if (e2) return { ok: false, msg: e2.message };
+    const list = [enItem({ table: 'procedures', id: pr.id }, pr, Object.fromEntries(EN_KEYS.map(k => [k, f[k]])))];
+    stepPairs().forEach((x, i) => {
+      const row = (ss || []).find(s => s.step_no === i + 1);
+      if (row) list.push(enItem({ table: 'procedure_steps', procedure_id: pr.id, step_no: i + 1 }, row, { body_en: x.en }));
+    });
+    return saveTextsEn(ctx.sb, list);
+  }
 
   // ---- заявка: та же форма целиком → requests.payload (v2); обязательны название и «словами»
   async function sendRequest($err, $b) {

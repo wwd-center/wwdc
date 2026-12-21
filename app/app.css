@@ -920,3 +920,13 @@ ul.buyfind li { display: flex; justify-content: space-between; gap: 12px; paddin
 .nt { display: inline-block; font-size: 11px; font-style: normal; font-weight: normal; color: var(--muted); border: 1px solid currentColor;
   border-radius: 3px; padding: 0 4px; line-height: 1.35; vertical-align: 1px; white-space: nowrap; letter-spacing: 0; text-transform: none; }
 @media print { .nt { color: #555; border-color: #999; font-size: 8pt; } }
+
+/* 0.53: английское поле под русским (формы редакторов) */
+.pedit .enrow { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
+.pedit .enrow .entag { flex: none; font-size: 11px; line-height: 1.35; color: var(--muted); border: 1px solid #444; border-radius: 3px;
+  padding: 0 4px; margin-top: 12px; letter-spacing: .04em; }
+.pedit .enrow > textarea, .pedit .enrow > input { flex: 1 1 auto; min-width: 0; border-style: dashed; }
+.pedit .enrow > textarea { min-height: 44px; }
+.pedit .enrow > textarea:focus, .pedit .enrow > input:focus { border-style: solid; }
+.rrow .enrow { margin-top: 0; }
+.rrow .two .enrow { margin-top: 6px; }

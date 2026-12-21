@@ -19,11 +19,15 @@
 //     с request_id: заявка сама «принято», у средства — «по заявке №N · автор», автору — письмо;
 //   * «в процессе» — ещё пропорция производителя (у RTU — «не применимо» сама) и источник;
 //   * «проверено» руками больше не ставится — это сверка с производителем (checked_*), только показ.
+// 0.53 (двуязычность, шаг 4, часть 2): у редактора под описанием, способом, мерами, примечанием и словами ограничения —
+//   поле «EN» (38_texts_en.sql). Сохраняется после save_product функцией save_texts_en — только изменённое;
+//   новые строки ограничений находятся по виду, цели и словам. Правка только английского — save_product не зовётся
+//   (дата, журнал, «кто правил» у паспорта не меняются). Поле скрыто «в процессе» / «не применимо» — английское стирается.
 
 import { NA_FIELDS, fieldState, naOf, isRtu } from './gaps.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
-import { t, rz, rm, rf } from './i18n.js';   // 0.48; 0.51 — справочники
+import { t, rz, rm, rf, enRow, enNo, enItem, enOrphan, saveTextsEn, enDone, enFail } from './i18n.js';   // 0.48; 0.51 — справочники; 0.53 — английские поля
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -133,10 +137,11 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     maker_ratio: p?.maker_ratio || '', ph: phText(p),
     discontinued: !!p?.discontinued,
     description: p?.description || '', usage: p?.usage || '', safety: p?.safety || '', note: p?.note || '',
+    description_en: p?.description_en || '', usage_en: p?.usage_en || '', safety_en: p?.safety_en || '', note_en: p?.note_en || '',
     source: p?.source || pl.url || '',
     restr: (p?.restr || []).map(r => ({ id: r.id, kind: r.kind,
       t: r.surface_id ? 's:' + r.surface_id : r.material_id ? 'm:' + r.material_id : '',
-      max: r.max_strength ? String(r.max_strength) : '', note: r.note || '' })),
+      max: r.max_strength ? String(r.max_strength) : '', note: r.note || '', note_en: r.note_en || '' })),
     substantive: false,
     // 0.27: текст / в процессе / не применимо (gaps.js; «не применимо» — products.na, 22_not_applicable.sql)
     st: Object.fromEntries(NA_FIELDS.map(x => [x.k, p ? fieldState(p, x.k) : 'wip'])),
@@ -148,7 +153,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     dilutable: pl.dilutable ?? f.dilutable, maker_ratio: pl.maker_ratio || '', ph: pl.ph || '',
     discontinued: !!pl.discontinued, description: pl.description || '', usage: pl.usage || '', safety: pl.safety || '',
     note: pl.note || '', source: pl.source || '',
-    restr: (pl.restr || []).map(r => ({ id: null, kind: r.kind || 'нельзя', t: r.t || '', max: r.max || '', note: r.note || '' })),
+    restr: (pl.restr || []).map(r => ({ id: null, kind: r.kind || 'нельзя', t: r.t || '', max: r.max || '', note: r.note || '', note_en: '' })),
     st: { ...f.st, ...Object.fromEntries(Object.entries(pl.st || {}).filter(([k]) => NA_FIELDS.some(x => x.k === k))) },
     fns: Array.isArray(pl.functions) ? pl.functions : [],
     apps: (pl.apps || []).map((a, i) => ({ k: i + 1, fn: a.fn || '', zid: a.zid || '', sids: (a.sids || []).map(Number),
@@ -163,6 +168,13 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
   const snap = () => JSON.stringify({ ...f, codeTouched: 0, substantive: 0 });
   const start = snap();
   dirty = () => snap() !== start;
+  // 0.53: английские поля — у редактора и только если в базе есть 38 (столбцы _en)
+  const hasEn = !propose && (p ? 'description_en' in p : db.list.some(x => 'description_en' in x));
+  const EN_KEYS = ['description_en', 'usage_en', 'safety_en', 'note_en'];
+  const snapMain = () => JSON.stringify({ ...f, codeTouched: 0, substantive: 0, ...Object.fromEntries(EN_KEYS.map(k => [k, 0])),
+    restr: f.restr.map(r => ({ ...r, note_en: 0 })) });
+  const startMain = snapMain();
+  const en = (id, k, o) => hasEn ? enRow(`id="${id}"`, f[k], o) : '';
 
   // цели ограничений: материал «везде» и поверхности по зонам; архивные — только если уже стоят
   const used = new Set(f.restr.map(r => r.t));
@@ -243,13 +255,14 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
       </div>
 
       <h2>${t('Тексты')}</h2>
+      ${!propose && !hasEn ? enNo() : ''}
       ${stHead('description', 'Описание', 'f-desc')}
-      <div data-stbody="description"${f.st.description === 'text' ? '' : ' hidden'}><textarea id="f-desc" rows="2">${esc(f.description)}</textarea></div>
+      <div data-stbody="description"${f.st.description === 'text' ? '' : ' hidden'}><textarea id="f-desc" rows="2">${esc(f.description)}</textarea>${en('f-desc-en', 'description_en')}</div>
       ${stHead('usage', 'Способ применения', 'f-usage')}
-      <div data-stbody="usage"${f.st.usage === 'text' ? '' : ' hidden'}><textarea id="f-usage" rows="2">${esc(f.usage)}</textarea></div>
+      <div data-stbody="usage"${f.st.usage === 'text' ? '' : ' hidden'}><textarea id="f-usage" rows="2">${esc(f.usage)}</textarea>${en('f-usage-en', 'usage_en')}</div>
       ${stHead('safety', 'Меры безопасности / СИЗ', 'f-safety', 'текст производителя целиком')}
-      <div data-stbody="safety"${f.st.safety === 'text' ? '' : ' hidden'}><textarea id="f-safety" rows="2">${esc(f.safety)}</textarea></div>
-      <label for="f-note">${t('Примечание')} <span class="muted">${t('— общее, видно всем на карточке')}</span></label><textarea id="f-note" rows="1">${esc(f.note)}</textarea>
+      <div data-stbody="safety"${f.st.safety === 'text' ? '' : ' hidden'}><textarea id="f-safety" rows="2">${esc(f.safety)}</textarea>${en('f-safety-en', 'safety_en', { safety: true })}</div>
+      <label for="f-note">${t('Примечание')} <span class="muted">${t('— общее, видно всем на карточке')}</span></label><textarea id="f-note" rows="1">${esc(f.note)}</textarea>${en('f-note-en', 'note_en')}
       ${stHead('source', 'Источник', 'f-src', 'откуда сведения: сайт или паспорт производителя, ссылка')}
       <div data-stbody="source"${f.st.source === 'text' ? '' : ' hidden'}><input type="text" id="f-src" value="${esc(f.source)}" placeholder="${esc(t('https://… · паспорт производителя'))}"></div>
       ${p ? `<div class="hint">${p.checked_at ? `${t('Сверено с производителем {d}', { d: esc(ruDate(p.checked_at)) })}${p.checked_by ? ' · ' + esc(p.checked_by) : ''}${p.checked_url ? ` · <a href="${esc(p.checked_url)}" target="_blank" rel="noopener">${t('ссылка')}</a>` : ''}` : t('С производителем не сверено')} ${t('— сверку ставит отчёт сверки, не форма.')}</div>` : ''}
@@ -279,6 +292,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
   const bindText = (id, key) => { const el = $(id); if (el.tagName === 'TEXTAREA') fit(el); el.oninput = () => { f[key] = el.value; if (el.tagName === 'TEXTAREA') fit(el); }; };
   bindText('f-ratio', 'maker_ratio');
   bindText('f-desc', 'description'); bindText('f-usage', 'usage'); bindText('f-safety', 'safety'); bindText('f-note', 'note'); bindText('f-src', 'source');
+  if (hasEn) { bindText('f-desc-en', 'description_en'); bindText('f-usage-en', 'usage_en'); bindText('f-safety-en', 'safety_en'); bindText('f-note-en', 'note_en'); }
   function setSt(k, v) {
     f.st[k] = v;
     document.querySelectorAll(`#pf .seg.st[data-st="${k}"] button`).forEach(x => x.classList.toggle('on', x.dataset.v === v));
@@ -425,6 +439,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
           <input type="text" data-f="note" value="${esc(r.note)}" placeholder="${esc(r.t ? t('уточнение — необязательно (крайний случай…)') : t('словами — обязательно'))}">
           <span class="rmax">${t('не крепче 1:')}<input type="text" data-f="max" inputmode="numeric" value="${esc(r.max)}" placeholder="—" aria-label="${esc(t('не крепче 1:N'))}"></span>
         </div>
+        ${hasEn ? enRow('data-f="note_en"', r.note_en, { area: false }) : ''}
       </div>`).join('') : `<p class="muted">${t('Ограничений нет.')}</p>`;
     drawPrev();
   }
@@ -454,7 +469,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     drawPrev();
   };
   $('f-radd').onclick = () => {
-    f.restr.push({ id: null, kind: 'нельзя', t: '', max: '', note: '' });
+    f.restr.push({ id: null, kind: 'нельзя', t: '', max: '', note: '', note_en: '' });
     drawRestr();
     $('f-restr').querySelector('.rrow:last-child select')?.focus();
   };
@@ -534,10 +549,12 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
       : db.list.some(x => x !== p && lc(x.name) === lc(name)) ? t('«{n}» уже есть в базе.', { n: name })
       : ph.err ? ph.err
       : na.length && !hasNa ? t('«Не применимо» сохранится только после 22_not_applicable.sql — запустить его (или выбрать «в процессе»).')
-      : restrErr;
+      : restrErr
+      || enErr();
     if (err) { $err.textContent = err; return; }
     if (!isNew && !dirty()) { location.hash = back; return; }
     $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
+    if (!isNew && hasEn && snapMain() === startMain) return onlyEn();   // правка только английского — паспорт не трогается
     const payload = {
       title, form: f.form, dilutable: f.dilutable, maker_ratio: on('maker_ratio') ? f.maker_ratio : '',
       ph: ph.ph, ph_high: ph.ph_high, ph_neutral: ph.ph_neutral,
@@ -565,6 +582,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
           ? t('«Не применимо» у пропорции производителя и источника — после 26_entry.sql (SQL Editor, роль postgres).') : error.message;
       return;
     }
+    const en = hasEn ? await saveEn(data.id) : { ok: true, n: 0 };   // сбой английского — основное уже легло: сказать на карточке
     dirty = () => false;
     await ctx.reload();
     if (intake) {
@@ -573,8 +591,52 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
         flash = t('Внесено по заявке <a href="#/req/{id}">№ {id}</a> — она «принято»', { id: req.id }) + (n.ok && n.sent ? t(', автору ушло письмо') : '') + '.' + (n.ok ? '' : ' ' + esc(n.msg)) + ' ' + t('Теперь «Применение»: <a href="#/p/{c}/apps">заполнить</a>.', { c: data.code });
       } else flash = t('Внесено. В базе ещё нет 26_entry.sql — <a href="#/req/{id}">заявку № {id}</a> закройте руками.', { id: req.id });
     } else flash = isNew ? t('Внесено. Теперь «Применение» по зонам: <a href="#/p/{c}/apps">заполнить</a>.', { c: data.code }) : t('Сохранено.');
+    flash += en.ok ? enDone(en.n) : ' ' + esc(enFail(en.msg));
     ctx.go('#/p/' + data.code);
   };
+
+  // ---- 0.53: английское — проверка, запись после save_product, «только английское»
+  function enErr() {
+    if (!hasEn) return '';
+    const on = k => f.st[k] === 'text';
+    const lab = { description: 'Описание', usage: 'Способ применения', safety: 'Меры безопасности / СИЗ' };
+    for (const k of ['description', 'usage', 'safety']) if (on(k) && enOrphan(f[k], f[k + '_en'])) return t('«{f}»: английский текст без русского — впишите русский или сотрите английский.', { f: t(lab[k]) });
+    if (enOrphan(f.note, f.note_en)) return t('«{f}»: английский текст без русского — впишите русский или сотрите английский.', { f: t('Примечание') });
+    if (on('restrictions') && f.restr.some(r => enOrphan(r.note, r.note_en))) return t('Ограничение: английские слова без русских — впишите русские или сотрите английские.');
+    return '';
+  }
+  async function saveEn(pid) {
+    const on = k => f.st[k] === 'text';
+    const [a, b] = await Promise.all([
+      ctx.sb.from('products').select('id, description_en, usage_en, safety_en, note_en').eq('id', pid).maybeSingle(),
+      ctx.sb.from('restrictions').select('id, kind, surface_id, material_id, note, note_en').eq('product_id', pid)]);
+    if (a.error || b.error || !a.data) return { ok: false, msg: (a.error || b.error)?.message || t('средства нет') };
+    const list = [enItem({ table: 'products', id: pid }, a.data, {
+      description_en: on('description') ? f.description_en : null, usage_en: on('usage') ? f.usage_en : null,
+      safety_en: on('safety') ? f.safety_en : null, note_en: f.note_en })];
+    // ограничения: свои — по id; новые — по виду, цели и словам (id им дала база)
+    const rows = b.data || [], free = rows.filter(x => !f.restr.some(r => r.id === x.id));
+    for (const r of on('restrictions') ? f.restr.filter(r => r.t || r.note.trim()) : []) {
+      let row = r.id ? rows.find(x => x.id === r.id) : null;
+      if (!row) {
+        const [k, id] = r.t ? r.t.split(':') : ['', ''];
+        const i = free.findIndex(x => x.kind === r.kind && (x.surface_id ?? null) === (k === 's' ? +id : null)
+          && (x.material_id ?? null) === (k === 'm' ? +id : null) && String(x.note ?? '').trim() === r.note.trim());
+        if (i >= 0) row = free.splice(i, 1)[0];
+      }
+      if (row) list.push(enItem({ table: 'restrictions', id: row.id }, row, { note_en: r.note_en }));
+    }
+    return saveTextsEn(ctx.sb, list);
+  }
+  async function onlyEn() {
+    const $err = $('f-err'), $b = $('f-save');
+    const r = await saveEn(p.id);
+    if (!r.ok) { $b.disabled = false; $b.textContent = t('Сохранить'); $err.textContent = r.msg; return; }
+    dirty = () => false;
+    await ctx.reload();
+    flash = t('Сохранено.') + enDone(r.n);
+    ctx.go('#/p/' + p.code);
+  }
 
   const arch = $('f-arch');
   if (arch) arch.onclick = async () => {

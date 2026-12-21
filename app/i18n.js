@@ -17,6 +17,7 @@
 // 0.50 (шаг 2): «Клуб» — заявки (список, карточка, форма, решение), общий заказ, «Помощь», «Участники».
 //   Вид и статус заявки, «к чему», статус сбора, роль хранятся по-русски — на экране t(); у списков value = русское.
 //   «Помощь» — по абзацу на ключ. Тексты для мессенджера (приглашение, пароль) — на языке владельца.
+// 0.53 (шаг 4, часть 2): английские поля в формах редакторов — enRow / enItem / saveTextsEn (внизу файла).
 
 const EN = {
   // ---- общее
@@ -1766,6 +1767,23 @@ const EN = {
   ' (аккаунт на этот адрес уже был — пароль задан новый)': ' (an account with this address already existed — a new password is set)',
   'Имя не может быть пустым.': 'The name cannot be empty.',
   'нет прав': 'no rights',
+  // ---- 0.53: английские поля в формах
+  'TBA': 'TBA',                                       // статус процедуры — то же слово (было без ключа)
+  'по-английски': 'in English',
+  'по-английски (пусто — «not translated»)': 'in English (empty — “not translated”)',
+  'по-английски — текст производителя (этикетка / SDS), не перевод': 'in English — the manufacturer’s text (label / SDS), not a translation',
+  'Английские поля появятся после 38_texts_en.sql (SQL Editor, роль postgres).': 'English fields will appear after 38_texts_en.sql (SQL Editor, role postgres).',
+  'в базе нет функции save_texts_en — владельцу: запустить 38_texts_en.sql': 'the database has no save_texts_en function — owner: run 38_texts_en.sql',
+  'По-английски изменено строк: {n}.': 'English: rows changed — {n}.',
+  'Основное сохранено, а английское — нет: {e}. Откройте правку и впишите английское ещё раз.': 'The main part is saved, the English is not: {e}. Open the edit form and enter the English again.',
+  '«{f}»: английский текст без русского — впишите русский или сотрите английский.': '“{f}”: English text without Russian — enter the Russian or clear the English.',
+  'Ограничение: английские слова без русских — впишите русские или сотрите английские.': 'Restriction: English words without Russian — enter the Russian or clear the English.',
+  '{w}: английский текст без русского — впишите русский или сотрите английский.': '{w}: English text without Russian — enter the Russian or clear the English.',
+  'Шаг {n}: английский текст без русского — впишите русский или сотрите английский.': 'Step {n}: English text without Russian — enter the Russian or clear the English.',
+  'средства нет': 'no such product',
+  'процедуры нет': 'no such procedure',
+  'пункта нет': 'no such item',
+  'инструмента нет': 'no such tool',
 };
 
 let cur = 'ru';
@@ -1872,3 +1890,34 @@ export function txp(o, k) {
 }
 // для поиска — оба языка
 export const txAll = (o, ...ks) => ks.flatMap(k => [o?.[k], o?.[k + '_en']]).filter(Boolean);
+
+// 0.53 (шаг 4, часть 2): английские поля в формах редакторов — под русским, «EN» слева. Сохраняются отдельно,
+// после основного сохранения, функцией базы save_texts_en (38): только *_en, только изменённое; русское не трогает.
+// Пусто — «нет перевода» (на английском экране русский с пометкой). Без 38 (столбцов _en нет) полей нет — подсказка.
+// Друг (заявки) английских полей не видит: переводы вписывают владелец и модераторы.
+export function enRow(attrs, val, { area = true, safety = false } = {}) {
+  const ph = escH(safety ? t('по-английски — текст производителя (этикетка / SDS), не перевод') : t('по-английски (пусто — «not translated»)'));
+  const a = `${attrs} class="en" lang="en" aria-label="${escH(t('по-английски'))}" placeholder="${ph}"`;
+  return `<div class="enrow"><span class="entag" aria-hidden="true">EN</span>${area
+    ? `<textarea ${a} rows="1">${escH(val)}</textarea>` : `<input type="text" ${a} value="${escH(val)}">`}</div>`;
+}
+export const enNo = () => `<div class="hint">${t('Английские поля появятся после 38_texts_en.sql (SQL Editor, роль postgres).')}</div>`;
+const enV = v => String(v ?? '').trim() || null;
+// строка для save_texts_en: только поля, которые отличаются от того, что в базе; ничего не отличается — null
+export function enItem(key, cur, want) {
+  const values = {};
+  for (const [k, v] of Object.entries(want)) if (enV(v) !== enV(cur?.[k])) values[k] = enV(v);
+  return Object.keys(values).length ? { ...key, values } : null;
+}
+// английское без русского — ошибка формы (русский текст главный)
+export const enOrphan = (ru, en) => !String(ru ?? '').trim() && !!String(en ?? '').trim();
+export async function saveTextsEn(sb, list) {
+  list = list.filter(Boolean);
+  if (!list.length) return { ok: true, n: 0 };
+  const { data, error } = await sb.rpc('save_texts_en', { p: list });
+  if (error) return { ok: false, msg: /save_texts_en/.test(error.message) && /does not exist|schema cache|Could not find/i.test(error.message)
+    ? t('в базе нет функции save_texts_en — владельцу: запустить 38_texts_en.sql') : error.message };
+  return { ok: true, n: data || 0 };
+}
+export const enDone = n => n ? ' ' + t('По-английски изменено строк: {n}.', { n }) : '';
+export const enFail = msg => t('Основное сохранено, а английское — нет: {e}. Откройте правку и впишите английское ещё раз.', { e: msg });

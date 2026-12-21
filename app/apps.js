@@ -21,12 +21,15 @@
 //   строка сверки (checked_*, только показ). Источник — текст / в процессе / без источника (source_none).
 //   В заявке «новое средство» друг может дать «где и как» (функция, зона, материалы, пропорция) —
 //   «взять строки из заявки» ставит их в форму (роль «основной», острота пустая — решает редактор).
+// 0.53 (двуязычность, шаг 4, часть 2): под «пропорцией словами», «начинать с» и комментарием — поля «EN» (38_texts_en.sql).
+//   Сохраняются после save_applications функцией save_texts_en: строка базы — по функции × поверхности (на месте одна).
+//   Правка только английского — save_applications не зовётся. «Копия» строки берёт и английское; образец и заявка — нет.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 import { STR_MARK, STR_NAME } from './strength.js';
-import { t, rz, rm, rf, rsurf } from './i18n.js';   // 0.48; 0.51 — справочники
+import { t, rz, rm, rf, rsurf, enRow, enNo, enItem, enOrphan, saveTextsEn, enDone, enFail } from './i18n.js';   // 0.48; 0.51 — справочники; 0.53 — английские поля
 const ROLES = ['основной', 'допустимый'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
 const MIXED = Symbol('разное');
@@ -95,12 +98,13 @@ export function showAppsEdit($view, code) {
     const a = a0.base ? { ...a0, ...a0.base } : a0;           // 0.25: правим базу, а не свою пропорцию
     const zid = a.surface?.zone?.id ?? 0;
     const key = [zid, a.function_code, a.role, a.strength ?? '', a.is_rtu, a.ratio_weak ?? '', a.ratio_strong ?? '',
-      a.ratio_note ?? '', a.start_hint ?? '', a.comment ?? ''].join('|');
+      a.ratio_note ?? '', a.start_hint ?? '', a.comment ?? '', a.ratio_note_en ?? '', a.start_hint_en ?? '', a.comment_en ?? ''].join('|');
     let g = byKey.get(key);
     if (!g) {
       g = { k: ++seq, zid, fn: a.function_code, role: a.role, str: a.strength ? String(a.strength) : '',
         rtu: !!a.is_rtu, w: a.ratio_weak != null ? String(a.ratio_weak) : '', s: a.ratio_strong != null ? String(a.ratio_strong) : '',
         note: a.ratio_note || '', start: a.start_hint || '', comment: a.comment || '',
+        noteEn: a.ratio_note_en || '', startEn: a.start_hint_en || '', commentEn: a.comment_en || '',
         src: a.source || '', sn: !!a.source_none, chk: a.checked_at || '', chkAll: !!a.checked_at, surf: new Map() };
       byKey.set(key, g); groups.push(g);
     } else {
@@ -118,6 +122,10 @@ export function showAppsEdit($view, code) {
   const snap = () => JSON.stringify(f.groups.map(snapG).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
   const start = snap();
   dirty = () => snap() !== start;
+  // 0.53: английские поля — если в базе есть 38 (столбцы _en)
+  const hasEn = 'description_en' in p;
+  const snapMain = () => JSON.stringify(f.groups.map(g => ({ ...snapG(g), noteEn: 0, startEn: 0, commentEn: 0 })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const startMain = snapMain();
   const known = p.apps.map(a => ({ id: a.id, updated_at: a.updated_at }));
   const anyApp = db.list.flatMap(x => x.apps)[0];
   const no19 = !!anyApp && !('strength' in anyApp);           // база без 19_strength.sql: острота не сохранится
@@ -130,7 +138,7 @@ export function showAppsEdit($view, code) {
     ? { ...from, k: ++seq, surf: new Map([...from.surf.keys()].map(sid => [sid, null])),
         src: from.src === MIXED ? '' : from.src, sn: from.sn === MIXED ? false : from.sn, chk: '', chkAll: false }
     : { k: ++seq, zid, fn: mainFn, role: 'основной', str: '', rtu: isRtuProd, w: '', s: '', note: '', start: '', comment: '',
-        src: '', sn: false, chk: '', chkAll: false, surf: new Map() };
+        noteEn: '', startEn: '', commentEn: '', src: '', sn: false, chk: '', chkAll: false, surf: new Map() };
 
   const usedZones = () => [...new Set(f.groups.map(g => g.zid))].sort((a, b) => zoneRank(a) - zoneRank(b));
   const allZones = [...new Set(db.surfaces.filter(s => !s.archived && s.zone).map(s => s.zone.id))].sort((a, b) => zoneRank(a) - zoneRank(b));
@@ -140,6 +148,7 @@ export function showAppsEdit($view, code) {
     <form class="pedit appsedit" id="af" autocomplete="off">
       <div class="pcodebig">${esc(p.name)} <span class="muted">${t('· Применение')}</span></div>
       <div class="hint">${t('Строка — функция, роль и пропорция; галочки — материалы зоны, где так. Разные пропорции на разных материалах — разные строки («копия»).\n        На одном месте (функция × материал зоны) — одна строка. Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.\n        Острота — сравнение с другими средствами на этом месте: {m1} мягко, {m2} сильнее, {m3} жёстко — крайний случай («сначала смотри составы без ограничений»); пусто — не оценено. По ней строится лестница в чек-листе.', { m1: STR_MARK[1], m2: STR_MARK[2], m3: STR_MARK[3] })}</div>
+      ${hasEn ? '' : enNo()}
       ${no19 ? `<div class="cwarn">${t('В базе ещё нет остроты — сначала запустить 19_strength.sql, потом править.')}</div>` : ''}
       <div id="a-req"></div>
       <details class="tmpl" id="a-tmpl"${p.apps.length ? '' : ' open'}>
@@ -207,10 +216,14 @@ export function showAppsEdit($view, code) {
         <span class="aprev" data-prev>${esc(ratioPreview(g))}</span>
       </div>
       <input type="text" data-f="note" value="${esc(g.note)}" placeholder="${esc(t('пропорция словами — если в числа не укладывается (1:20 → 1:15 → 1:10 → 1:5); на карточке — вместо чисел'))}">
-      <div class="two">
+      ${hasEn ? enRow('data-f="noteEn"', g.noteEn, { area: false }) : ''}
+      ${hasEn ? `<div class="two">
+        <div><input type="text" data-f="start" value="${esc(g.start)}" placeholder="${esc(t('начинать с (1:30, при сильной грязи крепче)'))}">${enRow('data-f="startEn"', g.startEn, { area: false })}</div>
+        <div><input type="text" data-f="comment" value="${esc(g.comment)}" placeholder="${esc(t('комментарий'))}">${enRow('data-f="commentEn"', g.commentEn, { area: false })}</div>
+      </div>` : `<div class="two">
         <input type="text" data-f="start" value="${esc(g.start)}" placeholder="${esc(t('начинать с (1:30, при сильной грязи крепче)'))}">
         <input type="text" data-f="comment" value="${esc(g.comment)}" placeholder="${esc(t('комментарий'))}">
-      </div>
+      </div>`}
       <details class="more"><summary>${t('источник — {s}', { s: esc(srcSum(g)) })}</summary>
         <span class="seg" data-srcst>${[['text', 'текст'], ['wip', 'в процессе'], ['none', 'без источника']].map(([v, w]) =>
           `<button type="button" data-srcst="${v}" class="${srcSt(g) === v ? 'on' : ''}">${t(w)}</button>`).join('')}</span>
@@ -293,7 +306,7 @@ export function showAppsEdit($view, code) {
   };
   $('a-zones').oninput = e => {
     const g = G(e.target); const k = e.target.dataset.f; if (!g || !k) return;
-    if (['w', 's', 'note', 'start', 'comment', 'src'].includes(k)) g[k] = e.target.value;
+    if (['w', 's', 'note', 'start', 'comment', 'src', 'noteEn', 'startEn', 'commentEn'].includes(k)) g[k] = e.target.value;
     if (k === 'w' || k === 's' || k === 'note') {
       e.target.closest('.arow').querySelector('[data-prev]').textContent = ratioPreview(g);
       clearTimeout(g.t); g.t = setTimeout(() => redrawRow(g), 600);   // предупреждения «не крепче» — после паузы
@@ -354,7 +367,7 @@ export function showAppsEdit($view, code) {
       const fromRtu = !isRtuProd && tg.rtu;
       const g = { k: ++seq, zid: tg.zid, fn: tFn, role: tg.role, str: '', rtu,
         w: rtu || fromRtu || tg.w == null ? '' : String(tg.w), s: rtu || fromRtu || tg.s == null ? '' : String(tg.s),
-        note: rtu || fromRtu ? '' : tg.note, start: '', comment: '', src: '', sn: false, chk: '', chkAll: false, surf: new Map(sids.map(sid => [sid, null])) };
+        note: rtu || fromRtu ? '' : tg.note, start: '', comment: '', noteEn: '', startEn: '', commentEn: '', src: '', sn: false, chk: '', chkAll: false, surf: new Map(sids.map(sid => [sid, null])) };
       f.groups.push(g); sids.forEach(sid => taken.add(sid)); n++;
     }
     f.groups.sort(ord); draw();
@@ -389,7 +402,7 @@ export function showAppsEdit($view, code) {
         const zid = surfById.get(sids[0]).zone.id;
         f.groups.push({ k: ++seq, zid, fn: x.fn, role: 'основной', str: '', rtu: isRtuProd || !!x.rtu,
           w: isRtuProd || x.rtu ? '' : String(x.w ?? ''), s: isRtuProd || x.rtu ? '' : String(x.s ?? ''), note: x.note || '',
-          start: '', comment: '', src: '', sn: false, chk: '', chkAll: false, surf: new Map(sids.map(sid => [sid, null])) });
+          start: '', comment: '', noteEn: '', startEn: '', commentEn: '', src: '', sn: false, chk: '', chkAll: false, surf: new Map(sids.map(sid => [sid, null])) });
         n++;
       }
       f.groups.sort(ord); draw();
@@ -416,8 +429,21 @@ export function showAppsEdit($view, code) {
     }
     if (!err && dupes().size) err = t('Одно и то же место в двух строках — см. красное.');
     if (!err && no19) err = t('В базе ещё нет остроты — запустить 19_strength.sql.');
+    if (!err && hasEn) for (const g of gs) {
+      if (enOrphan(g.note, g.noteEn) || enOrphan(g.start, g.startEn) || enOrphan(g.comment, g.commentEn)) {
+        err = t('{w}: английский текст без русского — впишите русский или сотрите английский.', { w: `${g.fn} · ${rz(zoneName(g.zid))}` }); break; }
+    }
     if (err) { $err.textContent = err; return; }
     if (!dirty()) { location.hash = back; return; }
+    if (hasEn && snapMain() === startMain) {                    // правка только английского — save_applications не зовётся
+      $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
+      const r = await saveEn(gs);
+      if (!r.ok) { $b.disabled = false; $b.textContent = t('Сохранить'); $err.textContent = r.msg; return; }
+      dirty = () => false;
+      await ctx.reload();
+      ctx.flash(t('«Применение» сохранено') + '.' + enDone(r.n));
+      ctx.go(back); return;
+    }
 
     // группы → строки базы; материал, переехавший в другую строку, сохраняет свою запись
     const rows = [];
@@ -450,12 +476,25 @@ export function showAppsEdit($view, code) {
         : /strength|«вместо» бывает|у «замены»/i.test(error.message) ? t('В базе ещё нет остроты — запустить 19_strength.sql.') : error.message;
       return;
     }
+    const en = hasEn ? await saveEn(gs) : { ok: true, n: 0 };   // сбой английского — основное уже легло: сказать
     dirty = () => false;
     await ctx.reload();
     const bits = [data.added ? t('добавлено {n}', { n: data.added }) : '', data.changed ? t('изменено {n}', { n: data.changed }) : '', data.removed ? t('убрано {n}', { n: data.removed }) : '']
       .filter(Boolean).join(', ');
-    ctx.flash(`${t('«Применение» сохранено')}${bits ? ': ' + bits : ''}${data.codes?.length ? ` (${data.codes.join(', ')})` : ''}.`);
+    ctx.flash(`${t('«Применение» сохранено')}${bits ? ': ' + bits : ''}${data.codes?.length ? ` (${data.codes.join(', ')})` : ''}.` + (en.ok ? enDone(en.n) : ' ' + esc(enFail(en.msg))));
     ctx.go(back);
   };
+  // 0.53: английское — после save_applications; строка базы — по функции × поверхности
+  async function saveEn(gs) {
+    const { data: rows, error } = await ctx.sb.from('applications')
+      .select('id, function_code, surface_id, ratio_note_en, start_hint_en, comment_en').eq('product_id', p.id);
+    if (error) return { ok: false, msg: error.message };
+    const list = [];
+    for (const g of gs) for (const sid of g.surf.keys()) {
+      const row = rows.find(x => x.function_code === g.fn && x.surface_id === sid);
+      if (row) list.push(enItem({ table: 'applications', id: row.id }, row, { ratio_note_en: g.noteEn, start_hint_en: g.startEn, comment_en: g.commentEn }));
+    }
+    return saveTextsEn(ctx.sb, list);
+  }
   window.scrollTo(0, 0);
 }
