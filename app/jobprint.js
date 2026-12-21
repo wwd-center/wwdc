@@ -7,6 +7,7 @@
 // лестницы (0.21 — по остроте строк «Применения»), «нельзя». Режим наряда — jobs.print_mode (выбор на странице печати сохраняется в наряд),
 // пусто — личный по умолчанию member_settings.print_mode.
 import { LEVEL_NAME, wkend, label } from './sched.js';
+import { t } from './i18n.js';   // 0.47
 import { makeTools } from './jobtools.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -15,7 +16,7 @@ const atNoon = s => new Date(s + 'T12:00:00');
 const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const ruDate = s => atNoon(s).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const dm = s => atNoon(s).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
-const wdDate = s => WD[atNoon(s).getDay()] + ' ' + ruDate(s);
+const wdDate = s => t(WD[atNoon(s).getDay()]) + ' ' + ruDate(s);
 const weekOf = s => { const d = atNoon(s); return new Date(d.getTime() - ((d.getDay() + 5) % 7) * DAY); };
 const today = () => new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const MARK = { 'обязательно': '<i class="mk-m"></i>', 'по необходимости': '<i class="mk-o"></i>' };
@@ -48,12 +49,12 @@ async function vifUrl(name) {
 // ---------------------------------------------------------------- печать наряда
 let opts = { vif: true };                   // «лист осмотра» — держится за вход
 export async function showJobPrint($view, id) {
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   const sb = ctx.sb;
   const jr = await sb.from('jobs').select('*').eq('id', +id).maybeSingle();
-  if (jr.error) { $view.innerHTML = `<div class="notice"><h2>Наряд не загрузился</h2><p class="muted">${esc(jr.error.message)}</p></div>`; return; }
+  if (jr.error) { $view.innerHTML = `<div class="notice"><h2>${t('Наряд не загрузился')}</h2><p class="muted">${esc(jr.error.message)}</p></div>`; return; }
   const j = jr.data;
-  if (!j) { $view.innerHTML = `<a class="back" href="#/jobs">← Наряды</a><p>Такого наряда нет (удалён?).</p>`; return; }
+  if (!j) { $view.innerHTML = `<a class="back" href="#/jobs">${t('← Наряды')}</a><p>${t('Такого наряда нет (удалён?).')}</p>`; return; }
   let cr, ir, wr, codes, insp, siRows, mats, zones, pmRows, carMats, ms;
   try {
     [cr, ir, wr, codes, insp, siRows, mats, zones, pmRows, carMats, ms] = await Promise.all([
@@ -66,8 +67,8 @@ export async function showJobPrint($view, id) {
       ctx.all('car_interior_materials', 'material_id', q => q.eq('car_id', j.car_id)),
       sb.from('member_settings').select('print_mode').maybeSingle(),
     ]);
-  } catch (e) { $view.innerHTML = `<div class="notice"><h2>Не загрузилось</h2><p class="muted">${esc(e.message || e)}</p></div>`; return; }
-  for (const r of [cr, ir]) if (r.error) { $view.innerHTML = `<div class="notice"><h2>Не загрузилось</h2><p class="muted">${esc(r.error.message)}</p></div>`; return; }
+  } catch (e) { $view.innerHTML = `<div class="notice"><h2>${t('Не загрузилось')}</h2><p class="muted">${esc(e.message || e)}</p></div>`; return; }
+  for (const r of [cr, ir]) if (r.error) { $view.innerHTML = `<div class="notice"><h2>${t('Не загрузилось')}</h2><p class="muted">${esc(r.error.message)}</p></div>`; return; }
   const c = cr.data, items = ir.data;
   const I = new Map(insp.map(x => [x.code, x.meaning]));
   const M = new Map(mats.map(x => [x.id, x.name]));
@@ -98,8 +99,8 @@ export async function showJobPrint($view, id) {
 
   const v = vifFor(c.body_type);
   const head = `${esc(wdDate(j.date))} · <b>${esc(c.code)}</b> ${esc(c.name)}`;
-  const lvl = j.level ? `«${LEVEL_NAME[j.level]}»${j.cycle_week ? ` · неделя ${j.cycle_week} цикла` : ''}${j.seasonal !== 'нет' ? ' + ' + j.seasonal : ''}` : 'не собран';
-  const foot = `WWDC · наряд ${esc(c.code)} · ${esc(ruDate(j.date))} · напечатано ${today()}`;
+  const lvl = j.level ? `${t('«{lv}»', { lv: t(LEVEL_NAME[j.level]) })}${j.cycle_week ? ' · ' + t('неделя {w} цикла', { w: j.cycle_week }) : ''}${j.seasonal !== 'нет' ? ' + ' + t(j.seasonal) : ''}` : t('не собран');
+  const foot = t('WWDC · наряд {c} · {d} · напечатано {p}', { c: esc(c.code), d: esc(ruDate(j.date)), p: today() });
 
   const stages = new Map();
   for (const i of [...items].sort((a, b) => a.stage.localeCompare(b.stage, 'ru', { numeric: true }) || a.sort - b.sort || a.id - b.id)) {
@@ -108,18 +109,18 @@ export async function showJobPrint($view, id) {
   }
   const nM = items.filter(i => i.mandatory === 'обязательно').length;
   const toolsHtml = i => {
-    const t = toolsFor(i);
-    return t.length ? `<div class="ptools">${t.map(x => `<div><b>${esc(x.mat)}</b> — ${esc(x.text)}${x.no?.length
-      ? `${x.text ? ' · ' : ''}<span class="pno">нельзя: ${x.no.map(esc).join(', ')}</span>` : ''}</div>`).join('')}</div>` : '';
+    const tl = toolsFor(i);
+    return tl.length ? `<div class="ptools">${tl.map(x => `<div><b>${esc(x.mat)}</b> — ${esc(x.text)}${x.no?.length
+      ? `${x.text ? ' · ' : ''}<span class="pno">${t('нельзя: {p}', { p: x.no.map(esc).join(', ') })}</span>` : ''}</div>`).join('')}</div>` : '';
   };
   const row = i => {
     const lb = label(i);
     const ic = i.mandatory === 'по необходимости' && i.schedule_item_id ? codesOf.get(i.schedule_item_id) || [] : [];
     const meta = [
-      only.has(i.schedule_item_id) ? `<span class="pon">только ${esc(only.get(i.schedule_item_id))}</span>` : '',
+      only.has(i.schedule_item_id) ? `<span class="pon">${t('только {m}', { m: esc(only.get(i.schedule_item_id)) })}</span>` : '',
       i.functions ? i.functions.split(', ').map(f => `<span class="pc">${esc(f)}</span>`).join(' ') : '',
       ic.length ? `<span class="pic">← ${ic.map(esc).join(', ')}</span>` : '',
-      i.carried_from_id ? `<span class="ptl">· с ${from.has(i.carried_from_id) ? dm(from.get(i.carried_from_id)) : '?'}</span>` : '',
+      i.carried_from_id ? `<span class="ptl">· ${t('с')} ${from.has(i.carried_from_id) ? dm(from.get(i.carried_from_id)) : '?'}</span>` : '',
     ].filter(Boolean).join(' ');
     return `<tr><td class="mk">${MARK[i.mandatory]}</td>
       <td class="it"><span class="nm">${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}</span>${meta ? ` <span class="pm">${meta}</span>` : ''}
@@ -132,42 +133,42 @@ export async function showJobPrint($view, id) {
     .sort((a, b) => a.localeCompare(b, 'ru'));
 
   const vifPage = (part, name) => `<section class="jp-vif" data-vif="${esc(name)}">
-      <div class="jp-h"><span>WWDC · Лист осмотра — ${part}</span><span>${head}</span></div>
-      <div class="jp-img"><p class="muted">Загрузка схемы…</p></div></section>`;
+      <div class="jp-h"><span>WWDC · ${t('Лист осмотра')} — ${t(part)}</span><span>${head}</span></div>
+      <div class="jp-img"><p class="muted">${t('Загрузка схемы…')}</p></div></section>`;
 
   $view.innerHTML = `
     <div class="jp-tools no-print">
-      <a class="back" href="#/jobs/${j.id}">← Наряд ${esc(c.code)} · ${esc(wdDate(j.date))}</a>
+      <a class="back" href="#/jobs/${j.id}">← ${t('Наряд')} ${esc(c.code)} · ${esc(wdDate(j.date))}</a>
       <div class="jp-row">
-        <button class="btn" type="button" id="jp-print" disabled>Печать</button>
-        <label class="check"><input type="checkbox" id="jp-vif"${opts.vif ? ' checked' : ''}> лист осмотра (${v.interior ? 'кузов и салон' : 'кузов'})</label>
+        <button class="btn" type="button" id="jp-print" disabled>${t('Печать')}</button>
+        <label class="check"><input type="checkbox" id="jp-vif"${opts.vif ? ' checked' : ''}> ${t('лист осмотра')} (${v.interior ? t('кузов и салон') : t('кузов')})</label>
         <span class="muted small" id="jp-state"></span>
       </div>
-      <div class="jp-row jp-mode">Чек-лист:
-        ${MODES.map(m => `<label class="check"><input type="radio" name="jp-mode" value="${esc(m)}"${m === mode ? ' checked' : ''}> ${m === 'функции' ? 'только функции' : 'функции + средства с полки'}</label>`).join('')}
+      <div class="jp-row jp-mode">${t('Чек-лист:')}
+        ${MODES.map(m => `<label class="check"><input type="radio" name="jp-mode" value="${esc(m)}"${m === mode ? ' checked' : ''}> ${m === 'функции' ? t('только функции') : t('функции + средства с полки')}</label>`).join('')}
         <span class="muted small" id="jp-msave"></span>
       </div>
-      <div class="muted small">Печать — A4, 100 %; PDF — «Сохранить как PDF» в окне печати (имя предложится WWDC_${esc(j.date)}_${esc(c.code)}).
-        Средства — с вашей полки (в наличии); режим запоминается в наряде.</div>
-      ${!j.built_at ? '<div class="jwarn">Пункты не собраны — чек-лист будет пустым.</div>' : ''}
+      <div class="muted small">${t('Печать — A4, 100 %; PDF — «Сохранить как PDF» в окне печати (имя предложится {f}).', { f: `WWDC_${esc(j.date)}_${esc(c.code)}` })}
+        ${t('Средства — с вашей полки (в наличии); режим запоминается в наряде.')}</div>
+      ${!j.built_at ? `<div class="jwarn">${t('Пункты не собраны — чек-лист будет пустым.')}</div>` : ''}
     </div>
     <div class="jp${opts.vif ? '' : ' novif'}${mode === 'функции' ? '' : ' tools'}" id="jp">
       ${vifPage('кузов', v.body)}
       ${v.interior ? vifPage('салон', v.interior) : ''}
       <section class="jp-list">
-        <div class="jp-h"><span>WWDC · Наряд</span><span>${head}</span></div>
+        <div class="jp-h"><span>WWDC · ${t('Наряд')}</span><span>${head}</span></div>
         <div class="jp-sub">Weekend Warrior Data Center</div>
         <div class="jp-facts">
-          <div>${esc(lvl)} · выходные ${esc(wkend({ from: weekOf(j.date) }))}${wr.data ? ` · мойка кузова: ${esc(wr.data.name)}` : ''}</div>
+          <div>${esc(lvl)} · ${t('выходные {w}', { w: esc(wkend({ from: weekOf(j.date) })) })}${wr.data ? ' · ' + t('мойка кузова: {m}', { m: esc(wr.data.name) }) : ''}</div>
           ${j.note ? `<div class="jp-note">${esc(j.note)}</div>` : ''}
         </div>
-        <div class="jp-leg">${MARK['обязательно']} обязательно ${nM} · ${MARK['по необходимости']} по необходимости ${items.length - nM} (← коды с листа осмотра)
-          · отметки: ✓ сделано · — не нужно · → перенос · ✗ не сделано
-          <span class="jp-legt"><br>Средства — с полки на ${today()}; пропорции от слабой к крепкой; › — дальше сильнее; «крайний случай» — сначала всё, что выше; (доп.) — допустимый, не основной.</span></div>
+        <div class="jp-leg">${MARK['обязательно']} ${t('обязательно')} ${nM} · ${MARK['по необходимости']} ${t('по необходимости')} ${items.length - nM} ${t('(← коды с листа осмотра)')}
+          · ${t('отметки: ✓ сделано · — не нужно · → перенос · ✗ не сделано')}
+          <span class="jp-legt"><br>${t('Средства — с полки на {d}; пропорции от слабой к крепкой; › — дальше сильнее; «крайний случай» — сначала всё, что выше; (доп.) — допустимый, не основной.', { d: today() })}</span></div>
         ${[...stages].map(([st, list]) => `<div class="jp-st">${esc(st)}</div>
           <table class="jp-t"><tbody>${list.map(row).join('')}</tbody></table>`).join('')}
-        ${used.length ? `<div class="jp-codes"><b>Коды:</b> ${used.map(k => `${esc(k)} — ${esc(I.get(k) || '')}`).join(' · ')}</div>` : ''}
-        <div class="jp-lines"><div class="jp-lt">Заметки</div>${'<div class="ln"></div>'.repeat(5)}</div>
+        ${used.length ? `<div class="jp-codes"><b>${t('Коды:')}</b> ${used.map(k => `${esc(k)} — ${esc(I.get(k) || '')}`).join(' · ')}</div>` : ''}
+        <div class="jp-lines"><div class="jp-lt">${t('Заметки')}</div>${'<div class="ln"></div>'.repeat(5)}</div>
         <div class="jp-foot">${foot}</div>
       </section>
     </div>`;
@@ -181,7 +182,7 @@ export async function showJobPrint($view, id) {
     $('jp').classList.toggle('tools', mode !== 'функции');
     const $s = $('jp-msave'); $s.textContent = '';
     const { error } = await sb.from('jobs').update({ print_mode: mode }).eq('id', j.id);
-    if (document.body.contains($s)) $s.textContent = error ? `Не запомнилось: ${error.message}` : 'запомнено в наряде';
+    if (document.body.contains($s)) $s.textContent = error ? t('Не запомнилось: {e}', { e: error.message }) : t('запомнено в наряде');
   });
   // имя PDF — как в AppSheet: WWDC_ГГГГ-ММ-ДД_<код> (заголовок ставит app.js перед печатью, и для Ctrl+P)
   window.wwdcPrintName = window.wwdcPrintFile?.(c.code, j.date);
@@ -195,45 +196,44 @@ export async function showJobPrint($view, id) {
     const r = await vifUrl(name);
     if (r.error) {
       missing++;
-      $box.innerHTML = `<div class="jp-miss">Схемы ${esc(name)} нет в хранилище${noBucket(r.error) ? '' : ` (${esc(r.error)})`}.<br>
-        ${ctx.role === 'владелец' ? 'Загрузить — <a href="#/jobs/vif">«Схемы осмотра»</a>.' : 'Загружает владелец.'}
-        <br>Без схемы печатается пустая страница с шапкой — коды и отметки рисуются от руки.</div>`;
+      $box.innerHTML = `<div class="jp-miss">${t('Схемы {n} нет в хранилище', { n: esc(name) })}${noBucket(r.error) ? '' : ` (${esc(r.error)})`}.<br>
+        ${ctx.role === 'владелец' ? t('Загрузить — <a href="#/jobs/vif">«Схемы осмотра»</a>.') : t('Загружает владелец.')}
+        <br>${t('Без схемы печатается пустая страница с шапкой — коды и отметки рисуются от руки.')}</div>`;
       return;
     }
     const img = new Image();
-    img.alt = 'Схема осмотра — ' + name;
+    img.alt = t('Схема осмотра — {n}', { n: name });
     await new Promise(res => { img.onload = img.onerror = res; img.src = r.url; });
     $box.innerHTML = ''; $box.appendChild(img);
   }));
   if (!document.body.contains($state)) return;          // ушли со страницы, пока грузилось
   $('jp-print').disabled = false;
-  $state.textContent = missing ? `Схем не хватает: ${missing}.` : '';
+  $state.textContent = missing ? t('Схем не хватает: {n}.', { n: missing }) : '';
 }
 
 // ---------------------------------------------------------------- схемы осмотра: что есть, загрузка (владелец)
 export async function showVif($view) {
   const owner = ctx.role === 'владелец';
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   const { data, error } = await ctx.sb.storage.from(BUCKET).list('', { limit: 100 });
   const have = new Map((data || []).map(f => [f.name, f]));
-  const err = error ? (noBucket(error.message) ? 'Хранилища схем нет — запустите 15_vif_storage.sql в SQL Editor.' : error.message) : '';
+  const err = error ? (noBucket(error.message) ? t('Хранилища схем нет — запустите 15_vif_storage.sql в SQL Editor.') : error.message) : '';
   const n = VIF_FILES.filter(f => have.has(f.name)).length;
   $view.innerHTML = `
-    <a class="back" href="#/jobs">← Наряды</a>
+    <a class="back" href="#/jobs">${t('← Наряды')}</a>
     <article class="card">
-      <div class="pcodebig">Схемы осмотра</div>
-      <h1>Лист осмотра — картинки</h1>
-      <p class="muted">Схемы Autogeek по типу кузова (как в AppSheet): ${VIF_FILES.length} файлов, у мотоцикла только кузов.
-        Хранятся в закрытом хранилище — видят участники, загружает владелец. Есть: <b id="vif-n">${n}</b> из ${VIF_FILES.length}.</p>
+      <div class="pcodebig">${t('Схемы осмотра')}</div>
+      <h1>${t('Лист осмотра — картинки')}</h1>
+      <p class="muted">${t('Схемы Autogeek по типу кузова (как в AppSheet): {n} файлов, у мотоцикла только кузов.', { n: VIF_FILES.length })}
+        ${t('Хранятся в закрытом хранилище — видят участники, загружает владелец. Есть: <b id="vif-n">{h}</b> из {n}.', { h: n, n: VIF_FILES.length })}</p>
       ${err ? `<div class="jwarn">${esc(err)}</div>` : ''}
       <table class="sched one"><tbody>${VIF_FILES.map(f => `<tr><td class="mk">${have.has(f.name) ? '✓' : '—'}</td>
-        <td class="it"><div class="nm">${esc(f.bt)} · ${f.part}</div><div class="meta">${esc(f.name)}</div></td></tr>`).join('')}</tbody></table>
+        <td class="it"><div class="nm">${esc(t(f.bt))} · ${t(f.part)}</div><div class="meta">${esc(f.name)}</div></td></tr>`).join('')}</tbody></table>
       ${owner ? `
-        <h2>Загрузить</h2>
-        <p class="muted small">Выберите файлы из Мой диск › WWDC › Content (можно все 13 разом; сначала скачать их с Диска на компьютер).
-          Берутся только файлы с именами из списка; такой же файл в хранилище заменяется.</p>
+        <h2>${t('Загрузить')}</h2>
+        <p class="muted small">${t('Выберите файлы из Мой диск › WWDC › Content (можно все 13 разом; сначала скачать их с Диска на компьютер).\n          Берутся только файлы с именами из списка; такой же файл в хранилище заменяется.')}</p>
         <input type="file" id="vif-f" accept="image/png" multiple${err && noBucket(error?.message) ? ' disabled' : ''}>
-        <div class="jmsg small" id="vif-msg"></div>` : '<p class="muted small">Загружает владелец.</p>'}
+        <div class="jmsg small" id="vif-msg"></div>` : `<p class="muted small">${t('Загружает владелец.')}</p>`}
     </article>`;
   const $f = document.getElementById('vif-f');
   if (!$f) return;
@@ -245,15 +245,15 @@ export async function showVif($view) {
     $f.disabled = true;
     for (const file of files) {
       if (!known.has(file.name)) { skip.push(file.name); continue; }
-      $m.textContent = `Загружаю ${file.name}…`;
+      $m.textContent = t('Загружаю {f}…', { f: file.name });
       const { error: e } = await ctx.sb.storage.from(BUCKET).upload(file.name, file, { upsert: true, contentType: 'image/png', cacheControl: '3600' });
       if (e) bad.push(`${file.name}: ${e.message}`); else { ok.push(file.name); if (urls.has(file.name)) { URL.revokeObjectURL(urls.get(file.name)); urls.delete(file.name); } }
     }
-    const t = [`Загружено: ${ok.length}.`];
-    if (skip.length) t.push(`Пропущено (имя не из списка): ${skip.join(', ')}.`);
-    if (bad.length) t.push(`Не загрузились: ${bad.join('; ')}.`);
+    const out = [t('Загружено: {n}.', { n: ok.length })];
+    if (skip.length) out.push(t('Пропущено (имя не из списка): {f}.', { f: skip.join(', ') }));
+    if (bad.length) out.push(t('Не загрузились: {f}.', { f: bad.join('; ') }));
     await showVif($view);
     const $m2 = document.getElementById('vif-msg');
-    if ($m2) { $m2.textContent = t.join(' '); $m2.classList.toggle('bad', !!bad.length); }
+    if ($m2) { $m2.textContent = out.join(' '); $m2.classList.toggle('bad', !!bad.length); }
   };
 }

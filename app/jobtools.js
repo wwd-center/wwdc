@@ -11,18 +11,19 @@
 // Чистые функции: данные приходят готовыми (каталог из app.js + справочники из jobprint.js).
 
 import { strOf } from './strength.js';
+import { t } from './i18n.js';   // 0.47
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 export const UPHOLSTERY = ['кожа', 'ткань', 'алькантара'];   // отсеиваются по машине, как в AppSheet («Материалы салона»)
 
 export const shortName = n => String(n || '').replace(/\s*\([^)]*\)/g, '').trim();
-const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
+const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 export function ratioText(a) {
   if (a.ratio_note) return a.ratio_note;
-  if (a.is_rtu) return 'без разб.';                  // на бумаге — как в AppSheet, не «RTU»
+  if (a.is_rtu) return t('без разб.');                  // на бумаге — как в AppSheet, не «RTU»
   const w = a.ratio_weak, s = a.ratio_strong;
   if (w == null && s == null) return '';
-  if (w == null) return 'до ' + r1(s);
+  if (w == null) return t('до {r}', { r: r1(s) });
   if (s == null || w === s) return r1(w);
   return r1(w) + '–' + r1(s);                       // от слабой к крепкой
 }
@@ -62,19 +63,19 @@ export function makeTools(ref) {
           const r = ratioText(a), k = p.id + '|' + r;
           if (seen.has(k)) continue; seen.add(k);
           const care = p.restr.find(x => x.kind === 'осторожно' && x.max_strength && (x.material?.id === mid || x.surface?.id === surf?.id));
-          const t = `${shortName(p.name)}${r ? ' ' + r : ''}${a.role === 'допустимый' ? ' (доп.)' : ''}${care ? `, не крепче 1:${care.max_strength}` : ''}`;
+          const tx = `${shortName(p.name)}${r ? ' ' + r : ''}${a.role === 'допустимый' ? ' ' + t('(доп.)') : ''}${care ? ', ' + t('не крепче 1:{n}', { n: care.max_strength }) : ''}`;
           const lv = strOf(a);
           if (!steps.has(lv)) steps.set(lv, []);
-          steps.get(lv).push(t);
+          steps.get(lv).push(tx);
         }
         const soft = [1, 2].filter(lv => steps.has(lv)).map(lv => steps.get(lv).join(' · '));
         if (soft.length) bits.push(soft.join(' › '));
-        if (steps.has(3)) bits.push(`${soft.length ? '› ' : ''}крайний случай: ${steps.get(3).join(' · ')}`);
+        if (steps.has(3)) bits.push(`${soft.length ? '› ' : ''}${t('крайний случай: {p}', { p: steps.get(3).join(' · ') })}`);
         if (!bits.length) {
           const base = [...new Set(apps.map(x => x.p))].filter(p => !onShelf(p));
           if (!base.length) continue;                                  // в базе нет — функцию не пишем
           const names = base.map(p => shortName(p.name)).sort((a, b) => a.localeCompare(b, 'ru'));
-          bits.push(`на полке нет · в базе: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` и ещё ${names.length - 3}` : ''}`);
+          bits.push(t('на полке нет · в базе: {p}', { p: names.slice(0, 3).join(', ') }) + (names.length > 3 ? ' ' + t('и ещё {n}', { n: names.length - 3 }) : ''));
         }
         fparts.push(`${fn}: ${bits.join(' ')}`);
       }
@@ -82,7 +83,7 @@ export function makeTools(ref) {
       const no = prods.filter(p => onShelf(p) && p.codes?.some(c => fns.includes(c)) &&
         p.restr.some(r => r.kind === 'нельзя' && (r.material?.id === mid || (surf && r.surface?.id === surf.id))))
         .map(p => shortName(p.name)).sort((a, b) => a.localeCompare(b, 'ru'));
-      if (!fparts.length && !no.length) { out.push({ mat: mname, text: 'средств в базе нет' }); continue; }
+      if (!fparts.length && !no.length) { out.push({ mat: mname, text: t('средств в базе нет') }); continue; }
       out.push({ mat: mname, text: fparts.join('; '), no });
     }
     // одинаковые строки разных материалов — одной: «пластик, винил — …»

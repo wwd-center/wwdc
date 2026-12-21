@@ -9,6 +9,7 @@
 // «весна» / «осень»; «Вернуть в работу» его снимает.
 // 0.15: печать — jobprint.js (#/jobs/N/print): кнопка «Печать» в карточке; «схемы осмотра» — внизу списка.
 import { cycleNow, LEVEL_NAME, wkend, label } from './sched.js';
+import { t } from './i18n.js';   // 0.47
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const DAY = 86400000;
@@ -17,9 +18,9 @@ const iso = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTim
 const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const ruDate = s => atNoon(s).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const dm = s => atNoon(s).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
-const wdDate = s => WD[atNoon(s).getDay()] + ' ' + ruDate(s);
+const wdDate = s => t(WD[atNoon(s).getDay()]) + ' ' + ruDate(s);
 const weekOf = s => { const d = atNoon(s); return new Date(d.getTime() - ((d.getDay() + 5) % 7) * DAY); };   // вторник недели
-const MARK = { 'обязательно': '<i class="mk-m" title="обязательно"></i>', 'по необходимости': '<i class="mk-o" title="по необходимости"></i>' };
+const MARK = { get 'обязательно'() { return `<i class="mk-m" title="${t('обязательно')}"></i>`; }, get 'по необходимости'() { return `<i class="mk-o" title="${t('по необходимости')}"></i>`; } };
 const SEASONS = [['нет', 'нет'], ['весна', 'весна'], ['осень', 'осень']];
 const STATUSES = ['план', 'в работе', 'отменён'];          // «завершён» — кнопкой «Завершить» в наряде
 const ITEM_ST = { 'выполнено': '✓ сделано', 'не требовалось': '— не нужно', 'перенесено': '→ перенос', 'не выполнено': '✗ не сделано' };
@@ -81,14 +82,14 @@ export function planFor(c, date, seasonal, cycle) {
   const level = Math.max(seasonal !== 'нет' ? 3 : 1, wk ? wk.now.level : 1, c.min_level);
   return { cnt, week: wk?.week ?? null, weekObj: wk?.now ?? null, level, noStart: !cnt && seasonal === 'нет' };
 }
-const levelText = (lv, week) => `«${LEVEL_NAME[lv]}»${week ? ` · неделя ${week} цикла` : ''}`;
+const levelText = (lv, week) => `${t('«{lv}»', { lv: t(LEVEL_NAME[lv]) })}${week ? ' · ' + t('неделя {w} цикла', { w: week }) : ''}`;
 const wkendOf = date => wkend({ from: weekOf(date) });
 
 async function withBase($view, fn) {
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let b;
   try { b = await loadBase(); } catch (e) {
-    $view.innerHTML = `<div class="notice"><h2>Наряды не загрузились</h2><p class="muted">${esc(e.message)}</p></div>`;
+    $view.innerHTML = `<div class="notice"><h2>${t('Наряды не загрузились')}</h2><p class="muted">${esc(e.message)}</p></div>`;
     return;
   }
   fn(b);
@@ -103,28 +104,28 @@ export function showJobList($view) {
     const li = j => {
       const late = (j.status === 'план' || j.status === 'в работе') && weekOf(j.date).getTime() < thisWeek;
       const meta = [
-        j.level ? levelText(j.level, j.cycle_week) : 'не собран',
-        j.st.n ? `пунктов ${j.st.n}` + (j.st.carried ? ` (хвостов ${j.st.carried})` : '') : '',
-        j.st.marked ? `отмечено ${j.st.marked} из ${j.st.n}` : '',
+        j.level ? levelText(j.level, j.cycle_week) : t('не собран'),
+        j.st.n ? t('пунктов {n}', { n: j.st.n }) + (j.st.carried ? ' ' + t('(хвостов {n})', { n: j.st.carried }) : '') : '',
+        j.st.marked ? t('отмечено {m} из {n}', { m: j.st.marked, n: j.st.n }) : '',
         j.wash_method_id ? ref.wm.get(j.wash_method_id) : '',
       ].filter(Boolean).join(' · ');
       return `<li><a href="#/jobs/${j.id}">
         <div class="name"><span class="pcode">${esc(j.car?.code || '?')}</span>${esc(wdDate(j.date))}
-          ${j.seasonal !== 'нет' ? `<span class="tag mine">${esc(j.seasonal)}</span>` : ''}
-          <span class="tag">${esc(j.status)}</span>${late ? '<span class="tag">прошёл</span>' : ''}</div>
+          ${j.seasonal !== 'нет' ? `<span class="tag mine">${esc(t(j.seasonal))}</span>` : ''}
+          <span class="tag">${esc(t(j.status))}</span>${late ? `<span class="tag">${t('прошёл')}</span>` : ''}</div>
         <div class="meta">${esc(meta)}</div></a></li>`;
     };
     $view.innerHTML = `
       <div class="tools">
-        <div class="count"><span>${jobs.length ? 'Наряды: ' + jobs.length : 'Нарядов пока нет.'}</span>
-          <span class="links">${cars.length ? '<a class="link" href="#/jobs/new">новый наряд</a>' : ''}</span></div>
+        <div class="count"><span>${jobs.length ? t('Наряды: {n}', { n: jobs.length }) : t('Нарядов пока нет.')}</span>
+          <span class="links">${cars.length ? `<a class="link" href="#/jobs/new">${t('новый наряд')}</a>` : ''}</span></div>
       </div>
-      ${open.length ? `<h2 class="jhead">Впереди и в работе</h2><ul class="list">${open.map(li).join('')}</ul>` : ''}
-      ${done.length ? `<h2 class="jhead">Завершённые и отменённые</h2><ul class="list">${done.map(li).join('')}</ul>` : ''}
-      ${!cars.length ? `<p>Наряд собирается по машине — сначала машина.</p><a class="btn" href="#/cars/new">Добавить машину</a>`
-        : !jobs.length ? `<p class="muted">Наряд — что делать на эти выходные: пункты регламента машины на уровень недели цикла, сезонные, перенесённое с прошлого раза.</p>
-          <a class="btn" href="#/jobs/new">Новый наряд</a>` : ''}
-      <p class="muted" style="font-size:13px;margin-top:24px">Наряды видите только вы. · <a class="link" href="#/jobs/vif">схемы осмотра</a></p>`;
+      ${open.length ? `<h2 class="jhead">${t('Впереди и в работе')}</h2><ul class="list">${open.map(li).join('')}</ul>` : ''}
+      ${done.length ? `<h2 class="jhead">${t('Завершённые и отменённые')}</h2><ul class="list">${done.map(li).join('')}</ul>` : ''}
+      ${!cars.length ? `<p>${t('Наряд собирается по машине — сначала машина.')}</p><a class="btn" href="#/cars/new">${t('Добавить машину')}</a>`
+        : !jobs.length ? `<p class="muted">${t('Наряд — что делать на эти выходные: пункты регламента машины на уровень недели цикла, сезонные, перенесённое с прошлого раза.')}</p>
+          <a class="btn" href="#/jobs/new">${t('Новый наряд')}</a>` : ''}
+      <p class="muted" style="font-size:13px;margin-top:24px">${t('Наряды видите только вы.')} · <a class="link" href="#/jobs/vif">${t('схемы осмотра')}</a></p>`;
   });
 }
 
@@ -141,8 +142,8 @@ async function rpc(fn, args) {
   if (!error) return { data };
   const m = error.message || String(error);
   if (fn === 'clear_job_marks' && /clear_job_marks|function .* does not exist|schema cache/i.test(m))
-    return { error: 'В базе нет функции снятия отметок — запустите 14_jobs_clear.sql в SQL Editor.' };
-  return { error: need13(m) ? 'В базе нет функций отметок — запустите 13_jobs_close.sql в SQL Editor.' : m };
+    return { error: t('В базе нет функции снятия отметок — запустите 14_jobs_clear.sql в SQL Editor.') };
+  return { error: need13(m) ? t('В базе нет функций отметок — запустите 13_jobs_close.sql в SQL Editor.') : m };
 }
 let flash = '';                       // строка «Собран: …» / «Завершён: …» — показать в карточке один раз
 let hideMarked = false;               // «скрыть отмеченные» — держится между нарядами за вход
@@ -150,9 +151,9 @@ export function showJobCard($view, id, note = '') {
   if (!note && flash) { note = flash; flash = ''; }
   withBase($view, async b => {
     const j = b.jobs.find(x => x.id === +id);
-    if (!j) { $view.innerHTML = `<a class="back" href="#/jobs">← Наряды</a><p>Такого наряда нет (удалён?).</p>`; return; }
+    if (!j) { $view.innerHTML = `<a class="back" href="#/jobs">${t('← Наряды')}</a><p>${t('Такого наряда нет (удалён?).')}</p>`; return; }
     const r = await ctx.sb.from('job_items').select('*').eq('job_id', j.id);
-    if (r.error) { $view.innerHTML = `<div class="notice"><h2>Пункты не загрузились</h2><p class="muted">${esc(r.error.message)}</p></div>`; return; }
+    if (r.error) { $view.innerHTML = `<div class="notice"><h2>${t('Пункты не загрузились')}</h2><p class="muted">${esc(r.error.message)}</p></div>`; return; }
     const items = r.data;
     // хвосты: откуда пришли (дата наряда-источника)
     const srcIds = items.map(i => i.carried_from_id).filter(Boolean);
@@ -177,78 +178,78 @@ export function showJobCard($view, id, note = '') {
     }
     const nM = items.filter(i => i.mandatory === 'обязательно').length, nO = items.length - nM, nC = srcIds.length;
     const facts = [
-      ['Дата', `${wdDate(j.date)} · выходные ${wkendOf(j.date)}`],
-      ['Наряд', j.level ? levelText(j.level, j.cycle_week) + (j.seasonal !== 'нет' ? ` + ${j.seasonal}` : '') : 'не собран'],
-      ['Отсчёт', plan.cnt ? `${ruDate(plan.cnt.date)} · ${plan.cnt.reason}` : 'нет — график не начат'],
+      ['Дата', `${wdDate(j.date)} · ${t('выходные {w}', { w: wkendOf(j.date) })}`],
+      ['Наряд', j.level ? levelText(j.level, j.cycle_week) + (j.seasonal !== 'нет' ? ` + ${t(j.seasonal)}` : '') : t('не собран')],
+      ['Отсчёт', plan.cnt ? `${ruDate(plan.cnt.date)} · ${t(plan.cnt.reason)}` : t('нет — график не начат')],
       ['Мойка кузова', j.wash_method_id ? ref.wm.get(j.wash_method_id) : '—'],
-      ['Статус', j.status + (counter ? ` · поставлен отсчёт «${counter.reason}» ${ruDate(counter.date)}` : '')],
+      ['Статус', t(j.status) + (counter ? ' · ' + t('поставлен отсчёт «{r}» {d}', { r: t(counter.reason), d: ruDate(counter.date) }) : '')],
     ];
 
     $view.innerHTML = `
-      <a class="back" href="#/jobs">← Наряды</a>
+      <a class="back" href="#/jobs">${t('← Наряды')}</a>
       <article class="card job${hideMarked && open ? ' hide-marked' : ''}" id="j-card">
         <div class="pcodebig">${esc(c.code)}</div>
-        <h1>Наряд · ${esc(c.name)}</h1>
-        <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd${k === 'Статус' ? ' id="j-st"' : ''}>${esc(v)}</dd>`).join('')}</dl>
-        ${j.note ? `<h2>Заметка</h2><div class="text">${esc(j.note)}</div>` : ''}
+        <h1>${t('Наряд')} · ${esc(c.name)}</h1>
+        <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(t(k))}</dt><dd${k === 'Статус' ? ' id="j-st"' : ''}>${esc(v)}</dd>`).join('')}</dl>
+        ${j.note ? `<h2>${t('Заметка')}</h2><div class="text">${esc(j.note)}</div>` : ''}
         ${note ? `<div class="jnote">${esc(note)}</div>` : ''}
-        ${stale && open ? `<div class="jwarn" id="j-stale">Собран на ${esc(levelText(j.level, j.cycle_week))}, а по графику сейчас — ${esc(levelText(plan.level, plan.week))} (поменяли дату или отсчёты?).
-          <span id="j-stale-t">${canBuild() ? 'Пересоберите.' : 'Пересобрать нельзя: есть отметки.'}</span></div>` : ''}
-        ${!j.built_at && open ? `<div class="jwarn">Пункты не собраны.${plan.noStart ? ` График ${esc(c.code)} на эту дату не начат — поставьте «старт» в <a href="#/cars/${c.id}">карточке машины</a>.` : ''}</div>` : ''}
+        ${stale && open ? `<div class="jwarn" id="j-stale">${t('Собран на {a}, а по графику сейчас — {b} (поменяли дату или отсчёты?).', { a: esc(levelText(j.level, j.cycle_week)), b: esc(levelText(plan.level, plan.week)) })}
+          <span id="j-stale-t">${canBuild() ? t('Пересоберите.') : t('Пересобрать нельзя: есть отметки.')}</span></div>` : ''}
+        ${!j.built_at && open ? `<div class="jwarn">${t('Пункты не собраны.')}${plan.noStart ? ' ' + t('График {c} на эту дату не начат — поставьте «старт» в <a href="{h}">карточке машины</a>.', { c: esc(c.code), h: '#/cars/' + c.id }) : ''}</div>` : ''}
         <div class="err" id="j-err"></div>
         ${j.status === 'завершён' ? `<div class="jask" id="j-ask" hidden>
-          <p>Вернуть наряд в работу?${counter ? ` Отсчёт «${esc(counter.reason)}» ${esc(ruDate(counter.date))} этого наряда удалится — цикл пойдёт от прежнего отсчёта; наряды, собранные после, покажут «Пересобрать».` : ''}</p>
+          <p>${t('Вернуть наряд в работу?')}${counter ? ' ' + t('Отсчёт «{r}» {d} этого наряда удалится — цикл пойдёт от прежнего отсчёта; наряды, собранные после, покажут «Пересобрать».', { r: esc(t(counter.reason)), d: esc(ruDate(counter.date)) }) : ''}</p>
           <div class="actions">
-            <button class="btn ghost" type="button" id="j-ro-keep">С отметками</button>
-            <button class="btn ghost" type="button" id="j-ro-clear">Снять все отметки</button>
-            <button class="link" type="button" id="j-ro-no">отмена</button></div>
-          <p class="muted small">С отметками — поправить пару пунктов. Снять все — пройти наряд заново; комментарии останутся.</p></div>` : ''}
+            <button class="btn ghost" type="button" id="j-ro-keep">${t('С отметками')}</button>
+            <button class="btn ghost" type="button" id="j-ro-clear">${t('Снять все отметки')}</button>
+            <button class="link" type="button" id="j-ro-no">${t('отмена')}</button></div>
+          <p class="muted small">${t('С отметками — поправить пару пунктов. Снять все — пройти наряд заново; комментарии останутся.')}</p></div>` : ''}
         <div class="actions">
-          ${open ? `<button class="btn${j.built_at && !stale ? ' ghost' : ''}" type="button" id="j-build"${canBuild() ? '' : ' hidden'}>${j.built_at ? 'Пересобрать' : 'Собрать'}</button>` : ''}
-          ${j.status === 'завершён' ? '<button class="btn ghost" type="button" id="j-reopen">Вернуть в работу</button>' : ''}
-          <a class="btn ghost" href="#/jobs/${j.id}/print">Печать</a>
-          <a class="btn ghost" href="#/jobs/${j.id}/edit">Править</a>
-          <a class="btn ghost" href="#/sched/${c.id}">Регламент</a>
+          ${open ? `<button class="btn${j.built_at && !stale ? ' ghost' : ''}" type="button" id="j-build"${canBuild() ? '' : ' hidden'}>${j.built_at ? t('Пересобрать') : t('Собрать')}</button>` : ''}
+          ${j.status === 'завершён' ? `<button class="btn ghost" type="button" id="j-reopen">${t('Вернуть в работу')}</button>` : ''}
+          <a class="btn ghost" href="#/jobs/${j.id}/print">${t('Печать')}</a>
+          <a class="btn ghost" href="#/jobs/${j.id}/edit">${t('Править')}</a>
+          <a class="btn ghost" href="#/sched/${c.id}">${t('Регламент')}</a>
         </div>
         ${items.length ? `
-          <h2>Пункты · ${items.length}</h2>
-          <div class="legend">${MARK['обязательно']} обязательно ${nM} · ${MARK['по необходимости']} по необходимости ${nO} (← коды с листа осмотра)${nC ? ` · хвостов ${nC} («· с дд.мм» — откуда пришёл)` : ''}
-            ${open ? '<br>Отметки: ✓ сделано · — не нужно · → перенос (уйдёт в следующий наряд) · ✗ не сделано; нажать ещё раз — снять.' : ''}</div>
+          <h2>${t('Пункты')} · ${items.length}</h2>
+          <div class="legend">${MARK['обязательно']} ${t('обязательно')} ${nM} · ${MARK['по необходимости']} ${t('по необходимости')} ${nO} ${t('(← коды с листа осмотра)')}${nC ? ' · ' + t('хвостов {n} («· с дд.мм» — откуда пришёл)', { n: nC }) : ''}
+            ${open ? '<br>' + t('Отметки: ✓ сделано · — не нужно · → перенос (уйдёт в следующий наряд) · ✗ не сделано; нажать ещё раз — снять.') : ''}</div>
           ${[...stages].map(([st, list]) => `<section class="jst">
             <div class="stage">${esc(st)}</div>
             <table class="sched one jitems"><tbody>${list.map(i => itemRow(i, from, open)).join('')}</tbody></table></section>`).join('')}`
-          : j.built_at ? '<p class="empty">В наряде пунктов нет.</p>' : ''}
+          : j.built_at ? `<p class="empty">${t('В наряде пунктов нет.')}</p>` : ''}
         ${open && j.built_at ? `<div class="sebar jbar">
           <span class="jprog" id="j-prog"></span>
-          ${items.length ? `<label class="check"><input type="checkbox" id="j-hide"${hideMarked ? ' checked' : ''}> скрыть отмеченные</label>` : ''}
+          ${items.length ? `<label class="check"><input type="checkbox" id="j-hide"${hideMarked ? ' checked' : ''}> ${t('скрыть отмеченные')}</label>` : ''}
           <span class="jbtns">
-            ${items.length ? `<button class="btn ghost small" type="button" id="j-clear" hidden>Снять все отметки</button>` : ''}
-            ${items.length ? `<button class="btn ghost small" type="button" id="j-rest" hidden>Остальные — сделано</button>` : ''}
-            <button class="btn small" type="button" id="j-close">Завершить</button></span>
+            ${items.length ? `<button class="btn ghost small" type="button" id="j-clear" hidden>${t('Снять все отметки')}</button>` : ''}
+            ${items.length ? `<button class="btn ghost small" type="button" id="j-rest" hidden>${t('Остальные — сделано')}</button>` : ''}
+            <button class="btn small" type="button" id="j-close">${t('Завершить')}</button></span>
           <div class="jmsg small" id="j-msg"></div>
         </div>` : ''}
       </article>`;
 
     const $ = x => document.getElementById(x);
     const $msg = $('j-msg'), $err = $('j-err');
-    const say = (t, bad = false) => { if ($msg) { $msg.textContent = t; $msg.classList.toggle('bad', bad); } else if (bad) $err.textContent = t; };
+    const say = (s, bad = false) => { if ($msg) { $msg.textContent = s; $msg.classList.toggle('bad', bad); } else if (bad) $err.textContent = s; };
 
     // строка прогресса и кнопки внизу; этапы, где всё отмечено, — прячутся вместе с отмеченными
     const bar = () => {
       const n = marked(), left = items.length - n;
-      if ($('j-prog')) $('j-prog').textContent = items.length ? `Отмечено ${n} из ${items.length}` : 'Пунктов нет';
+      if ($('j-prog')) $('j-prog').textContent = items.length ? t('Отмечено {m} из {n}', { m: n, n: items.length }) : t('Пунктов нет');
       if ($('j-clear')) $('j-clear').hidden = !n;
-      if ($('j-rest')) { $('j-rest').hidden = !left || !fromFri; $('j-rest').textContent = `Остальные — ✓ (${left})`; }
+      if ($('j-rest')) { $('j-rest').hidden = !left || !fromFri; $('j-rest').textContent = t('Остальные — ✓ ({n})', { n: left }); }
       const $c = $('j-close');
       if ($c) {
         $c.disabled = !!left || !fromFri;
-        $c.title = left ? `Не отмечено пунктов: ${left}` : !fromFri ? `Завершить — с пятницы ${dm(fri)}` : '';
-        $c.textContent = !fromFri ? `Завершить — с пт ${dm(fri)}` : 'Завершить';
+        $c.title = left ? t('Не отмечено пунктов: {n}', { n: left }) : !fromFri ? t('Завершить — с пятницы {d}', { d: dm(fri) }) : '';
+        $c.textContent = !fromFri ? t('Завершить — с пт {d}', { d: dm(fri) }) : t('Завершить');
       }
       for (const sec of document.querySelectorAll('#j-card .jst'))
         sec.classList.toggle('allmarked', !sec.querySelector('tr:not(.marked)'));
       if ($('j-build')) $('j-build').hidden = !canBuild();
-      if ($('j-stale-t')) $('j-stale-t').textContent = canBuild() ? 'Пересоберите.' : 'Пересобрать нельзя: есть отметки.';
+      if ($('j-stale-t')) $('j-stale-t').textContent = canBuild() ? t('Пересоберите.') : t('Пересобрать нельзя: есть отметки.');
     };
     bar();
 
@@ -263,15 +264,15 @@ export function showJobCard($view, id, note = '') {
         $m.classList.add('busy'); say('');
         const res = await rpc('mark_job_item', { p_item: i.id, p_status: want });
         $m.classList.remove('busy');
-        if (res.error) { say('Не отмечено: ' + res.error, true); return; }
+        if (res.error) { say(t('Не отмечено: {e}', { e: res.error }), true); return; }
         i.status = want;
         for (const x of $m.querySelectorAll('button[data-st]')) x.classList.toggle('on', x.dataset.st === want);
         $row.classList.toggle('marked', !!want);
-        const d = res.data, t = [];
-        if (d.released_date) t.push(`Хвост в наряде ${wdDate(d.released_date)} снят.`);
-        if (want === 'перенесено') t.push(d.target_date ? `→ ушёл в наряд ${wdDate(d.target_date)}.` : '→ уйдёт в следующий наряд при сборке.');
-        say(t.join(' '));
-        if (d.job_status && d.job_status !== j.status) { j.status = d.job_status; $('j-st').textContent = j.status; }
+        const d = res.data, out = [];
+        if (d.released_date) out.push(t('Хвост в наряде {d} снят.', { d: wdDate(d.released_date) }));
+        if (want === 'перенесено') out.push(d.target_date ? t('→ ушёл в наряд {d}.', { d: wdDate(d.target_date) }) : t('→ уйдёт в следующий наряд при сборке.'));
+        say(out.join(' '));
+        if (d.job_status && d.job_status !== j.status) { j.status = d.job_status; $('j-st').textContent = t(j.status); }
         bar();
       };
       const $cb = $m.querySelector('.jc'), $cm = $row.querySelector('.jcm');
@@ -280,52 +281,52 @@ export function showJobCard($view, id, note = '') {
       $cm.onchange = async () => {
         const v = $cm.value.trim() || null;
         const { error } = await ctx.sb.from('job_items').update({ comment: v }).eq('id', i.id);
-        if (error) { say('Комментарий не сохранился: ' + error.message, true); return; }
-        i.comment = v; say('Комментарий сохранён.');
+        if (error) { say(t('Комментарий не сохранился: {e}', { e: error.message }), true); return; }
+        i.comment = v; say(t('Комментарий сохранён.'));
         if (!v) { $cm.hidden = true; $cb.hidden = false; }
       };
     }
 
     const $b = $('j-build');
     if ($b) $b.onclick = async () => {
-      $b.disabled = true; $b.textContent = 'Собираю…';
+      $b.disabled = true; $b.textContent = t('Собираю…');
       const res = await build(j.id);
-      if (res.error) { $b.disabled = false; $b.textContent = j.built_at ? 'Пересобрать' : 'Собрать'; $err.textContent = res.error; return; }
+      if (res.error) { $b.disabled = false; $b.textContent = j.built_at ? t('Пересобрать') : t('Собрать'); $err.textContent = res.error; return; }
       showJobCard($view, j.id, res.text);
     };
     if ($('j-rest')) $('j-rest').onclick = async () => {
       const left = items.length - marked();
-      if (!confirm(`Отметить «✓ сделано» оставшиеся пункты (${left})?`)) return;
+      if (!confirm(t('Отметить «✓ сделано» оставшиеся пункты ({n})?', { n: left }))) return;
       $('j-rest').disabled = true;
       const res = await rpc('mark_rest_done', { p_job: j.id });
       if (res.error) { $('j-rest').disabled = false; say(res.error, true); return; }
-      showJobCard($view, j.id, `Отмечено «сделано»: ${res.data}.`);
+      showJobCard($view, j.id, t('Отмечено «сделано»: {n}.', { n: res.data }));
     };
     // снять все отметки (комментарии остаются; ушедшие хвосты снимаются — отказ, если там уже отмечены)
-    const cleared = d => `Отметки сняты: ${d.cleared}.` + (d.tails_released ? ` Хвостов снято из следующих нарядов: ${d.tails_released}.` : '')
-      + (d.counters_removed ? ' Отсчёт наряда удалён.' : '');
+    const cleared = d => t('Отметки сняты: {n}.', { n: d.cleared }) + (d.tails_released ? ' ' + t('Хвостов снято из следующих нарядов: {n}.', { n: d.tails_released }) : '')
+      + (d.counters_removed ? ' ' + t('Отсчёт наряда удалён.') : '');
     if ($('j-clear')) $('j-clear').onclick = async () => {
-      const lines = [`Снять отметки у всех пунктов (${marked()})? Комментарии останутся.`];
+      const lines = [t('Снять отметки у всех пунктов ({n})? Комментарии останутся.', { n: marked() })];
       const gone = items.filter(i => i.status === 'перенесено' && i.carried_on).length;
-      if (gone) lines.push(`Переносы, уже ушедшие в следующий наряд (${gone}), оттуда снимутся.`);
+      if (gone) lines.push(t('Переносы, уже ушедшие в следующий наряд ({n}), оттуда снимутся.', { n: gone }));
       if (!confirm(lines.join('\n'))) return;
       $('j-clear').disabled = true;
       const res = await rpc('clear_job_marks', { p_job: j.id });
-      if (res.error) { $('j-clear').disabled = false; say('Отметки не сняты: ' + res.error, true); return; }
+      if (res.error) { $('j-clear').disabled = false; say(t('Отметки не сняты: {e}', { e: res.error }), true); return; }
       showJobCard($view, j.id, cleared(res.data));
     };
     if ($('j-close')) $('j-close').onclick = async () => {
-      const lines = [`Завершить наряд ${c.code} · ${wdDate(j.date)}?`];
+      const lines = [t('Завершить наряд {c} · {d}?', { c: c.code, d: wdDate(j.date) })];
       const cd = j.date <= iso(new Date()) ? j.date : iso(new Date());
-      if (j.seasonal !== 'нет') lines.push(`Поставится отсчёт «${j.seasonal}» ${ruDate(cd)} — цикл ${c.code} пойдёт от него (неделя 1).`);
+      if (j.seasonal !== 'нет') lines.push(t('Поставится отсчёт «{r}» {d} — цикл {c} пойдёт от него (неделя 1).', { r: t(j.seasonal), d: ruDate(cd), c: c.code }));
       const tails = items.filter(i => i.status === 'перенесено').length;
-      if (tails) lines.push(`Переносы (${tails}) остаются хвостами — уйдут в следующий наряд того же цикла.`);
-      lines.push('Отметки после этого закрыты (вернуть — «Вернуть в работу»).');
+      if (tails) lines.push(t('Переносы ({n}) остаются хвостами — уйдут в следующий наряд того же цикла.', { n: tails }));
+      lines.push(t('Отметки после этого закрыты (вернуть — «Вернуть в работу»).'));
       if (!confirm(lines.join('\n'))) return;
       $('j-close').disabled = true;
       const res = await rpc('close_job', { p_job: j.id });
       if (res.error) { $('j-close').disabled = false; say(res.error, true); return; }
-      flash = 'Завершён.' + (res.data.reason ? ` Отсчёт «${res.data.reason}» ${ruDate(res.data.counter)} — цикл отсюда.` : '');
+      flash = t('Завершён.') + (res.data.reason ? ' ' + t('Отсчёт «{r}» {d} — цикл отсюда.', { r: t(res.data.reason), d: ruDate(res.data.counter) }) : '');
       ctx.go('#/jobs/' + j.id);
     };
     if ($('j-reopen')) {
@@ -337,14 +338,14 @@ export function showJobCard($view, id, note = '') {
         lock(true);
         const res = await rpc('reopen_job', { p_job: j.id });
         if (res.error) { lock(false); $err.textContent = res.error; return; }
-        flash = 'Снова в работе, отметки на месте.' + (res.data.counters_removed ? ' Отсчёт наряда удалён.' : '');
+        flash = t('Снова в работе, отметки на месте.') + (res.data.counters_removed ? ' ' + t('Отсчёт наряда удалён.') : '');
         ctx.go('#/jobs/' + j.id);
       };
       $('j-ro-clear').onclick = async () => {
         lock(true);
         const res = await rpc('clear_job_marks', { p_job: j.id, p_reopen: true });
-        if (res.error) { lock(false); $err.textContent = 'Не вернули: ' + res.error + ' Наряд остался завершённым.'; return; }
-        flash = 'Снова в работе. ' + cleared(res.data);
+        if (res.error) { lock(false); $err.textContent = t('Не вернули: {e}', { e: res.error }) + ' ' + t('Наряд остался завершённым.'); return; }
+        flash = t('Снова в работе.') + ' ' + cleared(res.data);
         ctx.go('#/jobs/' + j.id);
       };
     }
@@ -358,16 +359,16 @@ function itemRow(i, from, editable = false) {
   const meta = [
     i.functions ? i.functions.split(', ').map(f => `<span class="code">${esc(f)}</span>`).join('') : '',
     codes.length ? `<span class="icodes" title="${esc(codes.map(c => c.code + ' — ' + c.meaning).join('; '))}">← ${codes.map(c => esc(c.code)).join(', ')}</span>` : '',
-    i.carried_from_id ? `<span class="tag mine">· с ${from.has(i.carried_from_id) ? dm(from.get(i.carried_from_id)) : '?'}</span>` : '',
-    i.status && !editable ? `<span class="tag">${esc(ITEM_ST[i.status])}</span>` : '',
+    i.carried_from_id ? `<span class="tag mine">· ${t('с')} ${from.has(i.carried_from_id) ? dm(from.get(i.carried_from_id)) : '?'}</span>` : '',
+    i.status && !editable ? `<span class="tag">${esc(t(ITEM_ST[i.status]))}</span>` : '',
   ].filter(Boolean).join(' ');
   return `<tr${i.status ? ' class="marked"' : ''}><td class="mk">${MARK[i.mandatory]}</td><td class="it">
     <div class="nm">${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}</div>
     ${meta ? `<div class="meta">${meta}</div>` : ''}
-    ${editable ? `<div class="jm" data-id="${i.id}"><span class="seg">${MARKS.map(([v, sym, t]) =>
-        `<button type="button" data-st="${v}" title="${t}"${i.status === v ? ' class="on"' : ''}>${sym}<span class="jl"> ${t}</span></button>`).join('')}</span>
-        <button type="button" class="link jc"${i.comment ? ' hidden' : ''}>коммент.</button></div>
-      <textarea class="jcm" rows="1" placeholder="комментарий — сохранится, когда уйдёте из поля"${i.comment ? '' : ' hidden'}>${esc(i.comment || '')}</textarea>`
+    ${editable ? `<div class="jm" data-id="${i.id}"><span class="seg">${MARKS.map(([v, sym, mt]) =>
+        `<button type="button" data-st="${v}" title="${t(mt)}"${i.status === v ? ' class="on"' : ''}>${sym}<span class="jl"> ${t(mt)}</span></button>`).join('')}</span>
+        <button type="button" class="link jc"${i.comment ? ' hidden' : ''}>${t('коммент.')}</button></div>
+      <textarea class="jcm" rows="1" placeholder="${t('комментарий — сохранится, когда уйдёте из поля')}"${i.comment ? '' : ' hidden'}>${esc(i.comment || '')}</textarea>`
       : i.comment ? `<div class="sub">${esc(i.comment)}</div>` : ''}</td></tr>`;
 }
 
@@ -377,18 +378,18 @@ async function build(jobId) {
   if (error) {
     const m = error.message || String(error);
     return { error: /build_job|function .* does not exist|schema cache/i.test(m)
-      ? 'В базе нет функции сборки — запустите 12_jobs.sql в SQL Editor.' : 'Не собрался: ' + m };
+      ? t('В базе нет функции сборки — запустите 12_jobs.sql в SQL Editor.') : t('Не собрался: {e}', { e: m }) };
   }
-  const parts = [`регламент ${data.regular}`, data.seasonal ? `${data.seasonal === 1 ? 'сезонный' : 'сезонных'} ${data.seasonal}` : '',
-    data.carried ? `хвостов ${data.carried}${data.merged ? ` (к пунктам наряда — ${data.merged})` : ''}` : ''].filter(Boolean);
-  return { text: `Собран: ${levelText(data.level, data.week)} — ${parts.join(', ')}.`, data };
+  const parts = [t('регламент {n}', { n: data.regular }), data.seasonal ? t('сезонных {n}', { n: data.seasonal }) : '',
+    data.carried ? t('хвостов {n}', { n: data.carried }) + (data.merged ? ' ' + t('(к пунктам наряда — {n})', { n: data.merged }) : '') : ''].filter(Boolean);
+  return { text: t('Собран: {lv} — {p}.', { lv: levelText(data.level, data.week), p: parts.join(', ') }), data };
 }
 
 // ---------------------------------------------------------------- новый / правка
 let dirty = () => false;
 export function jobsCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Наряд не сохранён. Уйти и потерять правку?')) return false;
+  if (!confirm(t('Наряд не сохранён. Уйти и потерять правку?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -398,8 +399,8 @@ export function showJobEdit($view, id, carId = null) {
   withBase($view, async b => {
     const isNew = id == null;
     const j = isNew ? null : b.jobs.find(x => x.id === +id);
-    if (!isNew && !j) { $view.innerHTML = `<a class="back" href="#/jobs">← Наряды</a><p>Такого наряда нет (удалён?).</p>`; return; }
-    if (!b.cars.length) { $view.innerHTML = `<a class="back" href="#/jobs">← Наряды</a><p>Сначала машина.</p><a class="btn" href="#/cars/new">Добавить машину</a>`; return; }
+    if (!isNew && !j) { $view.innerHTML = `<a class="back" href="#/jobs">${t('← Наряды')}</a><p>${t('Такого наряда нет (удалён?).')}</p>`; return; }
+    if (!b.cars.length) { $view.innerHTML = `<a class="back" href="#/jobs">${t('← Наряды')}</a><p>${t('Сначала машина.')}</p><a class="btn" href="#/cars/new">${t('Добавить машину')}</a>`; return; }
     if (isNew && !carId) { try { carId = +sessionStorage.getItem('wwdc.sched.car') || null; } catch {} }
     const f = {
       car_id: j?.car_id || (b.car.has(carId) ? carId : b.cars[0].id),
@@ -421,31 +422,31 @@ export function showJobEdit($view, id, carId = null) {
     };
 
     $view.innerHTML = `
-      <a class="back" href="${back}">← ${isNew ? 'Наряды' : 'Наряд ' + esc(j.car.code) + ' · ' + esc(wdDate(j.date))}</a>
+      <a class="back" href="${back}">← ${isNew ? t('Наряды') : t('Наряд') + ' ' + esc(j.car.code) + ' · ' + esc(wdDate(j.date))}</a>
       <form class="pedit" id="jf" autocomplete="off">
-        <div class="pcodebig">${isNew ? 'Новый наряд' : 'Наряд'}</div>
+        <div class="pcodebig">${isNew ? t('Новый наряд') : t('Наряд')}</div>
         <div class="two">
-          <div><label for="j-car">Машина</label><select id="j-car" class="full"${isNew ? '' : ' disabled'}>${b.cars.map(c =>
+          <div><label for="j-car">${t('Машина')}</label><select id="j-car" class="full"${isNew ? '' : ' disabled'}>${b.cars.map(c =>
             `<option value="${c.id}"${c.id === f.car_id ? ' selected' : ''}>${esc(c.code)} · ${esc(c.name)}</option>`).join('')}</select></div>
-          <div><label for="j-date">Дата</label><input type="date" id="j-date" value="${esc(f.date)}" required></div>
+          <div><label for="j-date">${t('Дата')}</label><input type="date" id="j-date" value="${esc(f.date)}" required></div>
         </div>
-        <label for="j-season">Сезонный</label>
-        <select id="j-season">${SEASONS.map(([v, t]) => `<option value="${v}"${v === f.seasonal ? ' selected' : ''}>${t}</option>`).join('')}</select>
-        <div class="hint">Сезонный наряд — регламент месяца плюс весенние или осенние пункты.</div>
+        <label for="j-season">${t('Сезонный')}</label>
+        <select id="j-season">${SEASONS.map(([v, st]) => `<option value="${v}"${v === f.seasonal ? ' selected' : ''}>${t(st)}</option>`).join('')}</select>
+        <div class="hint">${t('Сезонный наряд — регламент месяца плюс весенние или осенние пункты.')}</div>
         <div class="jplan" id="j-plan"></div>
-        <label for="j-wash">Мойка кузова</label>
-        <select id="j-wash" class="full"><option value="">— решу по погоде и осмотру</option>${ref.wash.map(w =>
+        <label for="j-wash">${t('Мойка кузова')}</label>
+        <select id="j-wash" class="full"><option value="">${t('— решу по погоде и осмотру')}</option>${ref.wash.map(w =>
           `<option value="${w.id}"${w.id === +f.wash_method_id ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
-        <div class="hint">Всё после мойки — сам.</div>
-        ${isNew ? '' : closed ? `<label>Статус</label><div>${esc(j.status)}</div>` : `<label for="j-status">Статус</label>
-          <select id="j-status">${STATUSES.map(s => `<option${s === f.status ? ' selected' : ''}>${s}</option>`).join('')}</select>
-          <div class="hint">«Завершён» — кнопкой «Завершить» в наряде, когда отмечены все пункты.</div>`}
-        <label for="j-note">Заметка</label>
-        <textarea id="j-note" rows="2" placeholder="важное с листа осмотра, где мою, что купить">${esc(f.note)}</textarea>
+        <div class="hint">${t('Всё после мойки — сам.')}</div>
+        ${isNew ? '' : closed ? `<label>${t('Статус')}</label><div>${esc(t(j.status))}</div>` : `<label for="j-status">${t('Статус')}</label>
+          <select id="j-status">${STATUSES.map(s => `<option value="${s}"${s === f.status ? ' selected' : ''}>${t(s)}</option>`).join('')}</select>
+          <div class="hint">${t('«Завершён» — кнопкой «Завершить» в наряде, когда отмечены все пункты.')}</div>`}
+        <label for="j-note">${t('Заметка')}</label>
+        <textarea id="j-note" rows="2" placeholder="${t('важное с листа осмотра, где мою, что купить')}">${esc(f.note)}</textarea>
         <div class="actions">
-          <button class="btn" type="submit" id="j-save">${isNew ? 'Создать и собрать' : 'Сохранить'}</button>
-          <a class="btn ghost" href="${back}">Отмена</a>
-          ${isNew ? '' : '<button class="btn ghost right danger" type="button" id="j-del">Удалить</button>'}
+          <button class="btn" type="submit" id="j-save">${isNew ? t('Создать и собрать') : t('Сохранить')}</button>
+          <a class="btn ghost" href="${back}">${t('Отмена')}</a>
+          ${isNew ? '' : `<button class="btn ghost right danger" type="button" id="j-del">${t('Удалить')}</button>`}
         </div>
         <div class="err" id="j-err"></div>
       </form>`;
@@ -462,29 +463,29 @@ export function showJobEdit($view, id, carId = null) {
       const my = ++seq, c = b.car.get(+f.car_id), $p = $('j-plan');
       if (!f.date) { $p.innerHTML = ''; return; }
       const p = planFor(c, f.date, f.seasonal, b.cycle);
-      const lines = [`Выходные ${wkendOf(f.date)}.`];
-      if (p.noStart) lines.push(`<span class="cwarn">График ${esc(c.code)} на эту дату не начат — нечего собирать. Поставьте «старт» в <a href="#/cars/${c.id}">карточке машины</a> или выберите сезонный.</span>`);
+      const lines = [t('Выходные {w}.', { w: wkendOf(f.date) })];
+      if (p.noStart) lines.push(`<span class="cwarn">${t('График {c} на эту дату не начат — нечего собирать. Поставьте «старт» в <a href="{h}">карточке машины</a> или выберите сезонный.', { c: esc(c.code), h: '#/cars/' + c.id })}</span>`);
       else {
-        let t = `Наряд <b>${esc(levelText(p.level, p.week))}</b>`;
-        if (f.seasonal !== 'нет' && (!p.weekObj || p.weekObj.level < 3)) t += ' <span class="muted">— сезонный = месяц</span>';
-        else if (p.weekObj?.raised) t += ' <span class="muted">— по мин. уровню машины</span>';
-        lines.push(t + (p.cnt ? ` (от отсчёта ${ruDate(p.cnt.date)}, ${esc(p.cnt.reason)})` : ' (графика нет — только сезонный)') + '.');
+        let s0 = `${t('Наряд')} <b>${esc(levelText(p.level, p.week))}</b>`;
+        if (f.seasonal !== 'нет' && (!p.weekObj || p.weekObj.level < 3)) s0 += ` <span class="muted">${t('— сезонный = месяц')}</span>`;
+        else if (p.weekObj?.raised) s0 += ` <span class="muted">${t('— по мин. уровню машины')}</span>`;
+        lines.push(s0 + ' ' + (p.cnt ? t('(от отсчёта {d}, {r})', { d: ruDate(p.cnt.date), r: esc(t(p.cnt.reason)) }) : t('(графика нет — только сезонный)')) + '.');
         const rows = await loadMine(c.id);
         if (my !== seq) return;
         if (rows) {
           const has = (v, l) => v != null && v > 0 && v <= l;          // null <= 1 в JS — истина; пусто = «нет»
           const reg = rows.filter(r => r.kind === 'регулярный' && r.enabled && (has(r.mandatory_from, p.level) || has(r.optional_from, p.level)));
           const m = reg.filter(r => has(r.mandatory_from, p.level)).length;
-          let s = `Пунктов регламента — ${reg.length}: ${MARK['обязательно']} ${m}, ${MARK['по необходимости']} ${reg.length - m}`;
-          if (f.seasonal !== 'нет') s += `; ${f.seasonal} — ${rows.filter(r => r.kind === f.seasonal && r.enabled).length}`;
-          lines.push(s + '; плюс перенесённое с прошлых нарядов.');
+          let s = t('Пунктов регламента — {n}', { n: reg.length }) + `: ${MARK['обязательно']} ${m}, ${MARK['по необходимости']} ${reg.length - m}`;
+          if (f.seasonal !== 'нет') s += `; ${t(f.seasonal)} — ${rows.filter(r => r.kind === f.seasonal && r.enabled).length}`;
+          lines.push(s + '; ' + t('плюс перенесённое с прошлых нарядов.'));
         }
       }
       const d = dupe();
-      if (d.length) lines.push(`<span class="cwarn">На эти выходные у ${esc(c.code)} уже есть наряд: ${d.map(x => `<a href="#/jobs/${x.id}">${esc(wdDate(x.date))}</a>`).join(', ')}.</span>`);
+      if (d.length) lines.push(`<span class="cwarn">${t('На эти выходные у {c} уже есть наряд:', { c: esc(c.code) })} ${d.map(x => `<a href="#/jobs/${x.id}">${esc(wdDate(x.date))}</a>`).join(', ')}.</span>`);
       if (!isNew && j.built_at && (f.date !== j.date || f.seasonal !== j.seasonal)) lines.push(marked
-        ? `<span class="cwarn">В наряде есть отметки — пункты останутся как собраны (${esc(levelText(j.level, j.cycle_week))}).</span>`
-        : 'После сохранения пункты пересоберутся.');
+        ? `<span class="cwarn">${t('В наряде есть отметки — пункты останутся как собраны ({lv}).', { lv: esc(levelText(j.level, j.cycle_week)) })}</span>`
+        : t('После сохранения пункты пересоберутся.'));
       $p.innerHTML = lines.map(l => `<div>${l}</div>`).join('');
     };
     $('j-car').onchange = e => { f.car_id = +e.target.value; plan(); };
@@ -498,22 +499,22 @@ export function showJobEdit($view, id, carId = null) {
     $('jf').onsubmit = async ev => {
       ev.preventDefault();
       const $err = $('j-err'), $b = $('j-save');
-      if (!f.date) { $err.textContent = 'Нет даты.'; return; }
+      if (!f.date) { $err.textContent = t('Нет даты.'); return; }
       const c = b.car.get(+f.car_id);
       const p = planFor(c, f.date, f.seasonal, b.cycle);
-      if (isNew && p.noStart) { $err.textContent = `График ${c.code} на ${ruDate(f.date)} не начат — нечего собирать.`; return; }
+      if (isNew && p.noStart) { $err.textContent = t('График {c} на {d} не начат — нечего собирать.', { c: c.code, d: ruDate(f.date) }); return; }
       if (!isNew && !dirty()) { location.hash = back; return; }
-      $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+      $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
       const row = { date: f.date, seasonal: f.seasonal, wash_method_id: f.wash_method_id || null, note: f.note.trim() || null };
       if (!isNew && !closed) row.status = f.status;
       let jobId = j?.id;
       if (isNew) {
         const { data, error } = await ctx.sb.from('jobs').insert({ car_id: c.id, ...row }).select('id').single();
-        if (error) { $b.disabled = false; $b.textContent = 'Создать и собрать'; $err.textContent = 'Не сохранилось: ' + error.message; return; }
+        if (error) { $b.disabled = false; $b.textContent = t('Создать и собрать'); $err.textContent = t('Не сохранилось: {e}', { e: error.message }); return; }
         jobId = data.id;
       } else {
         const { error } = await ctx.sb.from('jobs').update(row).eq('id', jobId);
-        if (error) { $b.disabled = false; $b.textContent = 'Сохранить'; $err.textContent = 'Не сохранилось: ' + error.message; return; }
+        if (error) { $b.disabled = false; $b.textContent = t('Сохранить'); $err.textContent = t('Не сохранилось: {e}', { e: error.message }); return; }
       }
       dirty = () => false;
       // собрать: новый — всегда; правка — если сменились дата / сезон, отметок нет и наряд открыт
@@ -522,7 +523,7 @@ export function showJobEdit($view, id, carId = null) {
       let msg = '';
       if (rebuild) {
         const res = await build(jobId);
-        msg = res.error ? (isNew ? 'Наряд создан, но ' : 'Сохранено, но ') + res.error[0].toLowerCase() + res.error.slice(1) : res.text;
+        msg = res.error ? (isNew ? t('Наряд создан, но {e}', { e: res.error[0].toLowerCase() + res.error.slice(1) }) : t('Сохранено, но {e}', { e: res.error[0].toLowerCase() + res.error.slice(1) })) : res.text;
       }
       flash = msg;
       ctx.go('#/jobs/' + jobId);
@@ -531,14 +532,14 @@ export function showJobEdit($view, id, carId = null) {
     const del = $('j-del');
     if (del) del.onclick = async () => {
       const tailsOut = await ctx.sb.from('job_items').select('id', { count: 'exact', head: true }).eq('job_id', j.id).eq('carried_on', true);
-      const lines = [`Удалить наряд ${j.car.code} · ${wdDate(j.date)}?`];
-      if (j.st.n) lines.push(`Вместе с ним — пункты (${j.st.n})${marked ? `, из них с отметками ${marked}` : ''}.`);
-      if (j.st.carried) lines.push(`Пришедшие в него хвосты (${j.st.carried}) освободятся и уйдут в следующий собранный наряд.`);
-      if (tailsOut.count) lines.push(`Его переносы, уже забранные другим нарядом (${tailsOut.count}), там останутся.`);
+      const lines = [t('Удалить наряд {c} · {d}?', { c: j.car.code, d: wdDate(j.date) })];
+      if (j.st.n) lines.push(t('Вместе с ним — пункты ({n})', { n: j.st.n }) + (marked ? ', ' + t('из них с отметками {n}', { n: marked }) : '') + '.');
+      if (j.st.carried) lines.push(t('Пришедшие в него хвосты ({n}) освободятся и уйдут в следующий собранный наряд.', { n: j.st.carried }));
+      if (tailsOut.count) lines.push(t('Его переносы, уже забранные другим нарядом ({n}), там останутся.', { n: tailsOut.count }));
       if (!confirm(lines.join('\n'))) return;
       del.disabled = true;
       const { error } = await ctx.sb.from('jobs').delete().eq('id', j.id);
-      if (error) { del.disabled = false; $('j-err').textContent = 'Не удалилось: ' + error.message; return; }
+      if (error) { del.disabled = false; $('j-err').textContent = t('Не удалилось: {e}', { e: error.message }); return; }
       dirty = () => false;
       ctx.go('#/jobs');
     };

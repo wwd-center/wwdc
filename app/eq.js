@@ -15,6 +15,7 @@
 // производителей или новый, ОБЯЗАТЕЛЕН (безымянное — «NoName», «AliExpress», «Temu»); название — без бренда,
 // полное имя собирает база. Инструмент без бренда (до 31 или заведён формой процедуры) — «бренд не указан».
 import { mountPrices } from './kb.js';
+import { t } from './i18n.js';   // 0.47
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
 import { mountPracticeRefs } from './practice.js';   // 0.44
@@ -271,37 +272,37 @@ export async function mountEqShelf($box) {
   if (!$box) return;
   const draw = async (msg = '') => {
     let d;
-    try { d = await load(); } catch (e) { $box.innerHTML = `<h2>Инструменты</h2><div class="err">${esc(e.message)}</div>`; return; }
+    try { d = await load(); } catch (e) { $box.innerHTML = `<h2>${t('Инструменты')}</h2><div class="err">${esc(e.message)}</div>`; return; }
     const mine = d.list.filter(e => e.my);
     const hidden = mine.filter(e => !e.my.show_to_group);
     const li = e => `<li>
         <a class="sp" href="#/eq/${e.id}">${esc(e.name)}</a>
-        <span class="sv">${esc(e.kind || '')}${d.has30 && !e.my.show_to_group ? ' · <span class="muted">скрыто</span>' : ''}${e.archived_at ? ' · <span class="muted">в архиве</span>' : ''}</span>
+        <span class="sv">${esc(e.kind || '')}${d.has30 && !e.my.show_to_group ? ` · <span class="muted">${t('скрыто')}</span>` : ''}${e.archived_at ? ` · <span class="muted">${t('в архиве')}</span>` : ''}</span>
         ${e.my.note ? `<span class="sn">${esc(e.my.note)}</span>` : ''}
-        <span class="sb"><button type="button" class="link" data-sw="${e.id}">${e.my.state === 'есть' ? 'в «хочу»' : 'купил — есть'}</button>
-          <button type="button" class="link" data-rm="${e.id}">убрать</button></span>
+        <span class="sb"><button type="button" class="link" data-sw="${e.id}">${e.my.state === 'есть' ? t('в «хочу»') : t('купил — есть')}</button>
+          <button type="button" class="link" data-rm="${e.id}">${t('убрать')}</button></span>
       </li>`;
-    const sect = (st, t) => { const l = mine.filter(e => e.my.state === st); return l.length ? `<h3 class="eqsh">${t} · ${l.length}</h3><ul class="shl">${l.map(li).join('')}</ul>` : ''; };
-    $box.innerHTML = `<h2 id="eq-shelf">Инструменты <a class="h2link" href="#/eq">все инструменты</a></h2>
-      <div class="muted shelfsum">${mine.length ? `есть ${mine.filter(e => e.my.state === 'есть').length} · хочу ${mine.filter(e => e.my.state === 'хочу').length}${d.has30 ? ` · группе видно ${mine.length - hidden.length}` : ''}` : 'Отметок пока нет.'}
-        ${d.has30 && hidden.length ? ` · <button type="button" class="link" id="eq-allshow">показать группе всё (${hidden.length})</button>` : ''}</div>
-      <div class="hint muted">Отметить — в карточке инструмента («База» › «Инструменты» › инструмент › «Моё»).</div>
+    const sect = (st, ht) => { const l = mine.filter(e => e.my.state === st); return l.length ? `<h3 class="eqsh">${t(ht)} · ${l.length}</h3><ul class="shl">${l.map(li).join('')}</ul>` : ''; };
+    $box.innerHTML = `<h2 id="eq-shelf">${t('Инструменты')} <a class="h2link" href="#/eq">${t('все инструменты')}</a></h2>
+      <div class="muted shelfsum">${mine.length ? t('есть {h} · хочу {w}', { h: mine.filter(e => e.my.state === 'есть').length, w: mine.filter(e => e.my.state === 'хочу').length }) + (d.has30 ? ' · ' + t('группе видно {n}', { n: mine.length - hidden.length }) : '') : t('Отметок пока нет.')}
+        ${d.has30 && hidden.length ? ` · <button type="button" class="link" id="eq-allshow">${t('показать группе всё ({n})', { n: hidden.length })}</button>` : ''}</div>
+      <div class="hint muted">${t('Отметить — в карточке инструмента («База» › «Инструменты» › инструмент › «Моё»).')}</div>
       ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
       ${sect('есть', 'Есть')}${sect('хочу', 'Хочу')}`;
     const lock = () => $box.querySelectorAll('button').forEach(b => b.disabled = true);
-    const done = async ({ error }) => { if (error) return draw('Не сохранилось: ' + error.message); draw(); };
+    const done = async ({ error }) => { if (error) return draw(t('Не сохранилось: {e}', { e: error.message })); draw(); };
     $box.querySelectorAll('[data-sw]').forEach(b => b.onclick = async () => {
       const e = d.byId.get(+b.dataset.sw); lock();
       done(await ctx.sb.from('my_equipment').update({ state: e.my.state === 'есть' ? 'хочу' : 'есть' }).eq('owner_id', ctx.uid).eq('equipment_id', e.id));
     });
     $box.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
       const e = d.byId.get(+b.dataset.rm);
-      if (!confirm(`Убрать отметку «${e.my.state}» у «${e.name}»?`)) return;
+      if (!confirm(t('Убрать отметку «{s}» у «{n}»?', { s: t(e.my.state), n: e.name }))) return;
       lock(); done(await ctx.sb.from('my_equipment').delete().eq('owner_id', ctx.uid).eq('equipment_id', e.id));
     });
     const $all = $box.querySelector('#eq-allshow');
     if ($all) $all.onclick = async () => {
-      if (!confirm(`Показать группе все отметки (${hidden.length})? Друзья увидят в карточках инструментов «Есть у: …».`)) return;
+      if (!confirm(t('Показать группе все отметки ({n})? Друзья увидят в карточках инструментов «Есть у: …».', { n: hidden.length }))) return;
       lock(); done(await ctx.sb.from('my_equipment').update({ show_to_group: true }).eq('owner_id', ctx.uid).in('equipment_id', hidden.map(e => e.id)));
     };
   };

@@ -8,6 +8,8 @@
 // «На полке» (фильтр каталога, стена, «Чем» в процедурах) = статус «в наличии» и кол-во > 0 — как было.
 // 0.43: на «Полке» — «−1» (одна упаковка пустая: 2 → 1, последняя — «закончилось»), ссылка в «Докупить».
 
+import { t, vol } from './i18n.js';   // 0.47
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
 export const STATUSES = ['в наличии', 'хочу попробовать', 'пробник', 'закончилось', 'не использую'];
@@ -23,14 +25,14 @@ const volSort = v => {                                // для порядка �
   if (!m) return 1e9;
   return parseFloat(m[1]) * (/^л/i.test(m[2] || '') ? 1000 : 1);
 };
-export const shelfLine = s => [s.volume || 'объём не указан', s.qty !== 1 ? '× ' + s.qty : ''].filter(Boolean).join(' ');
+export const shelfLine = s => [s.volume ? vol(s.volume) : t('объём не указан'), s.qty !== 1 ? '× ' + s.qty : ''].filter(Boolean).join(' ');
 const isIn = s => s.status === 'в наличии' && s.qty > 0;
 
 // ---------------------------------------------------------------- несохранённое
 let dirty = () => false;
 export function shelfCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Правка полки не сохранена. Уйти и потерять её?')) return false;
+  if (!confirm(t('Правка полки не сохранена. Уйти и потерять её?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -48,14 +50,14 @@ export function mountShelfEditor($box, p) {
     const li = s => ed === s.id ? `<li class="on">${formHtml(s)}</li>` : `
       <li class="${isIn(s) ? '' : 'off'}">
         <span class="sv">${esc(shelfLine(s))}</span>
-        <span class="ss">${esc(s.status)}${s.running_low ? ' · <b>заканчивается</b>' : ''}${s.show_to_group ? '' : ' · <span class="muted">скрыто от группы</span>'}</span>
+        <span class="ss">${esc(t(s.status))}${s.running_low ? ` · <b>${t('заканчивается')}</b>` : ''}${s.show_to_group ? '' : ` · <span class="muted">${t('скрыто от группы')}</span>`}</span>
         ${s.note ? `<span class="sn">${esc(s.note)}</span>` : ''}
-        ${ed ? '' : `<span class="sb"><button type="button" class="link" data-ed="${s.id}">править</button>
-          <button type="button" class="link" data-del="${s.id}">убрать</button></span>`}
+        ${ed ? '' : `<span class="sb"><button type="button" class="link" data-ed="${s.id}">${t('править')}</button>
+          <button type="button" class="link" data-del="${s.id}">${t('убрать')}</button></span>`}
       </li>`;
     $box.innerHTML = `
-      ${list.length ? `<ul class="shl">${list.map(li).join('')}</ul>` : '<div class="muted">Нет на моей полке.</div>'}
-      ${ed === 'new' ? formHtml(null) : ed ? '' : `<div class="cntadd"><button type="button" class="btn ghost small" id="s-add">${list.length ? 'Ещё объём' : 'На полку'}</button></div>`}
+      ${list.length ? `<ul class="shl">${list.map(li).join('')}</ul>` : `<div class="muted">${t('Нет на моей полке.')}</div>`}
+      ${ed === 'new' ? formHtml(null) : ed ? '' : `<div class="cntadd"><button type="button" class="btn ghost small" id="s-add">${list.length ? t('Ещё объём') : t('На полку')}</button></div>`}
       <div class="err" id="s-msg"></div>`;
     if (ed) bindForm(); else {
       $box.querySelector('#s-add').onclick = () => { ed = 'new'; draw(); $box.querySelector('#s-vol')?.focus(); };
@@ -69,24 +71,24 @@ export function mountShelfEditor($box, p) {
     const inList = !v || VOLUMES.includes(v);
     return `<form class="pedit cform sform" id="s-form" autocomplete="off">
       <div class="three">
-        <div><label for="s-vol">Объём</label><select id="s-vol">
-          <option value=""${!v ? ' selected' : ''}>— не указан</option>
-          ${VOLUMES.map(x => `<option${x === v ? ' selected' : ''}>${x}</option>`).join('')}
-          <option value="${OTHER}"${!inList ? ' selected' : ''}>другое…</option></select></div>
-        <div><label for="s-qty">Сколько</label><input type="number" id="s-qty" min="0" step="1" inputmode="numeric" value="${s ? s.qty : 1}" required></div>
+        <div><label for="s-vol">${t('Объём')}</label><select id="s-vol">
+          <option value=""${!v ? ' selected' : ''}>${t('— не указан')}</option>
+          ${VOLUMES.map(x => `<option value="${x}"${x === v ? ' selected' : ''}>${vol(x)}</option>`).join('')}
+          <option value="${OTHER}"${!inList ? ' selected' : ''}>${t('другое…')}</option></select></div>
+        <div><label for="s-qty">${t('Сколько')}</label><input type="number" id="s-qty" min="0" step="1" inputmode="numeric" value="${s ? s.qty : 1}" required></div>
       </div>
-      <div id="s-otherbox"${inList ? ' hidden' : ''}><label for="s-other">Объём словами</label>
-        <input type="text" id="s-other" value="${esc(inList ? '' : v)}" placeholder="напр. 4,7 л; 946 мл" maxlength="20"></div>
-      <label for="s-status">Статус</label>
-      <select id="s-status">${STATUSES.map(x => `<option${x === (s?.status || 'в наличии') ? ' selected' : ''}>${x}</option>`).join('')}</select>
-      <label class="check sub"><input type="checkbox" id="s-low"${s?.running_low ? ' checked' : ''}> заканчивается — пора докупить</label>
-      <label class="check sub tight"><input type="checkbox" id="s-group"${!s || s.show_to_group ? ' checked' : ''}> показывать группе — друзья видят в карточке «Есть у: …»</label>
-      <label for="s-note">Заметка <span class="muted">— необязательно</span></label>
-      <input type="text" id="s-note" value="${esc(s?.note || '')}" placeholder="напр. открыт 12.2026; в гараже">
+      <div id="s-otherbox"${inList ? ' hidden' : ''}><label for="s-other">${t('Объём словами')}</label>
+        <input type="text" id="s-other" value="${esc(inList ? '' : v)}" placeholder="${t('напр. 4,7 л; 946 мл')}" maxlength="20"></div>
+      <label for="s-status">${t('Статус')}</label>
+      <select id="s-status">${STATUSES.map(x => `<option value="${x}"${x === (s?.status || 'в наличии') ? ' selected' : ''}>${t(x)}</option>`).join('')}</select>
+      <label class="check sub"><input type="checkbox" id="s-low"${s?.running_low ? ' checked' : ''}> ${t('заканчивается — пора докупить')}</label>
+      <label class="check sub tight"><input type="checkbox" id="s-group"${!s || s.show_to_group ? ' checked' : ''}> ${t('показывать группе — друзья видят в карточке «Есть у: …»')}</label>
+      <label for="s-note">${t('Заметка')} <span class="muted">${t('— необязательно')}</span></label>
+      <input type="text" id="s-note" value="${esc(s?.note || '')}" placeholder="${t('напр. открыт 12.2026; в гараже')}">
       <div class="hint" id="s-hint"></div>
       <div class="actions">
-        <button class="btn small" type="submit" id="s-save">Сохранить</button>
-        <button class="btn ghost small" type="button" id="s-cancel">Отмена</button>
+        <button class="btn small" type="submit" id="s-save">${t('Сохранить')}</button>
+        <button class="btn ghost small" type="button" id="s-cancel">${t('Отмена')}</button>
       </div>
       <div class="err" id="s-err"></div>
     </form>`;
@@ -107,12 +109,12 @@ export function mountShelfEditor($box, p) {
       };
     };
     const first = JSON.stringify(val());
-    dirty = () => JSON.stringify(val()) !== first;
+    dirty = () => !!$('s-vol') && JSON.stringify(val()) !== first;   // 0.47: форма ушла со страницы — не мешает уходу
     const check = v => {
-      if (!Number.isInteger(v.qty) || v.qty < 0) return 'Сколько — целое число, 0 и больше.';
-      if ($('s-vol').value === OTHER && !v.volume) return 'Впишите объём словами или выберите из списка.';
+      if (!Number.isInteger(v.qty) || v.qty < 0) return t('Сколько — целое число, 0 и больше.');
+      if ($('s-vol').value === OTHER && !v.volume) return t('Впишите объём словами или выберите из списка.');
       const twin = p.mine.find(s => s !== cur && volKey(s.volume) === volKey(v.volume));
-      if (twin) return `${v.volume ? 'Объём «' + v.volume + '»' : 'Строка без объёма'} уже есть на полке — правьте её (сколько штук — числом).`;
+      if (twin) return (v.volume ? t('Объём «{v}»', { v: vol(v.volume) }) : t('Строка без объёма')) + ' ' + t('уже есть на полке — правьте её (сколько штук — числом).');
       return '';
     };
     const hint = () => {
@@ -120,8 +122,8 @@ export function mountShelfEditor($box, p) {
       $('s-err').textContent = '';
       $('s-otherbox').hidden = $('s-vol').value !== OTHER;
       $('s-hint').innerHTML = e ? `<span class="cwarn">${esc(e)}</span>`
-        : v.status === 'в наличии' && v.qty === 0 ? 'Сколько — 0: в «моей полке», на стене и в «Чем» не считается. Кончилось — статус «закончилось».'
-        : v.status !== 'в наличии' ? `«${esc(v.status)}» — в «моей полке», на стене и в «Чем» не считается; в списке «Полка» — своей группой.`
+        : v.status === 'в наличии' && v.qty === 0 ? t('Сколько — 0: в «моей полке», на стене и в «Чем» не считается. Кончилось — статус «закончилось».')
+        : v.status !== 'в наличии' ? t('«{s}» — в «моей полке», на стене и в «Чем» не считается; в списке «Полка» — своей группой.', { s: esc(t(v.status)) })
         : '';
     };
     ['s-vol', 's-qty', 's-other', 's-status', 's-low', 's-group', 's-note'].forEach(i => { $(i).oninput = hint; $(i).onchange = hint; });
@@ -132,13 +134,13 @@ export function mountShelfEditor($box, p) {
       const v = val(), e = check(v);
       if (e) { $('s-err').textContent = e; return; }
       if (cur && !dirty()) { ed = null; draw(); return; }
-      const $b = $('s-save'); $b.disabled = true; $b.textContent = 'Сохраняю…';
+      const $b = $('s-save'); $b.disabled = true; $b.textContent = t('Сохраняю…');
       const { error } = cur
         ? await ctx.sb.from('shelf').update(v).eq('id', cur.id)
         : await ctx.sb.from('shelf').insert({ product_id: p.id, ...v });
       if (error) {
-        $b.disabled = false; $b.textContent = 'Сохранить';
-        $('s-err').textContent = error.code === '23505' ? 'Такой объём этого средства уже на полке — обновите страницу.' : 'Не сохранилось: ' + error.message;
+        $b.disabled = false; $b.textContent = t('Сохранить');
+        $('s-err').textContent = error.code === '23505' ? t('Такой объём этого средства уже на полке — обновите страницу.') : t('Не сохранилось: {e}', { e: error.message });
         return;
       }
       dirty = () => false;
@@ -149,14 +151,14 @@ export function mountShelfEditor($box, p) {
 
   const del = async id => {
     const s = p.mine.find(x => x.id === id);
-    if (!confirm(`Убрать с полки: ${p.name}, ${shelfLine(s)}?\nСтрока удалится совсем. Если просто кончилось — лучше «править» › статус «закончилось».`)) return;
+    if (!confirm(t('Убрать с полки: {p}, {l}?', { p: p.name, l: shelfLine(s) }) + '\n' + t('Строка удалится совсем. Если просто кончилось — лучше «править» › статус «закончилось».'))) return;
     const { error } = await ctx.sb.from('shelf').delete().eq('id', id);
-    if (error) { $box.querySelector('#s-msg').textContent = 'Не удалилось: ' + error.message; return; }
+    if (error) { $box.querySelector('#s-msg').textContent = t('Не удалилось: {e}', { e: error.message }); return; }
     await refresh();
   };
 
   const refresh = async () => {
-    try { await ctx.reload(); } catch (e) { $box.querySelector('#s-msg') && ($box.querySelector('#s-msg').textContent = 'Перечитать не вышло: ' + e.message); return; }
+    try { await ctx.reload(); } catch (e) { $box.querySelector('#s-msg') && ($box.querySelector('#s-msg').textContent = t('Перечитать не вышло: {e}', { e: e.message })); return; }
     const fresh = ctx.db.byCode.get(p.code);
     if (fresh) p = fresh;
     draw();
@@ -182,35 +184,35 @@ export function showShelf($page) {
     const hidden = all.filter(x => !x.s.show_to_group);
     const row = ({ s, p }) => `<li class="${s.status === 'в наличии' && !s.qty ? 'off' : ''}">
         <a class="sp" href="#/p/${esc(p.code)}">${esc(p.name)}</a>
-        <span class="sv">${esc(shelfLine(s))}${s.running_low ? ' · <b>заканчивается</b>' : ''}${s.show_to_group ? '' : ' · <span class="muted">скрыто</span>'}</span>
+        <span class="sv">${esc(shelfLine(s))}${s.running_low ? ` · <b>${t('заканчивается')}</b>` : ''}${s.show_to_group ? '' : ` · <span class="muted">${t('скрыто')}</span>`}</span>
         ${s.note ? `<span class="sn">${esc(s.note)}</span>` : ''}
-        <span class="sb">${p.apps.length ? `<a class="link" href="#/p/${esc(p.code)}/my">мой опыт</a>` : ''}${s.status === 'в наличии'
-          ? `<button type="button" class="link" data-dec="${s.id}" title="одна упаковка пустая: ${s.qty > 1 ? 'станет ' + (s.qty - 1) : 'последняя — «закончилось»'}">−1</button>
-             <button type="button" class="link" data-low="${s.id}">${s.running_low ? 'не заканчивается' : 'заканчивается'}</button>
-             <button type="button" class="link" data-out="${s.id}">закончилось</button>`
-          : s.status === 'закончилось' ? `<button type="button" class="link" data-in="${s.id}">снова есть</button>` : ''}</span>
+        <span class="sb">${p.apps.length ? `<a class="link" href="#/p/${esc(p.code)}/my">${t('мой опыт')}</a>` : ''}${s.status === 'в наличии'
+          ? `<button type="button" class="link" data-dec="${s.id}" title="${t('одна упаковка пустая: {x}', { x: s.qty > 1 ? t('станет {n}', { n: s.qty - 1 }) : t('последняя — «закончилось»') })}">−1</button>
+             <button type="button" class="link" data-low="${s.id}">${s.running_low ? t('не заканчивается') : t('заканчивается')}</button>
+             <button type="button" class="link" data-out="${s.id}">${t('закончилось')}</button>`
+          : s.status === 'закончилось' ? `<button type="button" class="link" data-in="${s.id}">${t('снова есть')}</button>` : ''}</span>
       </li>`;
     $view.innerHTML = `
       <div class="shelfpage">
-        <h1 class="ptitle">Моя полка</h1>
+        <h1 class="ptitle">${t('Моя полка')}</h1>
         <div class="muted shelfsum">${all.length
-          ? `${all.filter(x => x.s.status === 'в наличии').length} в наличии · строк ${all.length} · группе видно ${all.length - hidden.length}`
-          : 'Полка пуста.'}
-          ${hidden.length ? ` · <button type="button" class="link" id="all-show">показать группе всё (${hidden.length})</button>` : ''}</div>
-        <div class="hint muted">Добавить средство — в его карточке («Средства» › средство › «Моя полка» › «На полку»). Там же — объём, статус, заметка. «−1» — одна упаковка пустая (последняя — «закончилось»). Что купить — «Докупить».</div>
+          ? t('{n} в наличии · строк {r} · группе видно {g}', { n: all.filter(x => x.s.status === 'в наличии').length, r: all.length, g: all.length - hidden.length })
+          : t('Полка пуста.')}
+          ${hidden.length ? ` · <button type="button" class="link" id="all-show">${t('показать группе всё ({n})', { n: hidden.length })}</button>` : ''}</div>
+        <div class="hint muted">${t('Добавить средство — в его карточке («Средства» › средство › «Моя полка» › «На полку»). Там же — объём, статус, заметка. «−1» — одна упаковка пустая (последняя — «закончилось»). Что купить — «Докупить».')}</div>
         ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
-        ${low.length ? `<h2>Заканчивается <a class="h2link" href="#/buy">докупить</a></h2><ul class="shl">${low.map(row).join('')}</ul>` : ''}
-        ${GROUPS.map(([k, t]) => {
+        ${low.length ? `<h2>${t('Заканчивается')} <a class="h2link" href="#/buy">${t('докупить')}</a></h2><ul class="shl">${low.map(row).join('')}</ul>` : ''}
+        ${GROUPS.map(([k, gt]) => {
           const g = all.filter(x => x.s.status === k);
-          return g.length ? `<h2>${t} · ${g.length}</h2><ul class="shl">${g.map(row).join('')}</ul>` : '';
+          return g.length ? `<h2>${t(gt)} · ${g.length}</h2><ul class="shl">${g.map(row).join('')}</ul>` : '';
         }).join('')}
       </div>`;
     const find = id => all.find(x => x.s.id === id).s;
     const upd = async (id, patch) => {
       $view.querySelectorAll('.sb button, #all-show').forEach(b => b.disabled = true);
       const { error } = await ctx.sb.from('shelf').update(patch).eq('id', id);
-      if (error) return draw('Не сохранилось: ' + error.message);
-      try { await ctx.reload(); } catch (e) { return draw('Перечитать не вышло: ' + e.message); }
+      if (error) return draw(t('Не сохранилось: {e}', { e: error.message }));
+      try { await ctx.reload(); } catch (e) { return draw(t('Перечитать не вышло: {e}', { e: e.message })); }
       draw();
     };
     $view.querySelectorAll('[data-low]').forEach(b => b.onclick = () => { const s = find(+b.dataset.low); upd(s.id, { running_low: !s.running_low }); });
@@ -225,11 +227,11 @@ export function showShelf($page) {
     });
     const $all = document.getElementById('all-show');
     if ($all) $all.onclick = async () => {
-      if (!confirm(`Показать группе все строки полки (${hidden.length})? Друзья увидят в карточках «Есть у: …». Скрыть отдельную — «править» в карточке средства.`)) return;
+      if (!confirm(t('Показать группе все строки полки ({n})? Друзья увидят в карточках «Есть у: …». Скрыть отдельную — «править» в карточке средства.', { n: hidden.length }))) return;
       $all.disabled = true;
       const { error } = await ctx.sb.from('shelf').update({ show_to_group: true }).in('id', hidden.map(x => x.s.id));
-      if (error) return draw('Не сохранилось: ' + error.message);
-      try { await ctx.reload(); } catch (e) { return draw('Перечитать не вышло: ' + e.message); }
+      if (error) return draw(t('Не сохранилось: {e}', { e: error.message }));
+      try { await ctx.reload(); } catch (e) { return draw(t('Перечитать не вышло: {e}', { e: e.message })); }
       draw();
     };
   };

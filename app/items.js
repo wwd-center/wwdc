@@ -16,15 +16,16 @@
 import { schedReset, label as itemLabel } from './sched.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
+import { t, pl } from './i18n.js';   // 0.47
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const fnIdx = f => { const i = FN_ORDER.indexOf(f); return i < 0 ? 99 : i; };
 const KINDS = [['', 'регулярный', 'Регулярный'], ['spring', 'весна', 'Весна'], ['autumn', 'осень', 'Осень']];
-const MARK = { m: '<i class="mk-m" title="обязательно"></i>', o: '<i class="mk-o" title="по необходимости"></i>' };
+const MARK = { get m() { return `<i class="mk-m" title="${t('обязательно')}"></i>`; }, get o() { return `<i class="mk-o" title="${t('по необходимости')}"></i>`; } };
 const LV3 = [[0, '—'], [1, 'Нед'], [2, '2 нед'], [3, 'Мес']];
-const lvTxt = l => ({ 1: 'нед', 2: '2 нед', 3: 'мес' }[l]);
+const lvTxt = l => t({ 1: 'нед', 2: '2 нед', 3: 'мес' }[l]);
 
 const ctx = { sb: null, all: null, role: '', uid: '', db: () => null, go: h => { location.hash = h; } };
 export function setItemsCtx(c) { Object.assign(ctx, c); }
@@ -65,19 +66,19 @@ async function load() {
 
 // fresh — перечитать (список открывается всегда свежим: пункты правят несколько человек)
 async function withData($view, fn, fresh = false, anyone = false) {
-  if (!isEditor() && !anyone) { $view.innerHTML = `<a class="back" href="#/sched">← Регламент</a><p>Общий перечень правят владелец и модераторы. Свой набор пунктов — «Править набор» в регламенте.</p>`; return; }
+  if (!isEditor() && !anyone) { $view.innerHTML = `<a class="back" href="#/sched">${t('← Регламент')}</a><p>${t('Общий перечень правят владелец и модераторы. Свой набор пунктов — «Править набор» в регламенте.')}</p>`; return; }
   if (!data || fresh) {
-    $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+    $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
     try { await load(); } catch (e) {
-      $view.innerHTML = `<div class="notice"><h2>Перечень не загрузился</h2><p class="muted">${esc(e.message)}</p></div>`; return;
+      $view.innerHTML = `<div class="notice"><h2>${t('Перечень не загрузился')}</h2><p class="muted">${esc(e.message)}</p></div>`; return;
     }
   }
   fn(data);
 }
 
 const levelsText = i => i.kind === 'регулярный'
-  ? [i.mandatory_from ? MARK.m + ' с ' + lvTxt(i.mandatory_from) : '', i.optional_from ? MARK.o + ' с ' + lvTxt(i.optional_from) : ''].filter(Boolean).join(' · ')
-  : (i.seasonal_mandatory ? MARK.m + ' обязательно' : MARK.o + ' по состоянию');
+  ? [i.mandatory_from ? MARK.m + ' ' + t('с') + ' ' + lvTxt(i.mandatory_from) : '', i.optional_from ? MARK.o + ' ' + t('с') + ' ' + lvTxt(i.optional_from) : ''].filter(Boolean).join(' · ')
+  : (i.seasonal_mandatory ? MARK.m + ' ' + t('обязательно') : MARK.o + ' ' + t('по состоянию'));
 const labelHtml = i => { const lb = itemLabel(i); return `${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}`; };
 
 // ---------------------------------------------------------------- список
@@ -87,16 +88,16 @@ export function showItems($view, kindKey = '') {
     const kind = KINDS.find(k => k[0] === kindKey) || KINDS[0];
     const msg = flash; flash = '';
     $view.innerHTML = `
-      <a class="back" href="#/sched">← Регламент</a>
+      <a class="back" href="#/sched">${t('← Регламент')}</a>
       <div class="tools">
-        <div class="count"><span><b>Общий перечень пунктов</b> — из него каждый собирает набор своей машины</span>
-          <span class="links"><a class="link" href="#/items/new${kind[0] ? '/' + kind[0] : ''}">новый пункт</a></span></div>
-        <div class="kinds" style="margin-top:10px">${KINDS.map(k => `<a class="kind${k === kind ? ' on' : ''}" href="#/items${k[0] ? '/' + k[0] : ''}">${k[2]} · ${d.items.filter(i => i.kind === k[1]).length}</a>`).join('')}</div>
-        <input type="search" id="iq" placeholder="Код, зона, деталь, действие, функция" value="${esc(q)}" autocomplete="off" style="margin-top:10px">
+        <div class="count"><span><b>${t('Общий перечень пунктов')}</b> ${t('— из него каждый собирает набор своей машины')}</span>
+          <span class="links"><a class="link" href="#/items/new${kind[0] ? '/' + kind[0] : ''}">${t('новый пункт')}</a></span></div>
+        <div class="kinds" style="margin-top:10px">${KINDS.map(k => `<a class="kind${k === kind ? ' on' : ''}" href="#/items${k[0] ? '/' + k[0] : ''}">${t(k[2])} · ${d.items.filter(i => i.kind === k[1]).length}</a>`).join('')}</div>
+        <input type="search" id="iq" placeholder="${t('Код, зона, деталь, действие, функция')}" value="${esc(q)}" autocomplete="off" style="margin-top:10px">
       </div>
       ${msg ? `<div class="flash">${msg}</div>` : ''}
       <div id="il"></div>
-      <p class="muted small" style="margin-top:20px">Новый пункт ни у кого сам не включается — у всех он появится в «можно добавить». Уровни по умолчанию — эталон для тех, кто добавит пункт; у кого пункт уже включён, прежние уровни сохранятся.</p>`;
+      <p class="muted small" style="margin-top:20px">${t('Новый пункт ни у кого сам не включается — у всех он появится в «можно добавить». Уровни по умолчанию — эталон для тех, кто добавит пункт; у кого пункт уже включён, прежние уровни сохранятся.')}</p>`;
     const $q = document.getElementById('iq');
     $q.oninput = () => { q = $q.value; draw(); };
     draw();
@@ -110,8 +111,8 @@ export function showItems($view, kindKey = '') {
         <div class="stage">${esc(st)}</div>
         <ul class="list ilist">${list.map(i => `<li><a href="#/items/${esc(i.code)}">
           <div class="name"><span class="pcode">${esc(i.code)}</span>${labelHtml(i)}</div>
-          <div class="meta">${levelsText(i)}${i.fns.length ? ' · ' + i.fns.map(f => `<span class="code">${esc(f)}</span>`).join(' ') : ''}${i.only ? ` · только ${esc(i.only)}` : ''}${i.note ? ` · ${esc(i.note)}` : ''}</div>
-        </a></li>`).join('')}</ul>`).join('') : '<p class="empty">Ничего не нашлось.</p>';
+          <div class="meta">${levelsText(i)}${i.fns.length ? ' · ' + i.fns.map(f => `<span class="code">${esc(f)}</span>`).join(' ') : ''}${i.only ? ` · ${t('только {m}', { m: esc(i.only) })}` : ''}${i.note ? ` · ${esc(i.note)}` : ''}</div>
+        </a></li>`).join('')}</ul>`).join('') : `<p class="empty">${t('Ничего не нашлось.')}</p>`;
     }
   }, true);
 }
@@ -120,7 +121,7 @@ export function showItems($view, kindKey = '') {
 let dirty = () => false;
 export function itemsCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Пункт не сохранён. Уйти и потерять правку?')) return false;
+  if (!confirm(t('Пункт не сохранён. Уйти и потерять правку?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -136,15 +137,15 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
     if (code && !d.byCode.has(code) && !retried) { data = null; return showItemEdit($view, code, kindKey, true); }   // мог появиться у другого
     const isNew = !code;
     const it = isNew ? null : d.byCode.get(code);
-    if (!isNew && !it) { $view.innerHTML = `<a class="back" href="#/items">← Общий перечень</a><p>Пункта «${esc(code)}» нет (удалён?).</p>`; return; }
+    if (!isNew && !it) { $view.innerHTML = `<a class="back" href="#/items">${t('← Общий перечень')}</a><p>${t('Пункта «{c}» нет (удалён?).', { c: esc(code) })}</p>`; return; }
     let req = null;
     if (opt.reqId) {
       const { data: rq } = await ctx.sb.from('requests').select('id, kind, payload, body, status, author_id').eq('id', opt.reqId).maybeSingle();
       req = rq;
       if (!req || req.kind !== 'новый пункт' || req.status !== 'на рассмотрении' || (propose && req.author_id !== ctx.uid)) {
-        $view.innerHTML = `<a class="back" href="#/req${req ? '/' + req.id : ''}">← ${req ? 'Заявка' : 'Заявки'}</a><p>${propose
-          ? 'Править можно только свою заявку «новый пункт», пока она на рассмотрении.'
-          : 'Внести можно только заявку «новый пункт», пока она на рассмотрении.'}</p>`; return;
+        $view.innerHTML = `<a class="back" href="#/req${req ? '/' + req.id : ''}">← ${req ? t('Заявка') : t('Заявки')}</a><p>${propose
+          ? t('Править можно только свою заявку «новый пункт», пока она на рассмотрении.')
+          : t('Внести можно только заявку «новый пункт», пока она на рассмотрении.')}</p>`; return;
       }
     }
     const pl = req?.payload?.v === 2 ? req.payload : null;
@@ -181,56 +182,56 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
     const who = id => ctx.db()?.who?.get(id) || '—';
 
     $view.innerHTML = `
-      <a class="back" href="${back}">← ${propose ? (req ? 'Заявка' : 'Регламент') : intake ? 'Заявка' : 'Общий перечень'}</a>
+      <a class="back" href="${back}">← ${propose ? (req ? t('Заявка') : t('Регламент')) : intake ? t('Заявка') : t('Общий перечень')}</a>
       <form class="pedit iedit" id="if" autocomplete="off">
-        <div class="pcodebig">${propose ? (req ? `Заявка № ${req.id} — новый пункт` : 'Предложить новый пункт')
-          : intake ? 'Проверить и внести <span class="muted">· код — следующий свободный</span>'
-          : isNew ? 'Новый пункт <span class="muted">· код — следующий свободный</span>' : esc(it.code) + ` <span class="muted">· ${esc(it.kind)}</span>`}</div>
-        ${propose ? `<div class="hint pintro">Та же форма, что у пунктов общего перечня. Заполните, что знаете; обязательно только «словами» внизу. Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом. Если пункт примут, ни у кого сам не включится — у всех появится в «можно добавить».</div>` : ''}
-        ${intake ? `<div class="flash">Заявка <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(who(req.author_id))}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}<div class="muted small">Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.</div></div>` : ''}
-        ${isNew ? `<label>Вид</label><span class="seg" id="i-kind">${KINDS.map(k => `<button type="button" data-k="${k[1]}" class="${f.kind === k[1] ? 'on' : ''}">${k[2]}</button>`).join('')}</span>
-          <div class="hint">После сохранения вид не меняется.</div>` : ''}
+        <div class="pcodebig">${propose ? (req ? t('Заявка № {n} — новый пункт', { n: req.id }) : t('Предложить новый пункт'))
+          : intake ? `${t('Проверить и внести')} <span class="muted">· ${t('код — следующий свободный')}</span>`
+          : isNew ? `${t('Новый пункт')} <span class="muted">· ${t('код — следующий свободный')}</span>` : esc(it.code) + ` <span class="muted">· ${esc(t(it.kind))}</span>`}</div>
+        ${propose ? `<div class="hint pintro">${t('Та же форма, что у пунктов общего перечня. Заполните, что знаете; обязательно только «словами» внизу. Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом. Если пункт примут, ни у кого сам не включится — у всех появится в «можно добавить».')}</div>` : ''}
+        ${intake ? `<div class="flash">${t('Заявка')} <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(who(req.author_id))}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}<div class="muted small">${t('Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.')}</div></div>` : ''}
+        ${isNew ? `<label>${t('Вид')}</label><span class="seg" id="i-kind">${KINDS.map(k => `<button type="button" data-k="${k[1]}" class="${f.kind === k[1] ? 'on' : ''}">${t(k[2])}</button>`).join('')}</span>
+          <div class="hint">${t('После сохранения вид не меняется.')}</div>` : ''}
         <div class="iprev" id="i-prev"></div>
         <div class="two">
-          <div><label for="i-stagesel">Этап</label><select id="i-stagesel" class="full"></select>
-            <input type="text" id="i-stage" value="${esc(f.stage)}" placeholder="7. Новый этап — номер и название" hidden></div>
-          <div${propose ? ' hidden' : ''}><label for="i-after">Место в этапе</label><select id="i-after" class="full"></select></div>
+          <div><label for="i-stagesel">${t('Этап')}</label><select id="i-stagesel" class="full"></select>
+            <input type="text" id="i-stage" value="${esc(f.stage)}" placeholder="${t('7. Новый этап — номер и название')}" hidden></div>
+          <div${propose ? ' hidden' : ''}><label for="i-after">${t('Место в этапе')}</label><select id="i-after" class="full"></select></div>
         </div>
         <div class="two">
-          <div><label for="i-zone">Зона</label><select id="i-zone" class="full"><option value="">— без зоны</option>${d.zones.map(z => `<option value="${z.id}"${z.id === f.zone_id ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}</select></div>
-          <div><label for="i-part">Деталь</label><select id="i-part" class="full"></select></div>
+          <div><label for="i-zone">${t('Зона')}</label><select id="i-zone" class="full"><option value="">${t('— без зоны')}</option>${d.zones.map(z => `<option value="${z.id}"${z.id === f.zone_id ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}</select></div>
+          <div><label for="i-part">${t('Деталь')}</label><select id="i-part" class="full"></select></div>
         </div>
         <div class="two">
-          <div><label for="i-act">Действие</label><input type="text" id="i-act" list="i-acts" value="${esc(f.action)}" placeholder="очистить"${propose ? '' : ' required'}>
+          <div><label for="i-act">${t('Действие')}</label><input type="text" id="i-act" list="i-acts" value="${esc(f.action)}" placeholder="${t('очистить')}"${propose ? '' : ' required'}>
             <datalist id="i-acts">${d.actions.map(a => `<option value="${esc(a)}">`).join('')}</datalist></div>
-          <div><label for="i-only">Только материал</label><select id="i-only" class="full"><option value="">— любой</option>${d.mats.map(m => `<option value="${m.id}"${m.id === f.only_material_id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
+          <div><label for="i-only">${t('Только материал')}</label><select id="i-only" class="full"><option value="">${t('— любой')}</option>${d.mats.map(m => `<option value="${m.id}"${m.id === f.only_material_id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
         </div>
-        <div class="hint">Нового действия нет в списке — заведётся при сохранении. Деталей — только из справочника.</div>
+        <div class="hint">${t('Нового действия нет в списке — заведётся при сохранении. Деталей — только из справочника.')}</div>
 
-        <h2>${propose ? 'Уровни <span class="muted" style="text-transform:none;letter-spacing:0">— как вы бы делали; решает редактор</span>' : 'Уровни по умолчанию <span class="muted" style="text-transform:none;letter-spacing:0">— эталон</span>'}</h2>
+        <h2>${propose ? `${t('Уровни')} <span class="muted" style="text-transform:none;letter-spacing:0">${t('— как вы бы делали; решает редактор')}</span>` : `${t('Уровни по умолчанию')} <span class="muted" style="text-transform:none;letter-spacing:0">${t('— эталон')}</span>`}</h2>
         <div id="i-lv"></div>
         <div class="hint" id="i-lvh"></div>
 
-        <h2>Функции</h2>
+        <h2>${t('Функции')}</h2>
         <div class="codes" id="i-fns">${d.funcs.map(x => `<button type="button" class="code${f.fns.includes(x.code) ? ' on' : ''}" data-f="${esc(x.code)}" title="${esc(x.name)}">${esc(x.code)}</button>`).join('')}</div>
 
-        <h2>Способы мойки</h2>
+        <h2>${t('Способы мойки')}</h2>
         <div class="covmats" id="i-wm">${d.wm.map(w => `<label class="check"><input type="checkbox" data-w="${w.id}"${f.methods.includes(w.id) ? ' checked' : ''}> ${esc(w.name)}</label>`).join('')}</div>
-        <div class="hint">Для пунктов мойки кузова — какими способами можно. Остальным не нужно.</div>
+        <div class="hint">${t('Для пунктов мойки кузова — какими способами можно. Остальным не нужно.')}</div>
 
-        <h2>Коды листа осмотра</h2>
+        <h2>${t('Коды листа осмотра')}</h2>
         <div class="covmats" id="i-ic">${d.insp.map(c => `<label class="check" title="${esc(c.meaning)}"><input type="checkbox" data-c="${esc(c.code)}"${f.codes.includes(c.code) ? ' checked' : ''}> ${esc(c.code)} <span class="muted">${esc(c.meaning)}</span></label>`).join('')}</div>
-        <div class="hint">Отметка в листе осмотра, при которой этот пункт нужен.</div>
+        <div class="hint">${t('Отметка в листе осмотра, при которой этот пункт нужен.')}</div>
 
-        <label for="i-note">Примечание</label>
+        <label for="i-note">${t('Примечание')}</label>
         <textarea id="i-note" rows="2">${esc(f.note)}</textarea>
-        ${propose ? `<label for="i-body">Словами <span class="muted">— обязательно: что делать и зачем, чего не хватает в регламенте</span></label>
+        ${propose ? `<label for="i-body">${t('Словами')} <span class="muted">${t('— обязательно: что делать и зачем, чего не хватает в регламенте')}</span></label>
           <textarea id="i-body" rows="3">${esc(f.body)}</textarea>` : ''}
 
         <div class="actions">
-          <button class="btn" type="submit" id="i-save">${propose ? (req ? 'Сохранить заявку' : 'Отправить заявкой') : intake ? 'Внести' : 'Сохранить'}</button>
-          <a class="btn ghost" href="${back}">Отмена</a>
-          ${!isNew && isOwner() ? '<button class="btn ghost right danger" type="button" id="i-del">Удалить</button>' : ''}
+          <button class="btn" type="submit" id="i-save">${propose ? (req ? t('Сохранить заявку') : t('Отправить заявкой')) : intake ? t('Внести') : t('Сохранить')}</button>
+          <a class="btn ghost" href="${back}">${t('Отмена')}</a>
+          ${!isNew && isOwner() ? `<button class="btn ghost right danger" type="button" id="i-del">${t('Удалить')}</button>` : ''}
         </div>
         <div class="err" id="i-err"></div>
       </form>`;
@@ -253,9 +254,9 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
     function drawStage() {
       const ss = stagesOf(f.kind);
       if (f.stage && !ss.includes(f.stage.trim())) f.newStage = true;
-      $('i-stagesel').innerHTML = (f.stage || f.newStage ? '' : '<option value="" selected>— выбрать</option>')
+      $('i-stagesel').innerHTML = (f.stage || f.newStage ? '' : `<option value="" selected>${t('— выбрать')}</option>`)
         + ss.map(x => `<option value="${esc(x)}"${!f.newStage && x === f.stage ? ' selected' : ''}>${esc(x)}</option>`).join('')
-        + `<option value="\u0000new"${f.newStage ? ' selected' : ''}>+ новый этап…</option>`;
+        + `<option value="\u0000new"${f.newStage ? ' selected' : ''}>${t('+ новый этап…')}</option>`;
       $('i-stage').hidden = !f.newStage;
       drawPlace();
     }
@@ -264,39 +265,39 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       place0 = placeNow();
       if (f.after === undefined || f.after === null) f.after = '';
       if (f.after && f.after !== '^' && !same.some(i => i.code === f.after)) f.after = '';
-      $('i-after').innerHTML = !f.stage.trim() ? '<option value="">— сначала этап</option>'
-        : `<option value="^"${f.after === '^' ? ' selected' : ''}>в начало</option>`
-          + same.map(i => `<option value="${esc(i.code)}"${f.after === i.code ? ' selected' : ''}>после: ${esc(i.code)} · ${esc(txt(i))}</option>`).join('')
-          + `<option value=""${f.after === '' ? ' selected' : ''}>в конец${same.length ? '' : ' (этап пуст)'}</option>`;
+      $('i-after').innerHTML = !f.stage.trim() ? `<option value="">${t('— сначала этап')}</option>`
+        : `<option value="^"${f.after === '^' ? ' selected' : ''}>${t('в начало')}</option>`
+          + same.map(i => `<option value="${esc(i.code)}"${f.after === i.code ? ' selected' : ''}>${t('после: {c}', { c: esc(i.code) })} · ${esc(txt(i))}</option>`).join('')
+          + `<option value=""${f.after === '' ? ' selected' : ''}>${t('в конец')}${same.length ? '' : ' ' + t('(этап пуст)')}</option>`;
       $('i-after').disabled = !f.stage.trim();
     }
     function drawParts() {
       const ps = d.parts.filter(p => String(p.zone_id) === String(f.zone_id));
       if (f.part_id && !ps.some(p => p.id === +f.part_id)) f.part_id = '';
-      $('i-part').innerHTML = `<option value="">— вся зона / без детали</option>` + ps.map(p => `<option value="${p.id}"${p.id === +f.part_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+      $('i-part').innerHTML = `<option value="">${t('— вся зона / без детали')}</option>` + ps.map(p => `<option value="${p.id}"${p.id === +f.part_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
       $('i-part').disabled = !f.zone_id;
     }
     function drawPrev() {
       const z = d.zones.find(x => x.id === +f.zone_id)?.name || '', p = d.parts.find(x => x.id === +f.part_id)?.name || '';
       const lb = itemLabel({ zone: z, part: p, action: f.action.trim() || '…' });
-      $('i-prev').innerHTML = `${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}${f.only_material_id ? ` <span class="tag">только ${esc(d.mats.find(m => m.id === +f.only_material_id)?.name)}</span>` : ''}`;
+      $('i-prev').innerHTML = `${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}${f.only_material_id ? ` <span class="tag">${t('только {m}', { m: esc(d.mats.find(m => m.id === +f.only_material_id)?.name) })}</span>` : ''}`;
     }
-    const seg = key => `<span class="seg" data-k="${key}">${LV3.map(([v, t]) => {
+    const seg = key => `<span class="seg" data-k="${key}">${LV3.map(([v, lt]) => {
       const off = key === 'o' && v && f.m && v >= f.m;
       const was = it && it.kind === 'регулярный' && (key === 'm' ? it.mandatory_from || 0 : it.optional_from || 0) === v;
-      return `<button type="button" data-v="${v}" class="${f[key] === v ? 'on' : ''}${was ? ' std' : ''}"${off ? ' disabled' : ''}>${t}</button>`;
+      return `<button type="button" data-v="${v}" class="${f[key] === v ? 'on' : ''}${was ? ' std' : ''}"${off ? ' disabled' : ''}>${t(lt)}</button>`;
     }).join('')}</span>`;
     function drawLv() {
       if (f.kind === 'регулярный') {
-        $('i-lv').innerHTML = `<div class="lvls" style="margin-left:0"><span class="lvl">${MARK.m} с ${seg('m')}</span><span class="lvl">${MARK.o} с ${seg('o')}</span></div>`;
+        $('i-lv').innerHTML = `<div class="lvls" style="margin-left:0"><span class="lvl">${MARK.m} ${t('с')} ${seg('m')}</span><span class="lvl">${MARK.o} ${t('с')} ${seg('o')}</span></div>`;
       } else {
-        $('i-lv').innerHTML = `<div class="lvls" style="margin-left:0"><span class="seg" data-k="s"><button type="button" data-v="1" class="${f.s ? 'on' : ''}${it && it.seasonal_mandatory ? ' std' : ''}">${MARK.m} обязательно</button><button type="button" data-v="0" class="${!f.s ? 'on' : ''}${it && !it.seasonal_mandatory ? ' std' : ''}">${MARK.o} по состоянию</button></span></div>`;
+        $('i-lv').innerHTML = `<div class="lvls" style="margin-left:0"><span class="seg" data-k="s"><button type="button" data-v="1" class="${f.s ? 'on' : ''}${it && it.seasonal_mandatory ? ' std' : ''}">${MARK.m} ${t('обязательно')}</button><button type="button" data-v="0" class="${!f.s ? 'on' : ''}${it && !it.seasonal_mandatory ? ' std' : ''}">${MARK.o} ${t('по состоянию')}</button></span></div>`;
       }
       const changed = it && (f.kind === 'регулярный' ? (f.m !== (it.mandatory_from || 0) || f.o !== (it.optional_from || 0)) : f.s !== !!it.seasonal_mandatory);
-      $('i-lvh').innerHTML = propose ? '☐ — делать всегда с этого уровня, ◯ — по состоянию. Не знаете — оставьте «—».'
-        : f.kind === 'регулярный' && !f.m && !f.o ? '<span class="cwarn">Нужен хотя бы один уровень.</span>'
-        : changed ? '<b>Уровни меняются.</b> У кого пункт уже включён и идёт по эталону, останутся прежние — база запишет их поправкой его машины. Новые уровни — для тех, кто добавит пункт потом. <span class="stdmark">Жирным с чертой</span> — как было.'
-        : isNew ? 'Предложение для тех, кто добавит пункт к себе. ◯ может стоять раньше ☐.' : '<span class="stdmark">Жирным с чертой</span> — как сейчас.';
+      $('i-lvh').innerHTML = propose ? t('☐ — делать всегда с этого уровня, ◯ — по состоянию. Не знаете — оставьте «—».')
+        : f.kind === 'регулярный' && !f.m && !f.o ? `<span class="cwarn">${t('Нужен хотя бы один уровень.')}</span>`
+        : changed ? t('<b>Уровни меняются.</b> У кого пункт уже включён и идёт по эталону, останутся прежние — база запишет их поправкой его машины. Новые уровни — для тех, кто добавит пункт потом. <span class="stdmark">Жирным с чертой</span> — как было.')
+        : isNew ? t('Предложение для тех, кто добавит пункт к себе. ◯ может стоять раньше ☐.') : t('<span class="stdmark">Жирным с чертой</span> — как сейчас.');
     }
 
     const kindBox = $('i-kind');
@@ -338,12 +339,12 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       ev.preventDefault();
       const $err = $('i-err'), $b = $('i-save');
       if (propose) return sendRequest($err, $b);
-      if (!f.stage.trim()) { $err.textContent = 'Нет этапа.'; return; }
-      if (!f.action.trim()) { $err.textContent = 'Нет действия.'; return; }
+      if (!f.stage.trim()) { $err.textContent = t('Нет этапа.'); return; }
+      if (!f.action.trim()) { $err.textContent = t('Нет действия.'); return; }
 
-      if (f.kind === 'регулярный' && !f.m && !f.o) { $err.textContent = 'Нужен хотя бы один уровень: ☐ или ◯.'; return; }
+      if (f.kind === 'регулярный' && !f.m && !f.o) { $err.textContent = t('Нужен хотя бы один уровень: ☐ или ◯.'); return; }
       if (!isNew && !dirty()) { location.hash = back; return; }
-      $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+      $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
       // место: не трогали (тот же этап, то же место) — прежний порядок; иначе «в начало» / «после» / в конец
       const keep = it && it.kind === f.kind && it.stage === f.stage.trim() && f.after === place0;
       const p = { kind: f.kind, stage: f.stage.trim(), sort: keep ? String(it.sort) : '', zone_id: f.zone_id || null, part_id: f.part_id || null,
@@ -356,29 +357,29 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       if (at) p.after = f.after;
       const { data: res, error } = await ctx.sb.rpc(at ? 'save_schedule_item_at' : 'save_schedule_item', { p });
       if (error) {
-        $b.disabled = false; $b.textContent = 'Сохранить';
+        $b.disabled = false; $b.textContent = t('Сохранить');
         $err.textContent = /save_schedule_item_at/i.test(error.message) && /does not exist|schema cache|Could not find/i.test(error.message)
-          ? 'В базе нет функции «место в этапе» — запустить 23_schedule_place.sql (или поставить «в конец»).'
+          ? t('В базе нет функции «место в этапе» — запустить 23_schedule_place.sql (или поставить «в конец»).')
           : /save_schedule_item|function .* does not exist|schema cache/i.test(error.message)
-          ? 'В базе нет функции сохранения — запустить 11_schedule_items_edit.sql.' : error.message;
+          ? t('В базе нет функции сохранения — запустить 11_schedule_items_edit.sql.') : error.message;
         return;
       }
       dirty = () => false;
       data = null; schedReset();
-      flash = `${esc(res.code)} — ${isNew ? 'добавлен; у всех он в «можно добавить»' : 'сохранён'}.` +
-        (res.frozen ? ` У ${res.frozen} ${plural(res.frozen, 'машины', 'машин', 'машин')} пункт уже был включён — прежние уровни сохранены поправкой.` : '');
+      flash = `${esc(res.code)} — ${isNew ? t('добавлен; у всех он в «можно добавить»') : t('сохранён')}.` +
+        (res.frozen ? ' ' + t('У {n} {cars} пункт уже был включён — прежние уровни сохранены поправкой.', { n: res.frozen, cars: pl(res.frozen, ['машины', 'машин', 'машин'], ['car', 'cars']) }) : '');
       if (intake) {
         if (res.request_id) {
           const n = await notify(ctx.sb, 'request_decided', { id: req.id });
-          flash += ` Внесён по заявке <a href="#/req/${req.id}">№ ${req.id}</a> — она «принято»${n.ok && n.sent ? ', автору ушло письмо' : ''}.${n.ok ? '' : ' ' + esc(n.msg)}`;
-        } else flash += ` В базе ещё нет 29_forms.sql — <a href="#/req/${req.id}">заявку № ${req.id}</a> закройте руками.`;
+          flash += ' ' + t('Внесён по заявке <a href="{h}">№ {n}</a> — она «принято»', { h: '#/req/' + req.id, n: req.id }) + `${n.ok && n.sent ? ', ' + t('автору ушло письмо') : ''}.${n.ok ? '' : ' ' + esc(n.msg)}`;
+        } else flash += ' ' + t('В базе ещё нет 29_forms.sql — <a href="{h}">заявку № {n}</a> закройте руками.', { h: '#/req/' + req.id, n: req.id });
       }
       ctx.go(backList);
     };
 
     // ---- заявка: та же форма целиком → requests.payload (v2); обязательны только «словами»
     async function sendRequest($err, $b) {
-      if (!f.body.trim()) { $err.textContent = 'Напишите словами, что делать и зачем (внизу формы).'; return; }
+      if (!f.body.trim()) { $err.textContent = t('Напишите словами, что делать и зачем (внизу формы).'); return; }
       if (req && !dirty()) { ctx.go('#/req/' + req.id); return; }
       const name = (list, id) => list.find(x => x.id === +id)?.name || '';
       const pload = { v: 2, kind: f.kind, stage: f.stage.trim(), zone_id: f.zone_id || null, part_id: f.part_id || null,
@@ -388,29 +389,29 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
         functions: [...f.fns].sort((a, b) => fnIdx(a) - fnIdx(b)), methods: f.methods, method_names: f.methods.map(w => name(d.wm, w)),
         codes: f.codes, note: f.note.trim() };
       const label0 = $b.textContent;
-      $b.disabled = true; $b.textContent = 'Отправляю…'; $err.textContent = '';
+      $b.disabled = true; $b.textContent = t('Отправляю…'); $err.textContent = '';
       const row = { kind: 'новый пункт', target_table: null, target_code: null, payload: pload, body: f.body.trim() };
       const q = req ? ctx.sb.from('requests').update(row).eq('id', req.id) : ctx.sb.from('requests').insert(row);
       const { data: rq, error } = await q.select('id').maybeSingle();
-      if (error || !rq) { $b.disabled = false; $b.textContent = label0; $err.textContent = 'Не отправилось: ' + (error?.message || 'заявку уже разобрали — откройте заново'); return; }
+      if (error || !rq) { $b.disabled = false; $b.textContent = label0; $err.textContent = t('Не отправилось: {e}', { e: error?.message || t('заявку уже разобрали — откройте заново') }); return; }
       dirty = () => false;
-      let msg = req ? 'Заявка поправлена.' : 'Заявка отправлена.';
-      if (!req) { const n = await notify(ctx.sb, 'request_new', { id: rq.id }); msg += ' ' + (n.ok ? (n.sent ? 'Редакторам ушло письмо.' : '') : n.msg); }
+      let msg = req ? t('Заявка поправлена.') : t('Заявка отправлена.');
+      if (!req) { const n = await notify(ctx.sb, 'request_new', { id: rq.id }); msg += ' ' + (n.ok ? (n.sent ? t('Редакторам ушло письмо.') : '') : n.msg); }
       setReqFlash(msg);
       ctx.go('#/req/' + rq.id);
     }
 
     const del = $('i-del');
     if (del) del.onclick = async () => {
-      const why = prompt(`Удалить ${it.code} насовсем? Можно, только если пункт ни у кого не включён (тестовая строка, точный дубль). Код ${it.code} больше не займётся.\nПричина (пойдёт в журнал):`);
+      const why = prompt(t('Удалить {c} насовсем? Можно, только если пункт ни у кого не включён (тестовая строка, точный дубль). Код {c} больше не займётся.', { c: it.code }) + '\n' + t('Причина (пойдёт в журнал):'));
       if (why == null) return;
-      if (!why.trim()) { $('i-err').textContent = 'Без причины не удаляется.'; return; }
+      if (!why.trim()) { $('i-err').textContent = t('Без причины не удаляется.'); return; }
       del.disabled = true;
       const { error } = await ctx.sb.rpc('delete_schedule_item', { p_code: it.code, p_reason: why.trim() });
       if (error) { del.disabled = false; $('i-err').textContent = error.message; return; }
       dirty = () => false;
       data = null; schedReset();
-      flash = `${esc(it.code)} удалён.`;
+      flash = t('{c} удалён.', { c: esc(it.code) });
       ctx.go(backList);
     };
     window.scrollTo(0, 0);

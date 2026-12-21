@@ -888,18 +888,18 @@ async function showWall() {
   const prodCount = sheets.reduce((n, s) => n + (s.items?.length || 0), 0);
   $view.innerHTML = `
     <div class="walltools no-print">
-      <button class="btn" id="wprint" type="button">Печать</button>
-      <label class="check"><input type="checkbox" id="wall-all"${st.wallAll ? ' checked' : ''}> вся база, не только моя полка</label>
-      <div class="hint">${prodCount ? `${prodCount} средств с разбавлением · «Нельзя» — со всех средств ${st.wallAll ? 'базы' : 'полки'}. ` : ''}Печать — масштаб 100 %, поля — «по умолчанию» (лист держит поля сам); один лист — «Страницы» в окне печати.</div>
+      <button class="btn" id="wprint" type="button">${t('Печать')}</button>
+      <label class="check"><input type="checkbox" id="wall-all"${st.wallAll ? ' checked' : ''}> ${t('вся база, не только моя полка')}</label>
+      <div class="hint">${prodCount ? (st.wallAll ? t('Средств с разбавлением: {n} · «Нельзя» — со всех средств базы.', { n: prodCount }) : t('Средств с разбавлением: {n} · «Нельзя» — со всех средств полки.', { n: prodCount })) + ' ' : ''}${t('Печать — масштаб 100 %, поля — «по умолчанию» (лист держит поля сам); один лист — «Страницы» в окне печати.')}</div>
     </div>
     <div class="sheets" id="sheets"></div>`;
-  window.wwdcPrintName = wwdcPrintFile(st.wallAll ? 'Стена_вся-база' : 'Стена');
+  window.wwdcPrintName = wwdcPrintFile(st.wallAll ? t('Стена_вся-база') : t('Стена'));
   document.getElementById('wprint').onclick = () => window.print();
   document.getElementById('wall-all').onchange = ev => { st.wallAll = ev.target.checked; showWall(); };
 
   const $s = document.getElementById('sheets');
   if (!prodCount && !sheets.at(-1).no.length) {
-    $s.innerHTML = `<p class="empty">На полке нет средств с разбавлением. Поставить на полку — в карточке средства («Моя полка» › «На полку»), или включить «вся база».</p>`;
+    $s.innerHTML = `<p class="empty">${t('На полке нет средств с разбавлением. Поставить на полку — в карточке средства («Моя полка» › «На полку»), или включить «вся база».')}</p>`;
     return;
   }
   try { await document.fonts.ready; } catch {}
@@ -920,7 +920,7 @@ function layoutWall($s, sheets) {
   const newPage = (title, changed, cls = '') => {
     const box = document.createElement('div'); box.className = 'sheetbox';
     box.innerHTML = `<div class="sheet"><h1>${esc(title)}</h1><div class="body ${cls}"></div>
-      <div class="foot"><span>1:20 = 1 часть средства + 20 частей воды · объёмы — калькулятор</span><span class="pg"></span></div></div>`;
+      <div class="foot"><span>${t('1:20 = 1 часть средства + 20 частей воды · объёмы — калькулятор')}</span><span class="pg"></span></div></div>`;
     $s.appendChild(box);
     const page = { body: box.querySelector('.body'), pg: box.querySelector('.pg'), changed };
     pages.push(page);
@@ -943,7 +943,7 @@ function layoutWall($s, sheets) {
       page.body.insertAdjacentHTML('beforeend', html);
       if (over(page.body) && !first) {
         page.body.lastElementChild.remove();
-        page = newPage(sheet.title + ' (продолжение)', sheet.changed, cls);
+        page = newPage(sheet.title + ' ' + t('(продолжение)'), sheet.changed, cls);
         page.body.insertAdjacentHTML('beforeend', html);
       }
       first = false;
@@ -953,13 +953,13 @@ function layoutWall($s, sheets) {
     if (s.items) place(s, s.items.map(prodBlock));
     else place(s, [
       ...s.no.map(x => `<div class="ln"><span class="t">${esc(x.target)}</span> — ${esc(x.prods)}</div>`),
-      ...s.careful.map(x => `<div class="ln"><span class="tc">Осторожно · ${esc(x.target)}</span> — ${esc(x.text)}</div>`),
+      ...s.careful.map(x => `<div class="ln"><span class="tc">${t('Осторожно')} · ${esc(x.target)}</span> — ${esc(x.text)}</div>`),
       `<div class="ln"><span class="t">${esc(s.always.split(' — ')[0])}</span> — ${esc(s.always.split(' — ')[1])}</div>`
     ], 'nolist');
   }
   const today = ruDate(new Date());
   pages.forEach((p, i) => {
-    p.pg.textContent = `WWDC · стена ${i + 1}/${pages.length} · ${p.changed ? 'ред. ' + ruDate(p.changed) : 'печать ' + today}`;
+    p.pg.textContent = `WWDC · ${t('стена')} ${i + 1}/${pages.length} · ${p.changed ? t('ред. {d}', { d: ruDate(p.changed) }) : t('печать {d}', { d: today })}`;
   });
 }
 

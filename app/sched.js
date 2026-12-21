@@ -11,6 +11,7 @@
 // 0.10.1: неделя цикла — по выходным (пт, сб, вс; решено 18.12): неделя вт–пн, отсчёт с пятницы по понедельник
 // относится к одним выходным, следующая неделя — следующие выходные, как бы ни сдвинулся день.
 // 0.11: «Общий перечень» (items.js) — правка общих пунктов владельцем и модераторами; ссылка внизу регламента.
+import { t } from './i18n.js';   // 0.47
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -102,7 +103,7 @@ export function cycleNow(counter, cycle, minLevel, today = new Date()) {
 // что пункт в наряде уровня L: 'о' — обязательно, 'н' — по необходимости, '' — нет
 const at = (r, L) => r.mandatory_from && r.mandatory_from <= L ? 'о' : r.optional_from && r.optional_from <= L ? 'н' : '';
 // знаки рисуются CSS: в Inter нет ◯, запасной шрифт даёт его вдвое крупнее ☐
-const MARK = { 'о': '<i class="mk-m" title="обязательно"></i>', 'н': '<i class="mk-o" title="по необходимости"></i>', '': '' };
+const MARK = { get 'о'() { return `<i class="mk-m" title="${t('обязательно')}"></i>`; }, get 'н'() { return `<i class="mk-o" title="${t('по необходимости')}"></i>`; }, '': '' };
 
 // подпись пункта: «Колёса · диски — очистить»; зону не повторять («кузов», «весь салон», «проёмы»)
 export function label(i) {
@@ -116,16 +117,16 @@ let last = null;                      // последняя загрузка: ф
 
 export async function showSched($view, carId, kindKey = '', keep = false) {
   if (keep && last && last.carId === carId) return render($view, carId, kindKey, last.data);
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   if (!carId) { try { carId = +sessionStorage.getItem('wwdc.sched.car') || null; } catch {} }
   let data;
   try {
     if (!common) await loadCommon();
     data = await loadMine(carId);
     if (!data.cars.length) {
-      $view.innerHTML = `<div class="tools"><div class="count"><span>Регламент</span></div></div>
-        <p>Регламент собирается по машине: у каждой своё начало цикла и мин. уровень.</p>
-        <a class="btn" href="#/cars/new">Добавить машину</a>`;
+      $view.innerHTML = `<div class="tools"><div class="count"><span>${t('Регламент')}</span></div></div>
+        <p>${t('Регламент собирается по машине: у каждой своё начало цикла и мин. уровень.')}</p>
+        <a class="btn" href="#/cars/new">${t('Добавить машину')}</a>`;
       return;
     }
     if (!data.cars.some(c => c.id === carId)) {
@@ -133,7 +134,7 @@ export async function showSched($view, carId, kindKey = '', keep = false) {
       data = await loadMine(carId);
     }
   } catch (e) {
-    $view.innerHTML = `<div class="notice"><h2>Регламент не загрузился</h2><p class="muted">${esc(e.message)}</p></div>`;
+    $view.innerHTML = `<div class="notice"><h2>${t('Регламент не загрузился')}</h2><p class="muted">${esc(e.message)}</p></div>`;
     return;
   }
   try { sessionStorage.setItem('wwdc.sched.car', carId); } catch {}
@@ -174,55 +175,55 @@ function render($view, carId, kindKey, data) {
     <div class="tools sched-tools">
       <div class="carpick">${data.cars.map(c => `<a class="code${c.id === carId ? ' on' : ''}" href="#/sched/${c.id}${kind[0] ? '/' + kind[0] : ''}" title="${esc(c.name)}">${esc(c.code)}</a>`).join('')}
         <span class="carname">${esc(car.name)}</span></div>
-      <div class="kinds">${KINDS.map(k => `<a class="kind${k === kind ? ' on' : ''}" href="#/sched/${carId}${k[0] ? '/' + k[0] : ''}">${k[2]} · ${rows.filter(r => r.kind === k[1] && r.enabled).length}</a>`).join('')}</div>
+      <div class="kinds">${KINDS.map(k => `<a class="kind${k === kind ? ' on' : ''}" href="#/sched/${carId}${k[0] ? '/' + k[0] : ''}">${t(k[2])} · ${rows.filter(r => r.kind === k[1] && r.enabled).length}</a>`).join('')}</div>
       ${isReg ? `<div class="codes levels" id="lv">
-        <button type="button" class="code toggle${!L ? ' on' : ''}" data-l="0">все</button>
-        ${[1, 2, 3].map(l => `<button type="button" class="code toggle${L === l ? ' on' : ''}" data-l="${l}">${LEVEL_SHORT[l]} · ${counts[l - 1]}${l === nowLv ? ' ←' : ''}</button>`).join('')}
+        <button type="button" class="code toggle${!L ? ' on' : ''}" data-l="0">${t('все')}</button>
+        ${[1, 2, 3].map(l => `<button type="button" class="code toggle${L === l ? ' on' : ''}" data-l="${l}">${t(LEVEL_SHORT[l])} · ${counts[l - 1]}${l === nowLv ? ' ←' : ''}</button>`).join('')}
       </div>` : ''}
     </div>
     <div class="schedhead print-only">
-      <h1>WWDC · Регламент · ${esc(car.code)} ${esc(car.name)}</h1>
-      <div>${isReg ? (L ? `Наряд «${LEVEL_NAME[L]}» — что входит` : 'Регулярный: неделя → 2 недели → месяц, уровни накопительные')
-                   : `${kind[2]} — сезонный наряд`}</div>
+      <h1>WWDC · ${t('Регламент')} · ${esc(car.code)} ${esc(car.name)}</h1>
+      <div>${isReg ? (L ? t('Наряд «{lv}» — что входит', { lv: t(LEVEL_NAME[L]) }) : t('Регулярный: неделя → 2 недели → месяц, уровни накопительные'))
+                   : t('{k} — сезонный наряд', { k: t(kind[2]) })}</div>
     </div>
     ${isReg ? cycleHtml(car, cyc, data.cycle) : ''}
-    <div class="legend">${MARK['о']} обязательно · ${MARK['н']} по необходимости${isReg ? ' · уровни накопительные: месяц включает 2 недели и неделю' : ''}</div>
+    <div class="legend">${MARK['о']} ${t('обязательно')} · ${MARK['н']} ${t('по необходимости')}${isReg ? ' · ' + t('уровни накопительные: месяц включает 2 недели и неделю') : ''}</div>
     ${stages.size ? [...stages].map(([st, list]) => `
       <div class="stage">${esc(st)}</div>
       <table class="sched${isReg && !L ? '' : ' one'}">
-        ${isReg && !L ? `<thead><tr><th>Пункт</th>${[1, 2, 3].map(l => `<th class="lv${l === nowLv ? ' now' : ''}">${['Нед', '2 нед', 'Мес'][l - 1]}</th>`).join('')}</tr></thead>` : ''}
+        ${isReg && !L ? `<thead><tr><th>${t('Пункт')}</th>${[1, 2, 3].map(l => `<th class="lv${l === nowLv ? ' now' : ''}">${t(['Нед', '2 нед', 'Мес'][l - 1])}</th>`).join('')}</tr></thead>` : ''}
         <tbody>${list.map(r => rowHtml(r, isReg, L, nowLv)).join('')}</tbody>
-      </table>`).join('') : `<p class="empty">${ofKind.length ? 'В этом наряде пунктов нет.' : 'Пунктов нет.'}</p>`}
-    ${!isReg && seasonCount ? `<p class="muted small">Обязательных ${seasonCount.m}, по необходимости ${seasonCount.o}.</p>` : ''}
+      </table>`).join('') : `<p class="empty">${ofKind.length ? t('В этом наряде пунктов нет.') : t('Пунктов нет.')}</p>`}
+    ${!isReg && seasonCount ? `<p class="muted small">${t('Обязательных {m}, по необходимости {o}.', seasonCount)}</p>` : ''}
     <div class="no-print schedmore">
-      ${off.length ? `<label class="check"><input type="checkbox" id="showoff"${view.off ? ' checked' : ''}> показать выключенные у меня (${off.length})</label>` : ''}
-      ${fresh.length ? `<h2>Новое в общем перечне — можно добавить (${fresh.length})</h2>
+      ${off.length ? `<label class="check"><input type="checkbox" id="showoff"${view.off ? ' checked' : ''}> ${t('показать выключенные у меня ({n})', { n: off.length })}</label>` : ''}
+      ${fresh.length ? `<h2>${t('Новое в общем перечне — можно добавить ({n})', { n: fresh.length })}</h2>
         <ul class="eq">${fresh.map(r => { const lb = label(r.i); return `<li><span class="pcode">${esc(r.code)}</span>${esc(lb.zone + lb.text)}${r.i.fns.length ? ' · ' + r.i.fns.map(esc).join(', ') : ''}${r.i.note ? ` <span class="muted">— ${esc(r.i.note)}</span>` : ''}</li>`; }).join('')}</ul>
-        <div class="muted small">Новые пункты сами не включаются. Добавить — в «Править набор».</div>` : ''}
-      <div class="actions"><button class="btn ghost" type="button" id="sprint">Печать A4</button>
-        <a class="btn ghost" href="#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}/edit">Править набор</a>
-        ${ctx.role === 'владелец' || ctx.role === 'модератор' ? `<a class="btn ghost" href="#/items${kind[0] ? '/' + kind[0] : ''}">Общий перечень</a>` : '<a class="btn ghost" href="#/items/propose">Предложить пункт</a>'}</div>
+        <div class="muted small">${t('Новые пункты сами не включаются. Добавить — в «Править набор».')}</div>` : ''}
+      <div class="actions"><button class="btn ghost" type="button" id="sprint">${t('Печать A4')}</button>
+        <a class="btn ghost" href="#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}/edit">${t('Править набор')}</a>
+        ${ctx.role === 'владелец' || ctx.role === 'модератор' ? `<a class="btn ghost" href="#/items${kind[0] ? '/' + kind[0] : ''}">${t('Общий перечень')}</a>` : `<a class="btn ghost" href="#/items/propose">${t('Предложить пункт')}</a>`}</div>
     </div>
-    <div class="printfoot">WWDC · регламент ${esc(car.code)} · ${isReg ? (L ? LEVEL_NAME[L] : 'регулярный') : kind[2].toLowerCase()} · напечатано ${ruDate(new Date())}</div>`;
+    <div class="printfoot">${t('WWDC · регламент {c} · {k} · напечатано {d}', { c: esc(car.code), k: isReg ? (L ? t(LEVEL_NAME[L]) : t('регулярный')) : t(kind[2]).toLowerCase(), d: ruDate(new Date()) })}</div>`;
 
   const lv = document.getElementById('lv');
   if (lv) lv.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; view.level = +b.dataset.l; showSched($view, carId, kindKey, true); };
   const so = document.getElementById('showoff');
   if (so) so.onchange = () => { view.off = so.checked; showSched($view, carId, kindKey, true); };
   // WWDC_<сегодня>_Регламент_508 (весна / осень — _Весна / _Осень)
-  window.wwdcPrintName = window.wwdcPrintFile?.(`Регламент_${car.code}${isReg ? '' : '_' + kind[2]}`);
+  window.wwdcPrintName = window.wwdcPrintFile?.(`${t('Регламент')}_${car.code}${isReg ? '' : '_' + t(kind[2])}`);
   document.getElementById('sprint').onclick = () => window.print();
   window.scrollTo(0, 0);
 }
 
 function cycleHtml(car, cyc, cycle) {
-  if (!car.counter) return `<div class="cycle"><b>График не начат.</b> Поставить «старт» — в <a href="#/cars/${car.id}">машине</a>.</div>`;
-  if (cyc.future) return `<div class="cycle">Отсчёт ${ruDate(car.counter.date)} (${esc(car.counter.reason)}) ещё не наступил.</div>`;
+  if (!car.counter) return `<div class="cycle">${t('<b>График не начат.</b> Поставить «старт» — в <a href="{h}">машине</a>.', { h: '#/cars/' + car.id })}</div>`;
+  if (cyc.future) return `<div class="cycle">${t('Отсчёт {d} ({r}) ещё не наступил.', { d: ruDate(car.counter.date), r: esc(t(car.counter.reason)) })}</div>`;
   const n = cyc.now;
   return `<div class="cycle">
-    <div>Цикл ${cycle} нед. от <b>${ruDate(car.counter.date)}</b> (${esc(car.counter.reason)}; <a class="no-print" href="#/cars/${car.id}">отсчёты</a>). Сейчас — неделя ${cyc.week} (выходные ${wkend(n)}): наряд <b>«${LEVEL_NAME[n.level]}»</b>${n.raised ? ' <span class="muted">— по мин. уровню машины</span>' : ''}.</div>
+    <div>${t('Цикл {c} нед. от <b>{d}</b> ({r}; <a class="no-print" href="{h}">отсчёты</a>). Сейчас — неделя {w} (выходные {we}): наряд <b>«{lv}»</b>', { c: cycle, d: ruDate(car.counter.date), r: esc(t(car.counter.reason)), h: '#/cars/' + car.id, w: cyc.week, we: wkend(n), lv: t(LEVEL_NAME[n.level]) })}${n.raised ? ` <span class="muted">${t('— по мин. уровню машины')}</span>` : ''}.</div>
     <div class="weeks">${cyc.weeks.map(w => `<span class="wk${w.w === cyc.week ? ' now' : ''}">
-      <span class="wn">${w.w}</span> ${wkend(w)} · ${LEVEL_SHORT[w.level]}</span>`).join('')}</div>
+      <span class="wn">${w.w}</span> ${wkend(w)} · ${t(LEVEL_SHORT[w.level])}</span>`).join('')}</div>
   </div>`;
 }
 
@@ -230,20 +231,20 @@ function rowHtml(r, isReg, L, nowLv) {
   const i = r.i, lb = label(i);
   const meta = [
     i.fns.length ? i.fns.map(f => `<span class="code">${esc(f)}</span>`).join('') : '',
-    i.only ? `<span class="tag">только ${esc(i.only)}</span>` : '',
+    i.only ? `<span class="tag">${t('только {m}', { m: esc(i.only) })}</span>` : '',
     i.codes.length ? `<span class="icodes" title="${esc(i.codes.map(c => c.code + ' — ' + c.meaning).join('; '))}">← ${i.codes.map(c => esc(c.code)).join(', ')}</span>` : '',
-    !r.enabled ? '<span class="tag">выключен у меня</span>' : '',
-    r.own ? '<span class="tag mine">не как в эталоне</span>' : '',
+    !r.enabled ? `<span class="tag">${t('выключен у меня')}</span>` : '',
+    r.own ? `<span class="tag mine">${t('не как в эталоне')}</span>` : '',
   ].filter(Boolean).join(' ');
   const sub = [
-    i.methods.length ? 'способ: ' + i.methods.join(', ') : '',
+    i.methods.length ? t('способ: {m}', { m: i.methods.join(', ') }) : '',
     i.note || '',
   ].filter(Boolean).map(esc).join(' · ');
   const cell = `<td class="it">
       <div class="nm">${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}</div>
       ${meta ? `<div class="meta">${meta}</div>` : ''}
       ${sub ? `<div class="sub">${sub}</div>` : ''}
-      ${r.my_note ? `<div class="sub mine">моё: ${esc(r.my_note)}</div>` : ''}
+      ${r.my_note ? `<div class="sub mine">${t('моё: {n}', { n: esc(r.my_note) })}</div>` : ''}
     </td>`;
   if (!isReg) return `<tr class="${r.enabled ? '' : 'off'}"><td class="mk">${MARK[r.seasonal_mandatory ? 'о' : 'н']}</td>${cell}</tr>`;
   if (L) return `<tr class="${r.enabled ? '' : 'off'}"><td class="mk">${MARK[at(r, L)] || '·'}</td>${cell}</tr>`;
@@ -257,7 +258,7 @@ function rowHtml(r, isReg, L, nowLv) {
 let dirty = () => false;
 export function schedCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Набор не сохранён. Уйти и потерять правку?')) return false;
+  if (!confirm(t('Набор не сохранён. Уйти и потерять правку?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -266,14 +267,14 @@ window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault()
 const LV3 = [[0, '—'], [1, 'Нед'], [2, '2 нед'], [3, 'Мес']];
 const isReg = i => i.kind === 'регулярный';
 const same = (a, b, reg) => a.in === b.in && (!a.in || (reg ? a.m === b.m && a.o === b.o : a.s === b.s));
-const lvTxt = l => ({ 1: 'нед', 2: '2 нед', 3: 'мес' }[l]);
+const lvTxt = l => t({ 1: 'нед', 2: '2 нед', 3: 'мес' }[l]);
 function stdText(st, reg) {
-  if (reg) return [st.m ? '☐ с ' + lvTxt(st.m) : '', st.o ? '◯ с ' + lvTxt(st.o) : ''].filter(Boolean).join(' · ') || 'без уровня';
+  if (reg) return [st.m ? t('☐ с {l}', { l: lvTxt(st.m) }) : '', st.o ? t('◯ с {l}', { l: lvTxt(st.o) }) : ''].filter(Boolean).join(' · ') || t('без уровня');
   return st.s ? '☐' : '◯';
 }
 
 export async function showSchedEdit($view, carId, kindKey = '') {
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   let data, own;
   try {
     if (!common) await loadCommon();
@@ -282,11 +283,11 @@ export async function showSchedEdit($view, carId, kindKey = '') {
     if (r.error) throw new Error(r.error.message);
     own = r.data;
   } catch (e) {
-    $view.innerHTML = `<div class="notice"><h2>Набор не загрузился</h2><p class="muted">${esc(e.message)}</p></div>`;
+    $view.innerHTML = `<div class="notice"><h2>${t('Набор не загрузился')}</h2><p class="muted">${esc(e.message)}</p></div>`;
     return;
   }
   const car = data.cars.find(c => c.id === carId);
-  if (!car) { $view.innerHTML = `<a class="back" href="#/sched">← Регламент</a><p>Такой машины нет (удалена?).</p>`; return; }
+  if (!car) { $view.innerHTML = `<a class="back" href="#/sched">← ${t('Регламент')}</a><p>${t('Такой машины нет (удалена?).')}</p>`; return; }
   const since = data.since ? new Date(data.since) : null;
   const person = new Map(own.filter(o => o.car_id == null).map(o => [o.item_id, o]));
   const lv = v => v == null ? null : +v;
@@ -309,24 +310,24 @@ export async function showSchedEdit($view, carId, kindKey = '') {
 
   let kind = KINDS.find(k => k[0] === kindKey) || KINDS[0];
   let show = 'all';
-  const FILTERS = [['all', 'все'], ['in', 'в наборе'], ['out', 'не в наборе'], ['diff', 'не как в эталоне'], ['new', 'новое']];
+  const FILTERS = [['all', 'все'], ['in', 'в наборе'], ['out', 'не в наборе'], ['diff', 'не как в эталоне'], ['new', 'новое']];   // подписи — через t() при выводе
   const back = `#/sched/${carId}${kind[0] ? '/' + kind[0] : ''}`;
 
   $view.innerHTML = `
-    <a class="back" href="${back}">← Регламент ${esc(car.code)}</a>
+    <a class="back" href="${back}">← ${t('Регламент')} ${esc(car.code)}</a>
     <div class="sedit">
-      <h1 class="setitle">Набор пунктов · ${esc(car.code)} <span class="muted">${esc(car.name)}</span></h1>
-      <div class="hint">Отметь, что входит в регламент этой машины, и с какого уровня: ${MARK['о']} — обязательно, ${MARK['н']} — по состоянию, загрязнению.
-        Уровни накопительные: месяц включает 2 недели и неделю. ${MARK['н']} может стоять раньше ${MARK['о']} — что не понадобилось или не сделано по необходимости, дальше становится обязательным.
-        <b class="stdmark">Жирным с чертой</b> — эталон (общий стандарт); выбирать можно всё.${car.min_level > 1 ? ` У машины регулярность «${LEVEL_NAME[car.min_level]}» — пункты более частых уровней войдут в её наряды.` : ''}</div>
+      <h1 class="setitle">${t('Набор пунктов')} · ${esc(car.code)} <span class="muted">${esc(car.name)}</span></h1>
+      <div class="hint">${t('Отметь, что входит в регламент этой машины, и с какого уровня: {m} — обязательно, {o} — по состоянию, загрязнению.', { m: MARK['о'], o: MARK['н'] })}
+        ${t('Уровни накопительные: месяц включает 2 недели и неделю. {o} может стоять раньше {m} — что не понадобилось или не сделано по необходимости, дальше становится обязательным.', { m: MARK['о'], o: MARK['н'] })}
+        ${t('<b class="stdmark">Жирным с чертой</b> — эталон (общий стандарт); выбирать можно всё.')}${car.min_level > 1 ? ' ' + t('У машины регулярность «{lv}» — пункты более частых уровней войдут в её наряды.', { lv: t(LEVEL_NAME[car.min_level]) }) : ''}</div>
       <div class="kinds" id="se-k"></div>
       <div class="codes" id="se-f"></div>
       <div id="se-list"></div>
       <div class="sebar">
-        <button class="btn" type="button" id="se-save">Сохранить</button>
-        <a class="btn ghost" href="${back}">Отмена</a>
+        <button class="btn" type="button" id="se-save">${t('Сохранить')}</button>
+        <a class="btn ghost" href="${back}">${t('Отмена')}</a>
         <span class="muted small" id="se-n"></span>
-        <button class="link right" type="button" id="se-std">весь набор — к эталону</button>
+        <button class="link right" type="button" id="se-std">${t('весь набор — к эталону')}</button>
       </div>
       <div class="err" id="se-err"></div>
     </div>`;
@@ -340,9 +341,9 @@ export async function showSchedEdit($view, carId, kindKey = '') {
     if (show === 'new') return x.isNew;
     return true;
   }
-  const seg = (x, key) => `<span class="seg" data-k="${key}">${LV3.map(([v, t]) => {
+  const seg = (x, key) => `<span class="seg" data-k="${key}">${LV3.map(([v, lt]) => {
       const off = key === 'o' && v && x.f.m && v >= x.f.m;           // ◯ не позже ☐
-      return `<button type="button" data-v="${v}" class="${x.f[key] === v ? 'on' : ''}${x.std[key] === v ? ' std' : ''}"${off ? ' disabled' : ''}>${t}</button>`;
+      return `<button type="button" data-v="${v}" class="${x.f[key] === v ? 'on' : ''}${x.std[key] === v ? ' std' : ''}"${off ? ' disabled' : ''}>${t(lt)}</button>`;
     }).join('')}</span>`;
 
   function rowHtml(x) {
@@ -351,37 +352,37 @@ export async function showSchedEdit($view, carId, kindKey = '') {
     const empty = x.reg && f.in && !f.m && !f.o;
     const tags = [
       i.fns.map(c => `<span class="code">${esc(c)}</span>`).join(''),
-      i.only ? `<span class="tag">только ${esc(i.only)}</span>` : '',
-      x.isNew ? '<span class="tag mine">новое</span>' : '',
-      diff ? '<span class="tag mine">не как в эталоне</span>' : '',
+      i.only ? `<span class="tag">${t('только {m}', { m: esc(i.only) })}</span>` : '',
+      x.isNew ? `<span class="tag mine">${t('новое')}</span>` : '',
+      diff ? `<span class="tag mine">${t('не как в эталоне')}</span>` : '',
     ].filter(Boolean).join(' ');
     return `<div class="erow${f.in ? ' on' : ''}${empty ? ' bad' : ''}" data-id="${i.id}">
       <label class="echk"><input type="checkbox"${f.in ? ' checked' : ''}>
         <span class="nm">${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}</span></label>
       ${tags ? `<div class="meta">${tags}</div>` : ''}
       ${f.in ? (x.reg
-        ? `<div class="lvls"><span class="lvl">${MARK['о']} с ${seg(x, 'm')}</span><span class="lvl">${MARK['н']} с ${seg(x, 'o')}</span>
-            ${diff ? '<button type="button" class="link" data-reset>к эталону</button>' : ''}</div>
-            ${empty ? '<div class="err small">Нужен хотя бы один уровень — или сними галочку.</div>' : ''}`
-        : `<div class="lvls"><span class="seg" data-k="s"><button type="button" data-v="1" class="${f.s ? 'on' : ''}${x.std.s ? ' std' : ''}">${MARK['о']} обязательно</button><button type="button" data-v="0" class="${!f.s ? 'on' : ''}${!x.std.s ? ' std' : ''}">${MARK['н']} по состоянию</button></span>
-            ${diff ? '<button type="button" class="link" data-reset>к эталону</button>' : ''}</div>`)
-        : `<div class="sub">эталон: ${esc(stdText(x.std, x.reg))}${x.isNew ? ' · в общем перечне новый, сам не включается' : ''}</div>`}
+        ? `<div class="lvls"><span class="lvl">${MARK['о']} ${t('с')} ${seg(x, 'm')}</span><span class="lvl">${MARK['н']} ${t('с')} ${seg(x, 'o')}</span>
+            ${diff ? `<button type="button" class="link" data-reset>${t('к эталону')}</button>` : ''}</div>
+            ${empty ? `<div class="err small">${t('Нужен хотя бы один уровень — или сними галочку.')}</div>` : ''}`
+        : `<div class="lvls"><span class="seg" data-k="s"><button type="button" data-v="1" class="${f.s ? 'on' : ''}${x.std.s ? ' std' : ''}">${MARK['о']} ${t('обязательно')}</button><button type="button" data-v="0" class="${!f.s ? 'on' : ''}${!x.std.s ? ' std' : ''}">${MARK['н']} ${t('по состоянию')}</button></span>
+            ${diff ? `<button type="button" class="link" data-reset>${t('к эталону')}</button>` : ''}</div>`)
+        : `<div class="sub">${t('эталон: {s}', { s: esc(stdText(x.std, x.reg)) })}${x.isNew ? ' · ' + t('в общем перечне новый, сам не включается') : ''}</div>`}
     </div>`;
   }
 
   function draw() {
-    $('se-k').innerHTML = KINDS.map(k => `<a href="#" class="kind${k === kind ? ' on' : ''}" data-k="${k[0]}">${k[2]} · ${items.filter(x => x.i.kind === k[1] && x.f.in).length}</a>`).join('');
-    $('se-f').innerHTML = FILTERS.map(([k, t]) => {
+    $('se-k').innerHTML = KINDS.map(k => `<a href="#" class="kind${k === kind ? ' on' : ''}" data-k="${k[0]}">${t(k[2])} · ${items.filter(x => x.i.kind === k[1] && x.f.in).length}</a>`).join('');
+    $('se-f').innerHTML = FILTERS.map(([k, ft]) => {
       const n = items.filter(x => { const s0 = show; show = k; const v = vis(x); show = s0; return v; }).length;
-      return `<button type="button" class="code toggle${show === k ? ' on' : ''}" data-f="${k}">${t} · ${n}</button>`;
+      return `<button type="button" class="code toggle${show === k ? ' on' : ''}" data-f="${k}">${t(ft)} · ${n}</button>`;
     }).join('');
     const list = items.filter(vis).sort((a, b) => a.i.stage.localeCompare(b.i.stage, 'ru', { numeric: true }) || a.i.sort - b.i.sort || a.i.code.localeCompare(b.i.code));
     const stages = new Map();
     for (const x of list) { if (!stages.has(x.i.stage)) stages.set(x.i.stage, []); stages.get(x.i.stage).push(x); }
     $('se-list').innerHTML = stages.size ? [...stages].map(([st, xs]) => `<div class="stage">${esc(st)}</div>${xs.map(rowHtml).join('')}`).join('')
-      : '<p class="empty">Здесь пусто.</p>';
+      : `<p class="empty">${t('Здесь пусто.')}</p>`;
     const n = changed().length;
-    $('se-n').textContent = n ? `изменено пунктов: ${n}` : '';
+    $('se-n').textContent = n ? t('изменено пунктов: {n}', { n }) : '';
   }
 
   $('se-k').onclick = e => { const a = e.target.closest('a[data-k]'); if (!a) return; e.preventDefault(); kind = KINDS.find(k => k[0] === a.dataset.k); draw(); };
@@ -402,7 +403,7 @@ export async function showSchedEdit($view, carId, kindKey = '') {
     draw();
   };
   $('se-std').onclick = () => {
-    if (!confirm('Вернуть весь набор этой машины к эталону? Все отличия (и добавленные новые пункты) пропадут после «Сохранить».')) return;
+    if (!confirm(t('Вернуть весь набор этой машины к эталону? Все отличия (и добавленные новые пункты) пропадут после «Сохранить».'))) return;
     for (const x of items) x.f = { ...x.base };
     draw();
   };
@@ -410,10 +411,10 @@ export async function showSchedEdit($view, carId, kindKey = '') {
   $('se-save').onclick = async () => {
     const $err = $('se-err'), $b = $('se-save');
     const bad = items.filter(x => x.reg && x.f.in && !x.f.m && !x.f.o);
-    if (bad.length) { $err.textContent = 'Без уровня: ' + bad.map(x => x.i.code).join(', ') + ' — поставь ☐ или ◯, или сними галочку.'; return; }
+    if (bad.length) { $err.textContent = t('Без уровня: {c} — поставь ☐ или ◯, или сними галочку.', { c: bad.map(x => x.i.code).join(', ') }); return; }
     const ch = changed();
     if (!ch.length) { location.hash = back; return; }
-    $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+    $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
     const rows = ch.filter(x => !same(x.f, x.base, x.reg)).map(x => x.f.in
       ? (x.reg ? { car_id: carId, item_id: x.i.id, enabled: true, mandatory_from: x.f.m, optional_from: x.f.m && x.f.o >= x.f.m ? 0 : x.f.o }
                : { car_id: carId, item_id: x.i.id, enabled: true, seasonal_mandatory: x.f.s })
@@ -433,11 +434,11 @@ export async function showSchedEdit($view, carId, kindKey = '') {
     } catch (e) {
       let back_ok = !deleted || !prev.length;
       if (deleted && prev.length) back_ok = !(await ctx.sb.from('schedule_overrides').insert(prev)).error;
-      $b.disabled = false; $b.textContent = 'Сохранить';
+      $b.disabled = false; $b.textContent = t('Сохранить');
       const m = e?.message || String(e);
       $err.textContent = (/check constraint|mandatory_from_check|optional_from_check/i.test(m)
-        ? 'База не принимает «—» у уровня: запустить 10_schedule_none.sql.' : 'Не сохранилось: ' + m + '.')
-        + (back_ok ? ' В базе ничего не изменилось, правка — на экране.' : ' Часть могла лечь — откройте набор заново и проверьте.');
+        ? t('База не принимает «—» у уровня: запустить 10_schedule_none.sql.') : t('Не сохранилось: {e}', { e: m }) + '.')
+        + ' ' + (back_ok ? t('В базе ничего не изменилось, правка — на экране.') : t('Часть могла лечь — откройте набор заново и проверьте.'));
       return;
     }
     dirty = () => false;

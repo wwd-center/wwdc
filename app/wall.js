@@ -1,5 +1,6 @@
 // WWDC · стена (wall.js): правила сборки листов из базы. Чистая функция — без DOM и без Supabase.
 // На входе — связанный каталог (как loadCatalog в app.js), на выходе — листы с текстом.
+import { t } from './i18n.js';   // 0.47
 
 export const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 
@@ -28,7 +29,7 @@ export const SHEETS = [
 
 export const ALWAYS = 'Всё — не на горячее, не на солнце, не давать высохнуть';
 
-const r1 = n => n === 0 ? 'без разбавления' : '1:' + n;
+const r1 = n => n === 0 ? t('без разбавления') : '1:' + n;
 const idx = (a, v) => { const i = a.indexOf(v); return i < 0 ? 999 : i; };
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 export const shortName = n => n.replace(/\s*\([^)]*\)/g, '').trim();   // «Koch MZR (Mehrzweckreiniger)» → «Koch MZR»
@@ -36,7 +37,7 @@ export const shortName = n => n.replace(/\s*\([^)]*\)/g, '').trim();   // «Koch
 export function ratioOf(a) {                          // от слабой к крепкой
   if (a.ratio_note) return a.ratio_note;
   const w = a.ratio_weak, s = a.ratio_strong;
-  if (w == null && s == null) return a.is_rtu ? 'без разбавления' : null;
+  if (w == null && s == null) return a.is_rtu ? t('без разбавления') : null;
   if (w == null || s == null || w === s) return r1(w ?? s);
   return r1(w) + ' … ' + r1(s);
 }
@@ -57,7 +58,7 @@ function linesOf(p, zoneOrder) {
     if (a.strength === 3) continue;
     if (!ratioOf(a)) continue;
     const z = a.surface?.zone?.name || '';
-    const task = TASK[a.function_code];
+    const task = TASK[a.function_code] && t(TASK[a.function_code]);
     const key = task || z;
     if (!groups.has(key)) groups.set(key, {
       label: task || (z === 'Инвентарь' ? '' : z.toLowerCase()), byMat: z === 'Инвентарь',
@@ -81,7 +82,7 @@ function linesOf(p, zoneOrder) {
     const byRatio = new Map();
     for (const [m, M] of g.mats) {
       const nums = M.w == null ? null : ratioOf({ ratio_weak: M.w, ratio_strong: M.s });
-      const r = [...M.notes, nums, M.rtu && !nums && !M.notes.length ? 'без разбавления' : null].filter(Boolean).join('; ');
+      const r = [...M.notes, nums, M.rtu && !nums && !M.notes.length ? t('без разбавления') : null].filter(Boolean).join('; ');
       if (!byRatio.has(r)) byRatio.set(r, []);
       if (m) byRatio.get(r).push(m);
     }
@@ -107,7 +108,7 @@ const targetOf = r => r.surface ? `${r.surface.zone?.name}: ${r.surface.material
 export function buildWall(db, opts = {}) {
   const shelfOnly = opts.shelfOnly ?? true;
   const zoneOrder = db.zoneOrder || [];
-  const sheets = SHEETS.map(s => ({ ...s, items: [] }));
+  const sheets = SHEETS.map(s => ({ ...s, title: t(s.title), items: [] }));
   for (const p of wallProducts(db.list, { shelfOnly })) {
     const main = new Set(p.apps.filter(a => a.role === 'основной').map(a => a.function_code));
     const sh = sheets.find(s => !s.fns || s.fns.some(f => main.has(f)));
@@ -122,18 +123,18 @@ export function buildWall(db, opts = {}) {
   const pool = db.list.filter(p => !p.archived_at && (!shelfOnly || p.onShelf));
   const targets = new Map(), careful = new Map();
   for (const p of pool) for (const r of p.restr) {
-    const t = targetOf(r);
+    const tg = targetOf(r);
     if (r.kind === 'осторожно') {
-      const lim = r.max_strength && !(r.note || '').includes('1:' + r.max_strength) ? 'не крепче 1:' + r.max_strength : '';
+      const lim = r.max_strength && !(r.note || '').includes('1:' + r.max_strength) ? t('не крепче 1:{n}', { n: r.max_strength }) : '';
       const tail = [r.note, lim].filter(Boolean).join(', ');
-      const k = t + '|' + tail;
-      if (!careful.has(k)) careful.set(k, { target: cap(t || r.note), prods: [], tail: t ? tail : '' });
+      const k = tg + '|' + tail;
+      if (!careful.has(k)) careful.set(k, { target: cap(tg || r.note), prods: [], tail: tg ? tail : '' });
       careful.get(k).prods.push(shortName(p.name));
       continue;
     }
-    const key = t || r.note;
+    const key = tg || r.note;
     if (!targets.has(key)) targets.set(key, { target: key, prods: [] });
-    const nm = shortName(p.name) + (t && r.note ? ` (${r.note})` : '');
+    const nm = shortName(p.name) + (tg && r.note ? ` (${r.note})` : '');
     if (!targets.get(key).prods.includes(nm)) targets.get(key).prods.push(nm);
   }
   // цели с одинаковым набором средств — в одну строку; поверхности одной зоны — через запятую
@@ -146,10 +147,10 @@ export function buildWall(db, opts = {}) {
   const no = [...bySet.values()].map(x => ({ target: joinTargets(x.targets), prods: x.prods }));
   no.sort((a, b) => b.prods.length - a.prods.length || a.target.localeCompare(b.target, 'ru'));
   const noSheet = {
-    key: 'no', title: 'Нельзя',
+    key: 'no', title: t('Нельзя'),
     no: no.map(x => ({ target: x.target, prods: x.prods.join(', ') })),
     careful: [...careful.values()].map(c => ({ target: c.target, text: c.prods.join(', ') + (c.tail ? ' — ' + c.tail : '') })),
-    always: ALWAYS,
+    always: t(ALWAYS),
     changed: maxDate(pool.filter(p => p.restr.length).map(p => p.changed_on))
   };
   return [...sheets.filter(s => s.items.length), noSheet];
@@ -157,10 +158,10 @@ export function buildWall(db, opts = {}) {
 
 function joinTargets(ts) {           // «Салон: ткань», «Салон: ковролин» → «Салон: ткань, ковролин»
   const zones = new Map(), rest = [];
-  for (const t of ts) {
-    const m = t.match(/^([^:]+): (.+)$/);
+  for (const x of ts) {
+    const m = x.match(/^([^:]+): (.+)$/);
     if (m) { if (!zones.has(m[1])) zones.set(m[1], []); zones.get(m[1]).push(m[2]); }
-    else rest.push(t);
+    else rest.push(x);
   }
   return cap([...[...zones].map(([z, ms]) => `${z.toLowerCase()}: ${ms.join(', ')}`), ...rest].join('; '));
 }
