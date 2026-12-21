@@ -6,6 +6,8 @@
 // у нового отзыва «только себе» выключено (как решено 17.12 — по умолчанию виден группе);
 // владелец может удалить чужой отзыв (право в базе есть) — с подтверждением, править чужой не может.
 
+import { t } from './i18n.js';   // 0.48
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ru-RU', { timeZone: 'Europe/Riga' }); };
 const stars = n => n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '';
@@ -17,7 +19,7 @@ export function setRevCtx(c) { Object.assign(ctx, c); }
 let dirty = () => false;
 export function revCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Отзыв не сохранён. Уйти и потерять правку?')) return false;
+  if (!confirm(t('Отзыв не сохранён. Уйти и потерять правку?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -38,19 +40,19 @@ export function mountReviews($box, p) {
     const isOwner = ctx.role === 'владелец';
 
     const one = (r, own) => `<div class="review${own ? ' mine' : ''}">
-      <div class="who">${own ? 'Мой отзыв' : esc(r.who)}${r.rating ? ` · <span class="stars">${stars(r.rating)}</span>` : ''}${r.private ? ' · только себе' : ''} · ${ruDate(r.updated_at)}</div>
+      <div class="who">${own ? t('Мой отзыв') : esc(r.who)}${r.rating ? ` · <span class="stars">${stars(r.rating)}</span>` : ''}${r.private ? ' · ' + t('только себе') : ''} · ${ruDate(r.updated_at)}</div>
       ${r.body ? `<div class="text">${esc(r.body)}</div>` : ''}
-      ${own ? `<div class="rb"><button type="button" class="link" id="r-ed">править</button>
-                <button type="button" class="link" id="r-del">удалить</button></div>`
-        : isOwner ? `<div class="rb"><button type="button" class="link" data-odel="${r.id}">удалить</button></div>` : ''}
+      ${own ? `<div class="rb"><button type="button" class="link" id="r-ed">${t('править')}</button>
+                <button type="button" class="link" id="r-del">${t('удалить')}</button></div>`
+        : isOwner ? `<div class="rb"><button type="button" class="link" data-odel="${r.id}">${t('удалить')}</button></div>` : ''}
     </div>`;
 
     $box.innerHTML = `
-      ${rated.length > 1 ? `<div class="muted revsum">Средняя ${String(avg.toFixed(1)).replace('.', ',')} из 5 · оценок ${rated.length}</div>` : ''}
+      ${rated.length > 1 ? `<div class="muted revsum">${t('Средняя {a} из 5 · оценок {n}', { a: String(avg.toFixed(1)).replace('.', ','), n: rated.length })}</div>` : ''}
       ${editing ? formHtml(mine) : mine ? one(mine, true)
-        : `<div class="cntadd"><button type="button" class="btn ghost small" id="r-new">Написать отзыв</button></div>`}
+        : `<div class="cntadd"><button type="button" class="btn ghost small" id="r-new">${t('Написать отзыв')}</button></div>`}
       ${others.length ? others.map(r => one(r, false)).join('')
-        : !mine && !editing ? '<div class="muted" style="margin-top:8px">Отзывов группы пока нет.</div>' : ''}
+        : !mine && !editing ? `<div class="muted" style="margin-top:8px">${t('Отзывов группы пока нет.')}</div>` : ''}
       <div class="err" id="r-msg">${esc(msg)}</div>`;
 
     if (editing) return bindForm(mine);
@@ -58,34 +60,34 @@ export function mountReviews($box, p) {
     if ($('r-new')) $('r-new').onclick = () => { editing = true; draw(); };
     if ($('r-ed')) $('r-ed').onclick = () => { editing = true; draw(); };
     if ($('r-del')) $('r-del').onclick = async () => {
-      if (!confirm(`Удалить мой отзыв о «${p.name}»?`)) return;
+      if (!confirm(t('Удалить мой отзыв о «{n}»?', { n: p.name }))) return;
       const { error } = await ctx.sb.from('reviews').delete().eq('id', mine.id);
-      if (error) return draw('Не удалилось: ' + error.message);
+      if (error) return draw(t('Не удалилось: {e}', { e: error.message }));
       await refresh();
     };
     $box.querySelectorAll('[data-odel]').forEach(b => b.onclick = async () => {
       const r = others.find(x => x.id === +b.dataset.odel);
-      if (!confirm(`Удалить отзыв участника «${r.who}» о «${p.name}»?\nАвтор его больше не увидит; вернуть нельзя.`)) return;
+      if (!confirm(t('Удалить отзыв участника «{w}» о «{n}»?\nАвтор его больше не увидит; вернуть нельзя.', { w: r.who, n: p.name }))) return;
       const { data, error } = await ctx.sb.from('reviews').delete().eq('id', r.id).select('id');
-      if (error) return draw('Не удалилось: ' + error.message);
-      if (!data?.length) return draw('База не дала удалить (удаляет автор или владелец).');
+      if (error) return draw(t('Не удалилось: {e}', { e: error.message }));
+      if (!data?.length) return draw(t('База не дала удалить (удаляет автор или владелец).'));
       await refresh();
     });
   };
 
   const formHtml = r => `<form class="pedit cform rform" id="r-form" autocomplete="off">
-      <label>Оценка</label>
-      <div class="rstars" id="r-stars" role="radiogroup" aria-label="Оценка">
-        ${[1, 2, 3, 4, 5].map(n => `<button type="button" class="rs" data-n="${n}" aria-label="${n} из 5">★</button>`).join('')}
-        <button type="button" class="link" id="r-clear">без оценки</button>
+      <label>${t('Оценка')}</label>
+      <div class="rstars" id="r-stars" role="radiogroup" aria-label="${esc(t('Оценка'))}">
+        ${[1, 2, 3, 4, 5].map(n => `<button type="button" class="rs" data-n="${n}" aria-label="${esc(t('{n} из 5', { n }))}">★</button>`).join('')}
+        <button type="button" class="link" id="r-clear">${t('без оценки')}</button>
       </div>
-      <label for="r-body">Текст <span class="muted">— что понравилось, что нет, на чём и как пробовал</span></label>
+      <label for="r-body">${t('Текст')} <span class="muted">${t('— что понравилось, что нет, на чём и как пробовал')}</span></label>
       <textarea id="r-body" rows="4" maxlength="4000">${esc(r?.body || '')}</textarea>
-      <label class="check sub"><input type="checkbox" id="r-priv"${r?.private ? ' checked' : ''}> только себе — группа этот отзыв не увидит</label>
+      <label class="check sub"><input type="checkbox" id="r-priv"${r?.private ? ' checked' : ''}> ${t('только себе — группа этот отзыв не увидит')}</label>
       <div class="hint" id="r-hint"></div>
       <div class="actions">
-        <button class="btn small" type="submit" id="r-save">Сохранить</button>
-        <button class="btn ghost small" type="button" id="r-cancel">Отмена</button>
+        <button class="btn small" type="submit" id="r-save">${t('Сохранить')}</button>
+        <button class="btn ghost small" type="button" id="r-cancel">${t('Отмена')}</button>
       </div>
       <div class="err" id="r-err"></div>
     </form>`;
@@ -97,10 +99,10 @@ export function mountReviews($box, p) {
     const val = () => ({ rating: rating || null, body: $('r-body').value.trim() || null, private: $('r-priv').checked });
     const first = JSON.stringify(val());
     dirty = () => JSON.stringify(val()) !== first;
-    const check = v => !v.rating && !v.body ? 'Поставьте оценку или напишите текст.' : '';
+    const check = v => !v.rating && !v.body ? t('Поставьте оценку или напишите текст.') : '';
     const hint = () => {
       $('r-err').textContent = '';
-      $('r-hint').textContent = rating ? `${rating} из 5` : 'Без оценки — тогда нужен текст.';
+      $('r-hint').textContent = rating ? t('{n} из 5', { n: rating }) : t('Без оценки — тогда нужен текст.');
     };
     $('r-stars').onclick = ev => {
       const b = ev.target.closest('.rs'); if (!b) return;
@@ -116,15 +118,15 @@ export function mountReviews($box, p) {
       const v = val(), e = check(v);
       if (e) { $('r-err').textContent = e; return; }
       if (cur && !dirty()) { dirty = () => false; editing = false; draw(); return; }
-      const $b = $('r-save'); $b.disabled = true; $b.textContent = 'Сохраняю…';
+      const $b = $('r-save'); $b.disabled = true; $b.textContent = t('Сохраняю…');
       const { error } = cur
         ? await ctx.sb.from('reviews').update(v).eq('id', cur.id)
         : await ctx.sb.from('reviews').insert({ product_id: p.id, ...v });
       if (error) {
-        $b.disabled = false; $b.textContent = 'Сохранить';
+        $b.disabled = false; $b.textContent = t('Сохранить');
         $('r-err').textContent = error.code === '23505'
-          ? 'Мой отзыв об этом средстве уже есть (с другого устройства?) — обновите страницу.'
-          : 'Не сохранилось: ' + error.message;
+          ? t('Мой отзыв об этом средстве уже есть (с другого устройства?) — обновите страницу.')
+          : t('Не сохранилось: {e}', { e: error.message });
         return;
       }
       dirty = () => false;
@@ -134,7 +136,7 @@ export function mountReviews($box, p) {
   };
 
   const refresh = async () => {
-    try { await ctx.reload(); } catch (e) { return draw('Перечитать не вышло: ' + e.message); }
+    try { await ctx.reload(); } catch (e) { return draw(t('Перечитать не вышло: {e}', { e: e.message })); }
     const fresh = ctx.db()?.byCode.get(p.code);
     if (fresh) p = fresh;
     draw();

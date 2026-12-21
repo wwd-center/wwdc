@@ -12,12 +12,13 @@
 
 import { strOf, strHtml, STR_MARK, STR_NAME } from './strength.js';
 import { expLine, myMark } from './myratio.js';   // 0.35: опыт группы под средством
+import { t, vol } from './i18n.js';   // 0.48
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE = { 'основной': 0, 'допустимый': 1 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fnIdx = c => { const i = FN_ORDER.indexOf(c); return i < 0 ? 999 : i; };
-const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
+const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 const KEY = 'wwdc.pick';
 
 export function ratioText(a) {
@@ -106,18 +107,18 @@ export function showPick($v, db, path) {
 
     $v.innerHTML = `
       <div class="pick">
-        <h1 class="ph">Подбор</h1>
-        <div class="pk-step"><span class="pk-l">Зона</span><div class="chips">${zList.map(({ z }) =>
+        <h1 class="ph">${t('Подбор')}</h1>
+        <div class="pk-step"><span class="pk-l">${t('Зона')}</span><div class="chips">${zList.map(({ z }) =>
           `<button type="button" class="code${sel.z === z.id ? ' on' : ''}" data-z="${z.id}">${esc(z.name)}</button>`).join('')}</div></div>
-        ${sel.z ? `<div class="pk-step"><span class="pk-l">Материал</span><div class="chips">${ms.map(s =>
-          `<button type="button" class="code${sel.m === s.material.id ? ' on' : ''}${nAt.get(s.id) ? '' : ' none'}" data-m="${s.material.id}"${nAt.get(s.id) ? '' : ' title="средств в базе нет"'}>${esc(s.material.name)}</button>`).join('')}</div></div>` : ''}
-        ${res && res.fns.length > 1 ? `<div class="pk-step"><span class="pk-l">Функция</span><div class="chips">
-          <button type="button" class="code${sel.f ? '' : ' on'}" data-f="">все</button>${res.fns.map(f => {
+        ${sel.z ? `<div class="pk-step"><span class="pk-l">${t('Материал')}</span><div class="chips">${ms.map(s =>
+          `<button type="button" class="code${sel.m === s.material.id ? ' on' : ''}${nAt.get(s.id) ? '' : ' none'}" data-m="${s.material.id}"${nAt.get(s.id) ? '' : ` title="${esc(t('средств в базе нет'))}"`}>${esc(s.material.name)}</button>`).join('')}</div></div>` : ''}
+        ${res && res.fns.length > 1 ? `<div class="pk-step"><span class="pk-l">${t('Функция')}</span><div class="chips">
+          <button type="button" class="code${sel.f ? '' : ' on'}" data-f="">${t('все')}</button>${res.fns.map(f => {
             const n = f.shelf.length + f.hard.length + f.base.length;
             return `<button type="button" class="code${sel.f === f.code ? ' on' : ''}" data-f="${esc(f.code)}" title="${esc(db.fn.get(f.code)?.name || '')}">${esc(f.code)} <span class="muted">${n}</span></button>`;
           }).join('')}</div></div>` : ''}
-        <div id="pk-out">${!sel.z ? '<p class="muted">Выберите зону и материал.</p>'
-          : !sel.m ? '<p class="muted">Выберите материал.</p>'
+        <div id="pk-out">${!sel.z ? `<p class="muted">${t('Выберите зону и материал.')}</p>`
+          : !sel.m ? `<p class="muted">${t('Выберите материал.')}</p>`
           : resultHtml(shown, db, zName, mName)}</div>
       </div>`;
   };
@@ -135,38 +136,38 @@ export function showPick($v, db, path) {
 
 function resultHtml(res, db, zName, mName) {
   const place = `${esc(zName)}: ${esc(mName)}`;
-  if (!res.surf) return `<p class="muted">Такой поверхности нет.</p>`;
-  const legend = `<p class="hint pk-leg">Острота на этом месте: ${[1, 2, 3].map(s => `${STR_MARK[s]} ${STR_NAME[s].split(' — ')[0]}`).join(' · ')}; без знака — не оценено (как мягко). Сначала полки — моя и группы, жёсткое — под чертой.</p>`;
+  if (!res.surf) return `<p class="muted">${t('Такой поверхности нет.')}</p>`;
+  const legend = `<p class="hint pk-leg">${t('Острота на этом месте:')} ${[1, 2, 3].map(s => `${STR_MARK[s]} ${t(STR_NAME[s]).split(' — ')[0]}`).join(' · ')}${t('; без знака — не оценено (как мягко). Сначала полки — моя и группы, жёсткое — под чертой.')}</p>`;
   const fnsHtml = res.fns.map(f => {
     const name = db.fn.get(f.code)?.name || '';
     const list = rs => `<ul class="pk-list">${rs.map(rowHtml).join('')}</ul>`;
     return `<section class="pk-fn">
       <h2><span class="code">${esc(f.code)}</span> ${esc(name)}</h2>
-      ${f.shelf.length ? list(f.shelf) : f.hard.length ? '' : '<p class="muted pk-empty">На полках нет.</p>'}
-      ${f.hard.length ? `<div class="pk-line">крайний случай — сначала то, что выше</div>${list(f.hard)}` : ''}
-      ${f.base.length ? `<details class="pk-base"><summary>В базе, ни у кого нет · ${f.base.length}</summary>${list(f.base)}</details>` : ''}
+      ${f.shelf.length ? list(f.shelf) : f.hard.length ? '' : `<p class="muted pk-empty">${t('На полках нет.')}</p>`}
+      ${f.hard.length ? `<div class="pk-line">${t('крайний случай — сначала то, что выше')}</div>${list(f.hard)}` : ''}
+      ${f.base.length ? `<details class="pk-base"><summary>${t('В базе, ни у кого нет · {n}', { n: f.base.length })}</summary>${list(f.base)}</details>` : ''}
     </section>`;
   }).join('');
-  const noHtml = res.no.length ? `<div class="no pk-no"><b>Нельзя на «${place}»:</b> ${res.no.map(({ p, rs }) => {
-    const bits = rs.flatMap(r => [r.note, r.max_strength ? `не крепче 1:${r.max_strength}` : null]).filter(Boolean);
+  const noHtml = res.no.length ? `<div class="no pk-no"><b>${t('Нельзя на «{p}»:', { p: place })}</b> ${res.no.map(({ p, rs }) => {
+    const bits = rs.flatMap(r => [r.note, r.max_strength ? t('не крепче 1:{n}', { n: r.max_strength }) : null]).filter(Boolean);
     return `<a href="#/p/${esc(p.code)}">${esc(p.name)}</a>${bits.length ? ` (${esc(bits.join(', '))})` : ''}`;
   }).join('; ')}</div>` : '';
-  if (!res.fns.length) return `<p class="muted">На «${place}» в «Применении» средств нет.</p>${noHtml}`;
+  if (!res.fns.length) return `<p class="muted">${t('На «{p}» в «Применении» средств нет.', { p: place })}</p>${noHtml}`;
   return legend + fnsHtml + noHtml;
 }
 
 function rowHtml(r) {
   const { p, a } = r;
   const where = [
-    r.mine ? `<span class="tag mine">у меня${r.myVols.length ? ' · ' + esc(r.myVols.join(', ')) : ''}</span>` : '',
-    ...r.group.map(s => `<span class="tag" title="полка участника">${esc(s.who)}${s.volume ? ' · ' + esc(s.volume) : ''}</span>`)
+    r.mine ? `<span class="tag mine">${t('у меня')}${r.myVols.length ? ' · ' + esc(r.myVols.map(vol).join(', ')) : ''}</span>` : '',
+    ...r.group.map(s => `<span class="tag" title="${esc(t('полка участника'))}">${esc(s.who)}${s.volume ? ' · ' + esc(vol(s.volume)) : ''}</span>`)
   ].join('');
   const rt = ratioText(a);
-  const care = r.care.map(c => [c.note, c.max_strength ? `не крепче 1:${c.max_strength}` : null].filter(Boolean).join(', ')).filter(Boolean);
+  const care = r.care.map(c => [c.note, c.max_strength ? t('не крепче 1:{n}', { n: c.max_strength }) : null].filter(Boolean).join(', ')).filter(Boolean);
   return `<li class="pk-row s${r.str}">
-    <div class="pk-top"><a href="#/p/${esc(p.code)}" class="pk-n">${esc(p.name)}</a>${a.strength ? ' ' + strHtml(a.strength) : ''}${a.role === 'допустимый' ? ' <span class="muted">· допустимый</span>' : ''}</div>
-    <div class="pk-meta">${rt ? `<b>${a.base ? 'моя ' : ''}${esc(rt)}</b>` : ''}${a.base ? ` <span class="muted">· база ${esc(ratioText(a.base) || '—')}</span>` : ''}${a.start_hint ? ` <span class="muted">· начинать с ${esc(a.start_hint)}</span>` : ''}${where ? ` ${where}` : ''}</div>
-    ${care.length ? `<div class="careful">Осторожно: ${esc(care.join('; '))}</div>` : ''}
+    <div class="pk-top"><a href="#/p/${esc(p.code)}" class="pk-n">${esc(p.name)}</a>${a.strength ? ' ' + strHtml(a.strength) : ''}${a.role === 'допустимый' ? ` <span class="muted">· ${t('допустимый')}</span>` : ''}</div>
+    <div class="pk-meta">${rt ? `<b>${a.base ? t('моя {r}', { r: esc(rt) }) : esc(rt)}</b>` : ''}${a.base ? ` <span class="muted">· ${t('база {r}', { r: esc(ratioText(a.base) || '—') })}</span>` : ''}${a.start_hint ? ` <span class="muted">· ${t('начинать с {s}', { s: esc(a.start_hint) })}</span>` : ''}${where ? ` ${where}` : ''}</div>
+    ${care.length ? `<div class="careful">${t('Осторожно:')} ${esc(care.join('; '))}</div>` : ''}
     ${myMark(a) || expLine(a) ? `<div class="muted pk-c pk-exp">${esc([myMark(a), expLine(a)].filter(Boolean).join(' · '))}</div>` : ''}
     ${a.comment ? `<div class="muted pk-c">${esc(a.comment)}</div>` : ''}
   </li>`;

@@ -23,6 +23,7 @@
 import { NA_FIELDS, fieldState, naOf, isRtu } from './gaps.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
+import { t } from './i18n.js';   // 0.48
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -42,7 +43,7 @@ export function setProdFlash(m) { flash = m; }
 let dirty = () => false;
 export function prodCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Средство не сохранено. Уйти и потерять правку?')) return false;
+  if (!confirm(t('Средство не сохранено. Уйти и потерять правку?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -59,20 +60,20 @@ export function slug(name) {
 }
 // pH из поля: '' → пусто; «нейтральный» / «нейтр» / «neutral» → нейтральный; 7 / 5,5 / «pH 12–14»
 export function parsePh(raw) {
-  const t = String(raw || '').trim().replace(/^ph\s*/i, '').trim();
-  if (!t) return { ph: null, ph_high: null, ph_neutral: false };
-  if (/^(нейтр|neutr)/i.test(t)) return { ph: null, ph_high: null, ph_neutral: true };
+  const v = String(raw || '').trim().replace(/^ph\s*/i, '').trim();
+  if (!v) return { ph: null, ph_high: null, ph_neutral: false };
+  if (/^(нейтр|neutr)/i.test(v)) return { ph: null, ph_high: null, ph_neutral: true };
   const num = x => /^\d{1,2}([.,]\d)?$/.test(x) ? +x.replace(',', '.') : NaN;
-  const m = t.match(/^(\S+?)\s*[–—-]\s*(\S+)$/);
-  const lo = num(m ? m[1] : t), hi = m ? num(m[2]) : null;
+  const m = v.match(/^(\S+?)\s*[–—-]\s*(\S+)$/);
+  const lo = num(m ? m[1] : v), hi = m ? num(m[2]) : null;
   if (Number.isNaN(lo) || Number.isNaN(hi) || lo > 14 || hi > 14)
-    return { err: 'pH — число от 0 до 14 (один знак после запятой), диапазон «12–14» или «нейтральный».' };
-  if (hi != null && hi <= lo) return { err: 'pH диапазоном — сначала меньшее: «12–14».' };
+    return { err: t('pH — число от 0 до 14 (один знак после запятой), диапазон «12–14» или «нейтральный».') };
+  if (hi != null && hi <= lo) return { err: t('pH диапазоном — сначала меньшее: «12–14».') };
   return { ph: lo, ph_high: hi, ph_neutral: false };
 }
 export function phText(p) {
   if (!p) return '';
-  if (p.ph_neutral) return 'нейтральный';
+  if (p.ph_neutral) return t('нейтральный');
   if (p.ph == null) return '';
   const f = v => String(+v).replace('.', ',');
   return p.ph_high != null ? `${f(p.ph)}–${f(p.ph_high)}` : f(p.ph);
@@ -80,8 +81,8 @@ export function phText(p) {
 const lc = s => String(s || '').trim().toLowerCase();
 // название начинается с бренда («Koch Green Star») — убрать бренд
 function stripBrand(title, brand) {
-  const t = String(title || '').trim(), b = String(brand || '').trim();
-  return b && lc(t).startsWith(lc(b) + ' ') ? t.slice(b.length).trim() : t;
+  const s = String(title || '').trim(), b = String(brand || '').trim();
+  return b && lc(s).startsWith(lc(b) + ' ') ? s.slice(b.length).trim() : s;
 }
 
 function freeCode(base, taken) {
@@ -97,17 +98,17 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
   const propose = mode === 'propose';                // заявка «новое средство» — та же форма
   const p = isNew ? null : db.byCode.get(code);
   const back = reqId ? '#/req/' + reqId : propose ? '#/req' : isNew ? '#/cat' : '#/p/' + code;
-  if (!propose && !isEditor()) { $view.innerHTML = `<a class="back" href="${back}">← ${isNew ? 'Средства' : 'Карточка'}</a><p>Вносить и править средства могут владелец и модераторы. Предложить новое средство — <a href="#/cat/propose">заполнить карточку</a> (уйдёт заявкой); правку — «Заявки».</p>`; return; }
-  if (!isNew && !p) { $view.innerHTML = `<a class="back" href="#/cat">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
+  if (!propose && !isEditor()) { $view.innerHTML = `<a class="back" href="${back}">← ${isNew ? t('Средства') : t('Карточка')}</a><p>${t('Вносить и править средства могут владелец и модераторы. Предложить новое средство — <a href="#/cat/propose">заполнить карточку</a> (уйдёт заявкой); правку — «Заявки».')}</p>`; return; }
+  if (!isNew && !p) { $view.innerHTML = `<a class="back" href="#/cat">${t('← Средства')}</a><p>${t('Средства с кодом «{c}» нет.', { c: esc(code) })}</p>`; return; }
   if (p?.archived_at) { location.hash = '#/p/' + p.code; return; }
 
   let req = null;
   if (isNew && reqId) {
-    $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+    $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
     const { data } = await ctx.sb.from('requests').select('id, kind, payload, body, status, author_id').eq('id', reqId).maybeSingle();
     req = data;
     if (propose && (!req || req.author_id !== ctx.uid || req.status !== 'на рассмотрении' || req.kind !== 'новое средство')) {
-      $view.innerHTML = `<a class="back" href="#/req">← Заявки</a><p>Править можно только свою заявку «новое средство», пока она на рассмотрении.</p>`; return;
+      $view.innerHTML = `<a class="back" href="#/req">${t('← Заявки')}</a><p>${t('Править можно только свою заявку «новое средство», пока она на рассмотрении.')}</p>`; return;
     }
   }
   const intake = isNew && !propose && !!req;         // «Проверить и внести»
@@ -168,8 +169,8 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
   const mats = [...db.materials].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const zones = db.zoneOrder.map(z => ({ z, ss: db.surfaces.filter(s => s.zone?.name === z && (!s.archived || used.has('s:' + s.id)))
     .sort((a, b) => a.material.name.localeCompare(b.material.name, 'ru')) })).filter(g => g.ss.length);
-  const targetOpts = sel => `<option value=""${sel === '' ? ' selected' : ''}>— словами (без поверхности)</option>
-    <optgroup label="Материал — везде">${mats.map(m => `<option value="m:${m.id}"${sel === 'm:' + m.id ? ' selected' : ''}>${esc(m.name)} — везде</option>`).join('')}</optgroup>
+  const targetOpts = sel => `<option value=""${sel === '' ? ' selected' : ''}>${t('— словами (без поверхности)')}</option>
+    <optgroup label="${esc(t('Материал — везде'))}">${mats.map(m => `<option value="m:${m.id}"${sel === 'm:' + m.id ? ' selected' : ''}>${t('{m} — везде', { m: esc(m.name) })}</option>`).join('')}</optgroup>
     ${zones.map(g => `<optgroup label="${esc(g.z)}">${g.ss.map(s => `<option value="s:${s.id}"${sel === 's:' + s.id ? ' selected' : ''}>${esc(g.z)}: ${esc(s.material.name)}</option>`).join('')}</optgroup>`).join('')}`;
   const asRestr = r => {
     const [k, id] = r.t ? r.t.split(':') : ['', ''];
@@ -181,101 +182,101 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
 
   // шапка поля с переключателем: текст / в процессе / не применимо
   function stHead(k, title, forId, note = '') {
-    const first = k === 'ph' ? 'значение' : k === 'restrictions' ? 'есть' : 'текст';
-    const opts = [['text', first], ['wip', 'в процессе'], ['na', naOf(k)]];
-    return `<div class="sthead">${title ? `<label${forId ? ` for="${forId}"` : ''}>${title}${note ? ` <span class="muted">— ${note}</span>` : ''}</label>` : ''}
-      <span class="seg st" data-st="${k}">${opts.map(([v, t]) => `<button type="button" data-v="${v}" class="${f.st[k] === v ? 'on' : ''}">${t}</button>`).join('')}</span></div>`;
+    const first = k === 'ph' ? t('значение') : k === 'restrictions' ? t('есть') : t('текст');
+    const opts = [['text', first], ['wip', t('в процессе')], ['na', naOf(k)]];
+    return `<div class="sthead">${title ? `<label${forId ? ` for="${forId}"` : ''}>${t(title)}${note ? ` <span class="muted">— ${t(note)}</span>` : ''}</label>` : ''}
+      <span class="seg st" data-st="${k}">${opts.map(([v, w]) => `<button type="button" data-v="${v}" class="${f.st[k] === v ? 'on' : ''}">${w}</button>`).join('')}</span></div>`;
   }
   $view.innerHTML = `
-    <a class="back" href="${back}">← ${propose ? (req ? 'Заявка' : 'Заявки') : intake ? 'Заявка' : isNew ? 'Средства' : esc(p.name)}</a>
+    <a class="back" href="${back}">← ${propose ? (req ? t('Заявка') : t('Заявки')) : intake ? t('Заявка') : isNew ? t('Средства') : esc(p.name)}</a>
     <form class="pedit prodedit" id="pf" autocomplete="off">
-      <div class="pcodebig">${propose ? (req ? `Заявка № ${req.id} — новое средство` : 'Предложить новое средство') : isNew ? (intake ? 'Проверить и внести' : 'Новое средство') : esc(p.code) + ' <span class="muted">· код не меняется</span>'}</div>
-      ${propose ? `<div class="hint pintro">Та же карточка, что у средств в базе. Заполните, что знаете — остальное оставьте «в процессе»: обязательны только название и «для чего». Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом.</div>` : ''}
-      ${intake ? `<div class="flash">Заявка <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(ctx.db()?.who?.get(req.author_id) || '—')}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}${f.fns.length ? `<div class="muted small">Функции: ${esc(f.fns.join(', '))} — для «Применения» после внесения.</div>` : ''}<div class="muted small">Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.</div></div>` : ''}
-      ${brands ? '' : '<div class="flash">В базе нет списка брендов — сначала запустить 21_brands.sql (SQL Editor, роль postgres). До этого средство не сохранится.</div>'}
+      <div class="pcodebig">${propose ? (req ? t('Заявка № {n} — новое средство', { n: req.id }) : t('Предложить новое средство')) : isNew ? (intake ? t('Проверить и внести') : t('Новое средство')) : esc(p.code) + ` <span class="muted">${t('· код не меняется')}</span>`}</div>
+      ${propose ? `<div class="hint pintro">${t('Та же карточка, что у средств в базе. Заполните, что знаете — остальное оставьте «в процессе»: обязательны только название и «для чего». Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом.')}</div>` : ''}
+      ${intake ? `<div class="flash">${t('Заявка')} <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(ctx.db()?.who?.get(req.author_id) || '—')}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}${f.fns.length ? `<div class="muted small">${t('Функции: {f} — для «Применения» после внесения.', { f: esc(f.fns.join(', ')) })}</div>` : ''}<div class="muted small">${t('Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.')}</div></div>` : ''}
+      ${brands ? '' : `<div class="flash">${t('В базе нет списка брендов — сначала запустить 21_brands.sql (SQL Editor, роль postgres). До этого средство не сохранится.')}</div>`}
       <div class="two">
-        <div><label for="f-brand">Бренд</label>
+        <div><label for="f-brand">${t('Бренд')}</label>
           <select id="f-brand" class="full">
-            <option value=""${f.brand === '' ? ' selected' : ''}>— выбрать</option>
+            <option value=""${f.brand === '' ? ' selected' : ''}>${t('— выбрать')}</option>
             ${(brands || []).filter(b => !b.archived_at || +f.brand === b.id).map(b =>
               `<option value="${b.id}"${String(b.id) === f.brand ? ' selected' : ''}>${esc(b.name)}${b.full_name ? ' · ' + esc(b.full_name) : ''}</option>`).join('')}
-            <option value="new"${f.brand === 'new' ? ' selected' : ''}>+ новый бренд…</option>
+            <option value="new"${f.brand === 'new' ? ' selected' : ''}>${t('+ новый бренд…')}</option>
           </select>
           <div id="f-newb"${f.brand === 'new' ? '' : ' hidden'}>
-            <label for="f-nbname">Новый бренд <span class="muted">— полностью, как пишет производитель</span></label>
+            <label for="f-nbname">${t('Новый бренд')} <span class="muted">${t('— полностью, как пишет производитель')}</span></label>
             <input type="text" id="f-nbname" value="${esc(f.newBrand)}" placeholder="Auto Finesse" maxlength="40">
           </div></div>
         <div hidden><input type="text" id="f-bfull" value="${esc(f.brandFull)}"></div>
       </div>
       <div class="hint" id="f-bfullh"></div>
-      <label for="f-title">Название <span class="muted">— без бренда, как на этикетке</span></label>
+      <label for="f-title">${t('Название')} <span class="muted">${t('— без бренда, как на этикетке')}</span></label>
       <input type="text" id="f-title" value="${esc(f.title)}" placeholder="Green Star (GS)" required>
       <div class="hint" id="f-nameh"></div>
       ${isNew && !propose ? `<div id="f-codew" hidden>
-        <label for="f-code">Адрес карточки и QR <span class="muted">— латиницей; потом не меняется</span></label>
+        <label for="f-code">${t('Адрес карточки и QR')} <span class="muted">${t('— латиницей; потом не меняется')}</span></label>
         <input type="text" id="f-code" value="${esc(f.code)}" spellcheck="false" autocapitalize="off"></div>` : ''}
-      ${hasNa ? '' : '<div class="flash">«Не применимо» у полей сохранится только после 22_not_applicable.sql (SQL Editor, роль postgres).</div>'}
+      ${hasNa ? '' : `<div class="flash">${t('«Не применимо» у полей сохранится только после 22_not_applicable.sql (SQL Editor, роль postgres).')}</div>`}
       <div class="two">
-        <div><label for="f-form">Форма</label><select id="f-form" class="full">${FORMS.map(x => `<option${x === f.form ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+        <div><label for="f-form">${t('Форма')}</label><select id="f-form" class="full">${FORMS.map(x => `<option value="${esc(x)}"${x === f.form ? ' selected' : ''}>${esc(t(x))}</option>`).join('')}</select></div>
         <div></div>
       </div>
       ${stHead('maker_ratio', 'Пропорция производителя', 'f-ratio', 'текстом, как на бутылке')}
       <div data-stbody="maker_ratio"${f.st.maker_ratio === 'text' ? '' : ' hidden'}><input type="text" id="f-ratio" value="${esc(f.maker_ratio)}" placeholder="1:5 – 1:50"></div>
-      <div class="hint">${propose ? 'Для чего и в какой пропорции по зонам — словами внизу и функциями.' : 'Пропорции по зонам — в «Применении» (с карточки: «Применение» › «править»).'}</div>
+      <div class="hint">${propose ? t('Для чего и в какой пропорции по зонам — словами внизу и функциями.') : t('Пропорции по зонам — в «Применении» (с карточки: «Применение» › «править»).')}</div>
       ${stHead('ph', 'pH', '')}
       <div data-stbody="ph"${f.st.ph === 'text' ? '' : ' hidden'}>
-        <input type="text" id="f-ph" value="${esc(f.ph)}" placeholder="12,5 · 12–14 · нейтральный" aria-label="pH">
+        <input type="text" id="f-ph" value="${esc(f.ph)}" placeholder="${esc(t('12,5 · 12–14 · нейтральный'))}" aria-label="pH">
         <div class="hint" id="f-phh"></div>
       </div>
       <div class="covmats">
-        <label class="check"><input type="checkbox" id="f-dil"${f.dilutable ? ' checked' : ''}> разбавляется водой</label>
-        <label class="check"><input type="checkbox" id="f-disc"${f.discontinued ? ' checked' : ''}> снято с производства</label>
+        <label class="check"><input type="checkbox" id="f-dil"${f.dilutable ? ' checked' : ''}> ${t('разбавляется водой')}</label>
+        <label class="check"><input type="checkbox" id="f-disc"${f.discontinued ? ' checked' : ''}> ${t('снято с производства')}</label>
       </div>
 
-      <h2>Ограничения</h2>
+      <h2>${t('Ограничения')}</h2>
       ${stHead('restrictions', '', '')}
       <div data-stbody="restrictions"${f.st.restrictions === 'text' ? '' : ' hidden'}>
-        <div class="hint" style="margin:0 0 10px">«Нельзя» — на розовом («Не на»), на этикетке и стене. «Осторожно» — жирным строкой. Поверхность — зона и материал; материал — везде; словами — когда ни то ни другое («поликарбонат», «весь салон»).</div>
+        <div class="hint" style="margin:0 0 10px">${t('«Нельзя» — на розовом («Не на»), на этикетке и стене. «Осторожно» — жирным строкой. Поверхность — зона и материал; материал — везде; словами — когда ни то ни другое («поликарбонат», «весь салон»).')}</div>
         <div id="f-restr"></div>
-        <button class="btn ghost small" type="button" id="f-radd">+ ограничение</button>
+        <button class="btn ghost small" type="button" id="f-radd">${t('+ ограничение')}</button>
         <div class="rprev" id="f-rprev"></div>
       </div>
 
-      <h2>Тексты</h2>
+      <h2>${t('Тексты')}</h2>
       ${stHead('description', 'Описание', 'f-desc')}
       <div data-stbody="description"${f.st.description === 'text' ? '' : ' hidden'}><textarea id="f-desc" rows="2">${esc(f.description)}</textarea></div>
       ${stHead('usage', 'Способ применения', 'f-usage')}
       <div data-stbody="usage"${f.st.usage === 'text' ? '' : ' hidden'}><textarea id="f-usage" rows="2">${esc(f.usage)}</textarea></div>
       ${stHead('safety', 'Меры безопасности / СИЗ', 'f-safety', 'текст производителя целиком')}
       <div data-stbody="safety"${f.st.safety === 'text' ? '' : ' hidden'}><textarea id="f-safety" rows="2">${esc(f.safety)}</textarea></div>
-      <label for="f-note">Примечание <span class="muted">— общее, видно всем на карточке</span></label><textarea id="f-note" rows="1">${esc(f.note)}</textarea>
+      <label for="f-note">${t('Примечание')} <span class="muted">${t('— общее, видно всем на карточке')}</span></label><textarea id="f-note" rows="1">${esc(f.note)}</textarea>
       ${stHead('source', 'Источник', 'f-src', 'откуда сведения: сайт или паспорт производителя, ссылка')}
-      <div data-stbody="source"${f.st.source === 'text' ? '' : ' hidden'}><input type="text" id="f-src" value="${esc(f.source)}" placeholder="https://… · паспорт производителя"></div>
-      ${p ? `<div class="hint">${p.checked_at ? `Сверено с производителем ${esc(ruDate(p.checked_at))}${p.checked_by ? ' · ' + esc(p.checked_by) : ''}${p.checked_url ? ` · <a href="${esc(p.checked_url)}" target="_blank" rel="noopener">ссылка</a>` : ''}` : 'С производителем не сверено'} — сверку ставит отчёт сверки, не форма.</div>` : ''}
+      <div data-stbody="source"${f.st.source === 'text' ? '' : ' hidden'}><input type="text" id="f-src" value="${esc(f.source)}" placeholder="${esc(t('https://… · паспорт производителя'))}"></div>
+      ${p ? `<div class="hint">${p.checked_at ? `${t('Сверено с производителем {d}', { d: esc(ruDate(p.checked_at)) })}${p.checked_by ? ' · ' + esc(p.checked_by) : ''}${p.checked_url ? ` · <a href="${esc(p.checked_url)}" target="_blank" rel="noopener">${t('ссылка')}</a>` : ''}` : t('С производителем не сверено')} ${t('— сверку ставит отчёт сверки, не форма.')}</div>` : ''}
 
-      ${propose ? `<h2>Для чего</h2>
-        <label>Функции <span class="muted">— по желанию</span></label>
+      ${propose ? `<h2>${t('Для чего')}</h2>
+        <label>${t('Функции')} <span class="muted">${t('— по желанию')}</span></label>
         <div class="chips pfns" id="f-fns">${[...db.fn.keys()].map(c => `<button type="button" class="code${f.fns.includes(c) ? ' on' : ''}" data-fn="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)}</button>`).join('')}</div>
-        <label>Где и как <span class="muted">— по желанию: функция, зона, материалы, пропорция; редактор возьмёт строки в «Применение»</span></label>
+        <label>${t('Где и как')} <span class="muted">${t('— по желанию: функция, зона, материалы, пропорция; редактор возьмёт строки в «Применение»')}</span></label>
         <div id="f-apps" class="appsedit"></div>
-        <button class="btn ghost small" type="button" id="f-aadd">+ строка</button>
-        <label for="f-body">Словами <span class="muted">— обязательно: для чего, где, в какой пропорции, чем лучше того, что есть</span></label>
+        <button class="btn ghost small" type="button" id="f-aadd">${t('+ строка')}</button>
+        <label for="f-body">${t('Словами')} <span class="muted">${t('— обязательно: для чего, где, в какой пропорции, чем лучше того, что есть')}</span></label>
         <textarea id="f-body" rows="3">${esc(f.body)}</textarea>` : ''}
 
-      ${isNew ? '' : `<label class="check sub"><input type="checkbox" id="f-subst"><span>Правка по существу — дата «ред.» на печатной карточке станет сегодняшней, карточку перепечатать
-        <span class="muted">(сейчас: ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'без даты'})</span></span></label>`}
+      ${isNew ? '' : `<label class="check sub"><input type="checkbox" id="f-subst"><span>${t('Правка по существу — дата «ред.» на печатной карточке станет сегодняшней, карточку перепечатать')}
+        <span class="muted">(${t('сейчас: {d}', { d: p.changed_on ? t('ред. {d}', { d: ruDate(p.changed_on) }) : t('без даты') })})</span></span></label>`}
 
       <div class="actions">
-        <button class="btn" type="submit" id="f-save">${propose ? (req ? 'Сохранить заявку' : 'Отправить заявкой') : isNew ? 'Внести' : 'Сохранить'}</button>
-        <a class="btn ghost" href="${back}">Отмена</a>
-        ${isNew ? '' : '<button class="btn ghost right" type="button" id="f-arch">В архив</button>'}
+        <button class="btn" type="submit" id="f-save">${propose ? (req ? t('Сохранить заявку') : t('Отправить заявкой')) : isNew ? t('Внести') : t('Сохранить')}</button>
+        <a class="btn ghost" href="${back}">${t('Отмена')}</a>
+        ${isNew ? '' : `<button class="btn ghost right" type="button" id="f-arch">${t('В архив')}</button>`}
       </div>
       <div class="err" id="f-err"></div>
     </form>`;
 
   const $ = id => document.getElementById(id);
-  const fit = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
-  const bindText = (id, key) => { const t = $(id); if (t.tagName === 'TEXTAREA') fit(t); t.oninput = () => { f[key] = t.value; if (t.tagName === 'TEXTAREA') fit(t); }; };
+  const fit = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; };
+  const bindText = (id, key) => { const el = $(id); if (el.tagName === 'TEXTAREA') fit(el); el.oninput = () => { f[key] = el.value; if (el.tagName === 'TEXTAREA') fit(el); }; };
   bindText('f-ratio', 'maker_ratio');
   bindText('f-desc', 'description'); bindText('f-usage', 'usage'); bindText('f-safety', 'safety'); bindText('f-note', 'note'); bindText('f-src', 'source');
   function setSt(k, v) {
@@ -287,12 +288,12 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     const b = e.target.closest('button'); if (!b) return;
     const k = seg.dataset.st, v = b.dataset.v;
     if (k === 'restrictions' && v !== 'text' && f.restr.some(r => r.t || r.note.trim())
-        && !confirm('Строки ограничений уберутся при сохранении. Дальше?')) return;
+        && !confirm(t('Строки ограничений уберутся при сохранении. Дальше?'))) return;
     f.st[k] = v;
     seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     const body = document.querySelector(`#pf [data-stbody="${k}"]`);
     body.hidden = v !== 'text';
-    if (v === 'text') { const t = body.querySelector('textarea, input'); if (t) { if (t.tagName === 'TEXTAREA') fit(t); t.focus(); } }
+    if (v === 'text') { const el = body.querySelector('textarea, input'); if (el) { if (el.tagName === 'TEXTAREA') fit(el); el.focus(); } }
   });
 
   // бренд, название, адрес: строка под названием показывает, как средство будет называться
@@ -302,13 +303,13 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     const dup = n && db.list.some(x => x !== p && lc(x.name) === lc(n));
     const codeBad = isNew && c && (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(c) || taken.has(c));
     const html = [
-      !brandName() ? (propose ? '<span class="muted">бренд — если знаете</span>' : '<span class="cwarn">Выберите бренд.</span>') : '',
-      n ? `На карточке: <b>${esc(n)}</b>` : '',
-      dup ? '<span class="cwarn">такое средство уже есть</span>' : '',
-      propose ? '' : isNew ? (c ? `адрес: <span class="${codeBad ? 'cwarn' : ''}">${esc(c)}</span>${codeBad ? (taken.has(c) ? ' — занят' : ' — только латинские строчные, цифры, дефис') : ''}` : '')
-              + (c || f.codeTouched ? ` · <a href="#" id="f-codeedit">${f.codeTouched ? 'вернуть из названия' : 'изменить'}</a>` : '')
-            : `адрес: ${esc(p.code)} — не меняется`,
-      stripped ? `<span class="muted">бренд «${esc(stripped)}» убран из названия — он добавится сам</span>` : '',
+      !brandName() ? (propose ? `<span class="muted">${t('бренд — если знаете')}</span>` : `<span class="cwarn">${t('Выберите бренд.')}</span>`) : '',
+      n ? `${t('На карточке:')} <b>${esc(n)}</b>` : '',
+      dup ? `<span class="cwarn">${t('такое средство уже есть')}</span>` : '',
+      propose ? '' : isNew ? (c ? `${t('адрес:')} <span class="${codeBad ? 'cwarn' : ''}">${esc(c)}</span>${codeBad ? (taken.has(c) ? t(' — занят') : t(' — только латинские строчные, цифры, дефис')) : ''}` : '')
+              + (c || f.codeTouched ? ` · <a href="#" id="f-codeedit">${f.codeTouched ? t('вернуть из названия') : t('изменить')}</a>` : '')
+            : t('адрес: {c} — не меняется', { c: esc(p.code) }),
+      stripped ? `<span class="muted">${t('бренд «{b}» убран из названия — он добавится сам', { b: esc(stripped) })}</span>` : '',
     ].filter(Boolean).join(' · ');
     // тот же текст — не перерисовывать: иначе клик по «изменить» сразу после ввода названия
     // теряется (уход из поля перерисовывает строку между нажатием и отпусканием кнопки мыши)
@@ -327,18 +328,18 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
   }
   // бренд в начале названия: выбран бренд — убрать его; не выбран — узнать по списку и выбрать
   function tidyTitle() {
-    let t = f.title.trim();
+    let tt = f.title.trim();
     if (!f.brand && brands) {
-      const b = brands.filter(x => !x.archived_at && lc(t).startsWith(lc(x.name) + ' ')).sort((a, c) => c.name.length - a.name.length)[0];
+      const b = brands.filter(x => !x.archived_at && lc(tt).startsWith(lc(x.name) + ' ')).sort((a, c) => c.name.length - a.name.length)[0];
       if (b) { f.brand = String(b.id); $('f-brand').value = f.brand; f.brandFull = b.full_name || ''; $('f-bfull').value = f.brandFull; }
     }
-    const bn = brandName(), t2 = stripBrand(t, bn);
-    if (t2 !== t && t2) { stripped = bn; f.title = t2; $('f-title').value = t2; }
+    const bn = brandName(), t2 = stripBrand(tt, bn);
+    if (t2 !== tt && t2) { stripped = bn; f.title = t2; $('f-title').value = t2; }
     recode(); fullHint();
   }
   function fullHint() {
     const b = brandById.get(+f.brand);
-    $('f-bfullh').textContent = b && lc(f.brandFull) !== lc(b.full_name) ? `Полное имя поменяется у бренда ${b.name} — у всех его средств.` : '';
+    $('f-bfullh').textContent = b && lc(f.brandFull) !== lc(b.full_name) ? t('Полное имя поменяется у бренда {b} — у всех его средств.', { b: b.name }) : '';
   }
   $('f-brand').onchange = e => {
     f.brand = e.target.value;
@@ -357,7 +358,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
   $('f-ph').oninput = e => {
     f.ph = e.target.value;
     const r = parsePh(f.ph);
-    $('f-phh').innerHTML = r.err ? `<span class="cwarn">${esc(r.err)}</span>` : r.ph_neutral ? 'На карточке: pH нейтральный' : '';
+    $('f-phh').innerHTML = r.err ? `<span class="cwarn">${esc(r.err)}</span>` : r.ph_neutral ? t('На карточке: pH нейтральный') : '';
   };
   if (isNew && f.title) tidyTitle(); else { nameHint(); fullHint(); }
   $('f-form').onchange = e => {
@@ -383,14 +384,14 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     const rtu = isRtu(f);
     $apps.innerHTML = f.apps.map(a => `<div class="rrow arow" data-k="${a.k}">
       <div class="rtop">
-        <select data-a="fn" aria-label="Функция"><option value="">— функция</option>${[...db.fn.values()].map(x => `<option value="${esc(x.code)}"${x.code === a.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(x.name) : ''}</option>`).join('')}</select>
-        <select data-a="zid" aria-label="Зона"><option value="">— зона</option>${aZones.map(z => `<option value="${z.id}"${z.id === +a.zid ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}</select>
-        <span class="abtn"><button type="button" class="rdel" data-adel title="убрать строку" aria-label="убрать строку">✕</button></span>
+        <select data-a="fn" aria-label="${esc(t('Функция'))}"><option value="">${t('— функция')}</option>${[...db.fn.values()].map(x => `<option value="${esc(x.code)}"${x.code === a.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(x.name) : ''}</option>`).join('')}</select>
+        <select data-a="zid" aria-label="${esc(t('Зона'))}"><option value="">${t('— зона')}</option>${aZones.map(z => `<option value="${z.id}"${z.id === +a.zid ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}</select>
+        <span class="abtn"><button type="button" class="rdel" data-adel title="${esc(t('убрать строку'))}" aria-label="${esc(t('убрать строку'))}">✕</button></span>
       </div>
       <div class="covmats">${a.zid ? db.surfaces.filter(x => x.zone?.id === +a.zid && !x.archived).sort((x, y) => x.material.name.localeCompare(y.material.name, 'ru'))
-        .map(x => `<label class="check"><input type="checkbox" data-sid="${x.id}"${a.sids.includes(x.id) ? ' checked' : ''}> ${esc(x.material.name)}</label>`).join('') : '<span class="muted">сначала зона</span>'}</div>
-      ${rtu ? '' : `<div class="aratio"><span class="anum">1:<input type="text" data-a="w" inputmode="numeric" value="${esc(a.w)}" placeholder="30" aria-label="самая слабая 1:N"> … 1:<input type="text" data-a="s" inputmode="numeric" value="${esc(a.s)}" placeholder="5" aria-label="самая крепкая 1:N"></span></div>`}
-      <input type="text" data-a="note" value="${esc(a.note)}" placeholder="${rtu ? 'как применять — словами, если нужно' : 'пропорция словами — если в числа не укладывается'}">
+        .map(x => `<label class="check"><input type="checkbox" data-sid="${x.id}"${a.sids.includes(x.id) ? ' checked' : ''}> ${esc(x.material.name)}</label>`).join('') : `<span class="muted">${t('сначала зона')}</span>`}</div>
+      ${rtu ? '' : `<div class="aratio"><span class="anum">1:<input type="text" data-a="w" inputmode="numeric" value="${esc(a.w)}" placeholder="30" aria-label="${esc(t('самая слабая 1:N'))}"> … 1:<input type="text" data-a="s" inputmode="numeric" value="${esc(a.s)}" placeholder="5" aria-label="${esc(t('самая крепкая 1:N'))}"></span></div>`}
+      <input type="text" data-a="note" value="${esc(a.note)}" placeholder="${esc(rtu ? t('как применять — словами, если нужно') : t('пропорция словами — если в числа не укладывается'))}">
     </div>`).join('');
   }
   if ($apps) {
@@ -416,23 +417,23 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     $('f-restr').innerHTML = f.restr.length ? f.restr.map((r, i) => `
       <div class="rrow" data-i="${i}">
         <div class="rtop">
-          <span class="seg">${KINDS.map(([k, t]) => `<button type="button" data-k="${k}" class="${r.kind === k ? 'on' : ''}">${t}</button>`).join('')}</span>
-          <button type="button" class="rdel" title="убрать" aria-label="убрать">✕</button>
+          <span class="seg">${KINDS.map(([k, w]) => `<button type="button" data-k="${k}" class="${r.kind === k ? 'on' : ''}">${t(w)}</button>`).join('')}</span>
+          <button type="button" class="rdel" title="${esc(t('убрать'))}" aria-label="${esc(t('убрать'))}">✕</button>
         </div>
-        <select class="full" data-f="t" aria-label="Где">${targetOpts(r.t)}</select>
+        <select class="full" data-f="t" aria-label="${esc(t('Где'))}">${targetOpts(r.t)}</select>
         <div class="rbot">
-          <input type="text" data-f="note" value="${esc(r.note)}" placeholder="${r.t ? 'уточнение — необязательно (крайний случай…)' : 'словами — обязательно'}">
-          <span class="rmax">не крепче 1:<input type="text" data-f="max" inputmode="numeric" value="${esc(r.max)}" placeholder="—" aria-label="не крепче 1:N"></span>
+          <input type="text" data-f="note" value="${esc(r.note)}" placeholder="${esc(r.t ? t('уточнение — необязательно (крайний случай…)') : t('словами — обязательно'))}">
+          <span class="rmax">${t('не крепче 1:')}<input type="text" data-f="max" inputmode="numeric" value="${esc(r.max)}" placeholder="—" aria-label="${esc(t('не крепче 1:N'))}"></span>
         </div>
-      </div>`).join('') : '<p class="muted">Ограничений нет.</p>';
+      </div>`).join('') : `<p class="muted">${t('Ограничений нет.')}</p>`;
     drawPrev();
   }
   function drawPrev() {
     const rs = f.restr.filter(r => r.t || r.note.trim()).map(asRestr);
     const no = rs.filter(r => r.kind === 'нельзя'), care = rs.filter(r => r.kind === 'осторожно');
-    $('f-rprev').innerHTML = rs.length ? `<div class="muted small">Так на карточке:</div>
-      ${no.length ? `<div class="no"><b>Не на:</b> ${no.map(r => esc(ctx.targetText(r))).join('; ')}</div>` : ''}
-      ${care.map(r => `<div class="careful">Осторожно: ${esc(ctx.targetText(r))}</div>`).join('')}` : '';
+    $('f-rprev').innerHTML = rs.length ? `<div class="muted small">${t('Так на карточке:')}</div>
+      ${no.length ? `<div class="no"><b>${t('Не на:')}</b> ${no.map(r => esc(ctx.targetText(r))).join('; ')}</div>` : ''}
+      ${care.map(r => `<div class="careful">${t('Осторожно:')} ${esc(ctx.targetText(r))}</div>`).join('')}` : '';
   }
   $('f-restr').onclick = e => {
     const row = e.target.closest('.rrow'); if (!row) return;
@@ -441,7 +442,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     if (k) { f.restr[i].kind = k.dataset.k; row.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b === k)); drawPrev(); return; }
     if (e.target.closest('.rdel')) {
       const r = f.restr[i];
-      if ((r.t || r.note.trim()) && !confirm('Убрать это ограничение?')) return;
+      if ((r.t || r.note.trim()) && !confirm(t('Убрать это ограничение?'))) return;
       f.restr.splice(i, 1); drawRestr();
     }
   };
@@ -449,7 +450,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     const row = e.target.closest('.rrow'), k = e.target.dataset.f; if (!row || !k) return;
     const r = f.restr[+row.dataset.i];
     r[k] = e.target.value;
-    if (k === 't') row.querySelector('[data-f=note]').placeholder = r.t ? 'уточнение — необязательно (крайний случай…)' : 'словами — обязательно';
+    if (k === 't') row.querySelector('[data-f=note]').placeholder = r.t ? t('уточнение — необязательно (крайний случай…)') : t('словами — обязательно');
     drawPrev();
   };
   $('f-radd').onclick = () => {
@@ -466,19 +467,19 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     const on = k => f.st[k] === 'text';
     const ph = on('ph') ? parsePh(f.ph) : { ph: null, ph_high: null, ph_neutral: false };
     const na = NA_FIELDS.map(x => x.k).filter(k => f.st[k] === 'na');
-    const restrErr = on('restrictions') && f.restr.some(r => !r.t && !r.note.trim()) ? 'В ограничении без поверхности и материала нужны слова (или уберите строку).'
-      : on('restrictions') && f.restr.some(r => r.max.trim() && !/^[1-9]\d*$/.test(r.max.trim())) ? '«Не крепче 1:N» — N целое больше нуля.' : '';
+    const restrErr = on('restrictions') && f.restr.some(r => !r.t && !r.note.trim()) ? t('В ограничении без поверхности и материала нужны слова (или уберите строку).')
+      : on('restrictions') && f.restr.some(r => r.max.trim() && !/^[1-9]\d*$/.test(r.max.trim())) ? t('«Не крепче 1:N» — N целое больше нуля.') : '';
     const label0 = $b.textContent;
 
     // «где и как»: пустые строки (без функции и материалов) выбрасываются; число — N из 1:N, 0 — без разбавления
-    const n1 = v => { const t = String(v ?? '').trim().toLowerCase(); if (!t) return null; if (/^без/.test(t)) return 0;
-      const m = t.match(/^(?:1\s*:\s*)?(\d+)$/); return m ? +m[1] : NaN; };
+    const n1 = v => { const x = String(v ?? '').trim().toLowerCase(); if (!x) return null; if (/^(без|undil)/.test(x)) return 0;
+      const m = x.match(/^(?:1\s*:\s*)?(\d+)$/); return m ? +m[1] : NaN; };
     function appsErr() {
       for (const a of f.apps) {
         if (!a.fn && !a.sids.length) continue;
-        if (!a.fn) return '«Где и как»: у строки нет функции.';
-        if (!a.sids.length) return `«Где и как», ${a.fn}: отметьте материалы зоны.`;
-        if (!isRtu(f) && (Number.isNaN(n1(a.w)) || Number.isNaN(n1(a.s)))) return `«Где и как», ${a.fn}: пропорция — число N из 1:N (или словами ниже).`;
+        if (!a.fn) return t('«Где и как»: у строки нет функции.');
+        if (!a.sids.length) return t('«Где и как», {f}: отметьте материалы зоны.', { f: a.fn });
+        if (!isRtu(f) && (Number.isNaN(n1(a.w)) || Number.isNaN(n1(a.s)))) return t('«Где и как», {f}: пропорция — число N из 1:N (или словами ниже).', { f: a.fn });
       }
       return '';
     }
@@ -492,12 +493,12 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
 
     // ---- заявка: та же форма целиком → requests.payload (v2); обязательны название и «для чего»
     if (propose) {
-      const err = !title ? 'Нет названия.'
-        : f.brand === 'new' && !f.newBrand.trim() ? 'Впишите новый бренд — или выберите «— выбрать», если не знаете.'
-        : db.list.some(x => lc(x.name) === lc(name)) ? `«${name}» уже есть в базе — заявка не нужна (правку — заявкой «правка»).`
+      const err = !title ? t('Нет названия.')
+        : f.brand === 'new' && !f.newBrand.trim() ? t('Впишите новый бренд — или выберите «— выбрать», если не знаете.')
+        : db.list.some(x => lc(x.name) === lc(name)) ? t('«{n}» уже есть в базе — заявка не нужна (правку — заявкой «правка»).', { n: name })
         : ph.err ? ph.err : restrErr
         || appsErr()
-        || (!f.body.trim() ? 'Напишите словами, для чего средство (внизу формы).' : '');
+        || (!f.body.trim() ? t('Напишите словами, для чего средство (внизу формы).') : '');
       if (err) { $err.textContent = err; return; }
       if (req && !dirty()) { ctx.go('#/req/' + req.id); return; }
       const bid = f.brand && f.brand !== 'new' ? +f.brand : null;
@@ -511,32 +512,32 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
         ...(/^https?:\/\//i.test(f.source.trim()) ? { url: f.source.trim() } : {}),
         maker: brandName() || null,                 // для старого показа заявки (до 0.36)
       };
-      $b.disabled = true; $b.textContent = 'Отправляю…'; $err.textContent = '';
+      $b.disabled = true; $b.textContent = t('Отправляю…'); $err.textContent = '';
       const row = { kind: 'новое средство', target_table: 'products', target_code: null, payload: pload, body: f.body.trim() };
       const q = req ? ctx.sb.from('requests').update(row).eq('id', req.id) : ctx.sb.from('requests').insert(row);
       const { data, error } = await q.select('id').maybeSingle();
-      if (error || !data) { $b.disabled = false; $b.textContent = label0; $err.textContent = 'Не отправилось: ' + (error?.message || 'заявку уже разобрали — откройте заново'); return; }
+      if (error || !data) { $b.disabled = false; $b.textContent = label0; $err.textContent = t('Не отправилось: {e}', { e: error?.message || t('заявку уже разобрали — откройте заново') }); return; }
       dirty = () => false;
-      let msg = req ? 'Заявка поправлена.' : 'Заявка отправлена.';
-      if (!req) { const n = await notify(ctx.sb, 'request_new', { id: data.id }); msg += ' ' + (n.ok ? (n.sent ? 'Редакторам ушло письмо.' : '') : n.msg); }
+      let msg = req ? t('Заявка поправлена.') : t('Заявка отправлена.');
+      if (!req) { const n = await notify(ctx.sb, 'request_new', { id: data.id }); msg += ' ' + (n.ok ? (n.sent ? t('Редакторам ушло письмо.') : '') : n.msg); }
       setReqFlash(msg);
       ctx.go('#/req/' + data.id);
       return;
     }
 
-    const err = !brands ? 'В базе нет списка брендов — запустить 21_brands.sql.'
-      : !f.brand ? 'Выберите бренд (или «+ новый бренд…»).'
-      : f.brand === 'new' && !f.newBrand.trim() ? 'Впишите новый бренд — полностью, как пишет производитель.'
-      : !title ? 'Нет названия.'
-      : isNew && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.code.trim()) ? 'Адрес — латинские строчные, цифры и дефис (koch-green-star): «изменить» под названием.'
-      : isNew && taken.has(f.code.trim()) ? 'Такой адрес уже есть — «изменить» под названием.'
-      : db.list.some(x => x !== p && lc(x.name) === lc(name)) ? `«${name}» уже есть в базе.`
+    const err = !brands ? t('В базе нет списка брендов — запустить 21_brands.sql.')
+      : !f.brand ? t('Выберите бренд (или «+ новый бренд…»).')
+      : f.brand === 'new' && !f.newBrand.trim() ? t('Впишите новый бренд — полностью, как пишет производитель.')
+      : !title ? t('Нет названия.')
+      : isNew && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.code.trim()) ? t('Адрес — латинские строчные, цифры и дефис (koch-green-star): «изменить» под названием.')
+      : isNew && taken.has(f.code.trim()) ? t('Такой адрес уже есть — «изменить» под названием.')
+      : db.list.some(x => x !== p && lc(x.name) === lc(name)) ? t('«{n}» уже есть в базе.', { n: name })
       : ph.err ? ph.err
-      : na.length && !hasNa ? '«Не применимо» сохранится только после 22_not_applicable.sql — запустить его (или выбрать «в процессе»).'
+      : na.length && !hasNa ? t('«Не применимо» сохранится только после 22_not_applicable.sql — запустить его (или выбрать «в процессе»).')
       : restrErr;
     if (err) { $err.textContent = err; return; }
     if (!isNew && !dirty()) { location.hash = back; return; }
-    $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+    $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
     const payload = {
       title, form: f.form, dilutable: f.dilutable, maker_ratio: on('maker_ratio') ? f.maker_ratio : '',
       ph: ph.ph, ph_high: ph.ph_high, ph_neutral: ph.ph_neutral,
@@ -558,10 +559,10 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     if (error) {
       $b.disabled = false; $b.textContent = label0;
       $err.textContent = /save_product|function .* does not exist|schema cache/i.test(error.message)
-        ? 'В базе нет функции сохранения — запустить 21_brands.sql.'
-        : /^Нет названия/.test(error.message) ? 'В базе ещё старая функция сохранения (до 21) — запустить 21_brands.sql.'
+        ? t('В базе нет функции сохранения — запустить 21_brands.sql.')
+        : /^Нет названия/.test(error.message) ? t('В базе ещё старая функция сохранения (до 21) — запустить 21_brands.sql.')
         : /Не применимо.*бывает у/i.test(error.message) || /products_na_check/.test(error.message)
-          ? '«Не применимо» у пропорции производителя и источника — после 26_entry.sql (SQL Editor, роль postgres).' : error.message;
+          ? t('«Не применимо» у пропорции производителя и источника — после 26_entry.sql (SQL Editor, роль postgres).') : error.message;
       return;
     }
     dirty = () => false;
@@ -569,21 +570,21 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     if (intake) {
       if (data.request_id) {
         const n = await notify(ctx.sb, 'request_decided', { id: req.id });
-        flash = `Внесено по заявке <a href="#/req/${req.id}">№ ${req.id}</a> — она «принято»${n.ok && n.sent ? ', автору ушло письмо' : ''}.${n.ok ? '' : ' ' + esc(n.msg)} Теперь «Применение»: <a href="#/p/${data.code}/apps">заполнить</a>.`;
-      } else flash = `Внесено. В базе ещё нет 26_entry.sql — <a href="#/req/${req.id}">заявку № ${req.id}</a> закройте руками.`;
-    } else flash = isNew ? `Внесено. Теперь «Применение» по зонам: <a href="#/p/${data.code}/apps">заполнить</a>.` : 'Сохранено.';
+        flash = t('Внесено по заявке <a href="#/req/{id}">№ {id}</a> — она «принято»', { id: req.id }) + (n.ok && n.sent ? t(', автору ушло письмо') : '') + '.' + (n.ok ? '' : ' ' + esc(n.msg)) + ' ' + t('Теперь «Применение»: <a href="#/p/{c}/apps">заполнить</a>.', { c: data.code });
+      } else flash = t('Внесено. В базе ещё нет 26_entry.sql — <a href="#/req/{id}">заявку № {id}</a> закройте руками.', { id: req.id });
+    } else flash = isNew ? t('Внесено. Теперь «Применение» по зонам: <a href="#/p/{c}/apps">заполнить</a>.', { c: data.code }) : t('Сохранено.');
     ctx.go('#/p/' + data.code);
   };
 
   const arch = $('f-arch');
   if (arch) arch.onclick = async () => {
-    if (!confirm(`«${p.name}» — в архив? Друзья перестанут его видеть (и у себя на полке тоже); вернуть можно с карточки.\nЕсли средство просто больше не выпускается — лучше галочка «снято с производства».`)) return;
+    if (!confirm(t('«{n}» — в архив? Друзья перестанут его видеть (и у себя на полке тоже); вернуть можно с карточки.\nЕсли средство просто больше не выпускается — лучше галочка «снято с производства».', { n: p.name }))) return;
     arch.disabled = true;
     const { error } = await ctx.sb.from('products').update({ archived_at: new Date().toISOString() }).eq('id', p.id);
-    if (error) { arch.disabled = false; $('f-err').textContent = 'Не вышло: ' + error.message; return; }
+    if (error) { arch.disabled = false; $('f-err').textContent = t('Не вышло: {e}', { e: error.message }); return; }
     dirty = () => false;
     await ctx.reload();
-    flash = 'В архиве — друзья его не видят.';
+    flash = t('В архиве — друзья его не видят.');
     ctx.go('#/p/' + p.code);
   };
   window.scrollTo(0, 0);
@@ -592,34 +593,34 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
 // ---------------------------------------------------------------- кнопки на карточке
 export function cardActions(p) {
   if (!isEditor()) return '';
-  if (!p.archived_at) return `<a class="btn ghost" href="#/p/${esc(p.code)}/edit">Править</a>`;
-  return `<button class="btn ghost" type="button" id="p-unarch">Вернуть из архива</button>
-    ${isOwner() ? '<button class="btn ghost danger" type="button" id="p-del">Удалить навсегда</button>' : ''}`;
+  if (!p.archived_at) return `<a class="btn ghost" href="#/p/${esc(p.code)}/edit">${t('Править')}</a>`;
+  return `<button class="btn ghost" type="button" id="p-unarch">${t('Вернуть из архива')}</button>
+    ${isOwner() ? `<button class="btn ghost danger" type="button" id="p-del">${t('Удалить навсегда')}</button>` : ''}`;
 }
 export function bindCardActions(p, $err) {
   const un = document.getElementById('p-unarch');
   if (un) un.onclick = async () => {
     un.disabled = true;
     const { error } = await ctx.sb.from('products').update({ archived_at: null }).eq('id', p.id);
-    if (error) { un.disabled = false; $err.textContent = 'Не вышло: ' + error.message; return; }
+    if (error) { un.disabled = false; $err.textContent = t('Не вышло: {e}', { e: error.message }); return; }
     await ctx.reload();
-    flash = 'Возвращено из архива.';
+    flash = t('Возвращено из архива.');
     ctx.go('#/p/' + p.code);
   };
   const del = document.getElementById('p-del');
   if (del) del.onclick = async () => {
-    const with_ = [p.apps.length ? `строк «Применения» — ${p.apps.length}` : '', p.restr.length ? `ограничений — ${p.restr.length}` : '']
+    const with_ = [p.apps.length ? t('строк «Применения» — {n}', { n: p.apps.length }) : '', p.restr.length ? t('ограничений — {n}', { n: p.restr.length }) : '']
       .filter(Boolean).join(', ');
-    const why = prompt(`Удалить «${p.name}» насовсем?${with_ ? ' Вместе уйдут: ' + with_ + '.' : ''} Код ${p.code} больше не займётся.\n` +
-      `Можно, только если средство никто не держит (полка, отзывы, свои пропорции…) — иначе база откажет и скажет почему.\nПричина (пойдёт в журнал):`);
+    const why = prompt(t('Удалить «{n}» насовсем?', { n: p.name }) + (with_ ? ' ' + t('Вместе уйдут: {w}.', { w: with_ }) : '') + ' ' + t('Код {c} больше не займётся.', { c: p.code }) + '\n' +
+      t('Можно, только если средство никто не держит (полка, отзывы, свои пропорции…) — иначе база откажет и скажет почему.\nПричина (пойдёт в журнал):'));
     if (why == null) return;
-    if (!why.trim()) { $err.textContent = 'Без причины не удаляется.'; return; }
+    if (!why.trim()) { $err.textContent = t('Без причины не удаляется.'); return; }
     del.disabled = true;
     const { error } = await ctx.sb.rpc('delete_product', { p_code: p.code, p_reason: why.trim() });
     if (error) {
       del.disabled = false;
       $err.textContent = /delete_product|function .* does not exist|schema cache/i.test(error.message)
-        ? 'В базе нет функции удаления — запустить 16_products_edit.sql.' : error.message;
+        ? t('В базе нет функции удаления — запустить 16_products_edit.sql.') : error.message;
       return;
     }
     await ctx.reload();

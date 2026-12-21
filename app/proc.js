@@ -13,6 +13,7 @@ import { procGaps, todoHtml, todoLine, procWhy } from './gaps.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
 import { mountPracticeRefs } from './practice.js';   // 0.44
+import { t } from './i18n.js';   // 0.48
 // 0.39 (29_forms.sql, пользователь 20.12): ОДНА ФОРМА В ДВУХ РЕЖИМАХ, как у средства (0.36).
 //   * друг (и любой участник) — #/proc/propose: та же форма, обязательны название и «словами: зачем»;
 //     статуса и «по существу» нет; уходит ЗАЯВКОЙ «новая процедура» (payload v2 — форма целиком), письмо редакторам;
@@ -51,7 +52,7 @@ export function coverLines(keys, surfaces, zoneOrder) {
   return [...by].sort((a, b) => fnIdx(a[0]) - fnIdx(b[0])).map(([fn, m]) => ({ fn,
     text: [...m].sort((a, b) => zi(a[0]) - zi(b[0])).map(([z, ms]) => `${z}: ${ms.sort((a, b) => a.localeCompare(b, 'ru')).join(', ')}`).join('; ') }));
 }
-const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
+const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 function ratioText(a) {                              // как в карточке средства: от слабой к крепкой
   if (a.ratio_note) return a.ratio_note;
   if (a.is_rtu) return 'RTU';
@@ -142,17 +143,17 @@ function ratioLine(apps, rt) {
 function usingLine(it) {
   const ratio = ratioLine(it.apps, ratioText);
   const base = it.apps.some(a => a.base) ? ratioLine(it.apps, a => ratioText(a.base || a)) : '';
-  return `<a href="#/p/${esc(it.prod.code)}">${esc(it.prod.name)}</a> — <b>${esc(ratio)}</b>${base && base !== ratio ? ` <span class="muted">· база ${esc(base)}</span>` : ''}${it.role ? ' <span class="muted">· допустимый</span>' : ''}${it.rated ? ' ' + strHtml(it.rated) : ''}`;
+  return `<a href="#/p/${esc(it.prod.code)}">${esc(it.prod.name)}</a> — <b>${esc(ratio)}</b>${base && base !== ratio ? ` <span class="muted">· ${t('база {r}', { r: esc(base) })}</span>` : ''}${it.role ? ` <span class="muted">· ${t('допустимый')}</span>` : ''}${it.rated ? ' ' + strHtml(it.rated) : ''}`;
 }
 
 function usingHtml(p, db) {
   if (!p.fns.length) return '';
-  return `<h2>Чем</h2>${p.using.map(u => {
+  return `<h2>${t('Чем')}</h2>${p.using.map(u => {
     const mine = u.items.filter(i => i.prod.onShelf), rest = u.items.filter(i => !i.prod.onShelf);
     return `<div class="using"><div class="ufn"><span class="code">${esc(u.fn)}</span> ${esc(db.fnName(u.fn))}</div>
       ${mine.length ? `<ul class="eq">${mine.map(i => `<li>${usingLine(i)}</li>`).join('')}</ul>`
-        : `<div class="muted">${u.items.length ? 'На полке нет.' : 'В базе пока нет средств с этой функцией на этих поверхностях.'}</div>`}
-      ${rest.length ? `<div class="muted urest no-print">${mine.length ? 'В базе ещё' : 'В базе'}: ${rest.map(i =>
+        : `<div class="muted">${u.items.length ? t('На полке нет.') : t('В базе пока нет средств с этой функцией на этих поверхностях.')}</div>`}
+      ${rest.length ? `<div class="muted urest no-print">${mine.length ? t('В базе ещё') : t('В базе')}: ${rest.map(i =>
         `<a href="#/p/${esc(i.prod.code)}">${esc(i.prod.name)}</a>`).join(', ')}</div>` : ''}
     </div>`; }).join('')}`;
 }
@@ -170,13 +171,13 @@ export function showProcList($view, db) {
   if (!ed) onlyGaps = false;
   $view.innerHTML = `
     <div class="tools">
-      <input type="search" id="pq" placeholder="Код, название, шаг, оборудование" value="${esc(q)}" autocomplete="off">
-      ${ed ? `<div class="codes"><button type="button" class="code toggle${onlyGaps ? ' on' : ''}" id="pgaps" title="TBA, без шагов или без привязки функция × поверхность (тогда «Чем» пусто)">не готовы · ${nGaps}</button></div>` : ''}
-      <div class="count"><span id="pn"></span><span class="links">${ed ? '<a class="link" href="#/proc/new">новая процедура</a>' : '<a class="link" href="#/proc/propose">предложить процедуру</a>'}<a class="link" href="#/proc/all">печать всех</a></span></div>
+      <input type="search" id="pq" placeholder="${esc(t('Код, название, шаг, оборудование'))}" value="${esc(q)}" autocomplete="off">
+      ${ed ? `<div class="codes"><button type="button" class="code toggle${onlyGaps ? ' on' : ''}" id="pgaps" title="${esc(t('TBA, без шагов или без привязки функция × поверхность (тогда «Чем» пусто)'))}">${t('не готовы · {n}', { n: nGaps })}</button></div>` : ''}
+      <div class="count"><span id="pn"></span><span class="links">${ed ? `<a class="link" href="#/proc/new">${t('новая процедура')}</a>` : `<a class="link" href="#/proc/propose">${t('предложить процедуру')}</a>`}<a class="link" href="#/proc/all">${t('печать всех')}</a></span></div>
     </div>
     <ul class="list" id="pl"></ul>
-    ${ed && db.archived.length ? `<details class="arch"><summary>В архиве: ${db.archived.length}</summary><ul class="list">${db.archived.map(p => `
-      <li><a href="#/proc/${esc(p.code)}"><div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}<span class="tag">в архиве</span></div></a></li>`).join('')}</ul></details>` : ''}`;
+    ${ed && db.archived.length ? `<details class="arch"><summary>${t('В архиве: {n}', { n: db.archived.length })}</summary><ul class="list">${db.archived.map(p => `
+      <li><a href="#/proc/${esc(p.code)}"><div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}<span class="tag">${t('в архиве')}</span></div></a></li>`).join('')}</ul></details>` : ''}`;
   const $q = document.getElementById('pq');
   $q.oninput = () => { q = $q.value; try { sessionStorage.setItem('wwdc.procq', q); } catch {} draw(); };
   const $g = document.getElementById('pgaps');
@@ -186,13 +187,13 @@ export function showProcList($view, db) {
   function draw() {
     const words = norm(q).split(/\s+/).filter(Boolean);
     const rows = db.list.filter(p => words.every(w => p.hay.includes(w)) && (!onlyGaps || p.gaps.length));
-    document.getElementById('pn').textContent = `${rows.length} из ${n}` + (tba ? ` · TBA ${tba}` : '');
+    document.getElementById('pn').textContent = t('{n} из {m}', { n: rows.length, m: n }) + (tba ? ` · TBA ${tba}` : '');
     document.getElementById('pl').innerHTML = rows.length ? rows.map(p => `
       <li><a href="#/proc/${esc(p.code)}">
-        <div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}${isTBA(p) ? '<span class="tag">TBA</span>' : ''}${p.status === 'проверено' ? '<span class="tag mine">проверено</span>' : ''}</div>
+        <div class="name"><span class="pcode">${esc(p.code)}</span>${esc(p.name)}${isTBA(p) ? '<span class="tag">TBA</span>' : ''}${p.status === 'проверено' ? `<span class="tag mine">${t('проверено')}</span>` : ''}</div>
         ${p.cover?.length ? `<div class="meta">${p.cover.map(c => esc(c.fn + ' — ' + c.text)).join(' · ')}</div>` : p.covers ? `<div class="meta">${esc(p.covers)}</div>` : ''}
         ${onlyGaps ? todoLine(p.gaps, 'не готово') : ''}
-      </a></li>`).join('') : '<li class="empty">Ничего не нашлось.</li>';
+      </a></li>`).join('') : `<li class="empty">${t('Ничего не нашлось.')}</li>`;
   }
 }
 
@@ -202,37 +203,37 @@ function cardHtml(p, db) {
   // «Покрывает»: строки из привязки (функция — зона: материалы), под ними — уточнение словами
   const coverHtml = (p.cover || []).map(c => `<div><span class="code">${esc(c.fn)}</span> ${esc(c.text)}</div>`).join('')
     + (p.covers ? `<div class="${p.cover?.length ? 'covnote' : ''}">${linkify(p.covers, known)}</div>` : '');
-  const facts = [['Покрывает', coverHtml, true], ['Нужно', p.needs], ['Время', p.duration]].filter(([, v]) => v);
+  const facts = [[t('Покрывает'), coverHtml, true], [t('Нужно'), p.needs], [t('Время'), p.duration]].filter(([, v]) => v);
   const tba = isTBA(p);
   return `<article class="card proc">
-      <div class="pcodebig">${esc(p.code)}${p.archived_at ? ' <span class="badge no-print">в архиве</span>' : ''}${tba ? ' <span class="badge">TBA — текста пока нет</span>' : ''}${p.status === 'черновик' ? ' <span class="badge muted-b no-print">черновик</span>' : ''}</div>
+      <div class="pcodebig">${esc(p.code)}${p.archived_at ? ` <span class="badge no-print">${t('в архиве')}</span>` : ''}${tba ? ` <span class="badge">${t('TBA — текста пока нет')}</span>` : ''}${p.status === 'черновик' ? ` <span class="badge muted-b no-print">${t('черновик')}</span>` : ''}</div>
       <h1>${esc(p.name)}</h1>
       ${facts.length ? `<dl class="facts">${facts.map(([k, v, html]) => `<dt>${esc(k)}</dt><dd${html ? ' class="cover"' : ''}>${html ? v : linkify(v, known)}</dd>`).join('')}</dl>` : ''}
       ${p.attention ? (tba
-        ? `<div class="todo"><b>Что заполнить:</b> ${linkify(p.attention, known)}</div>`
-        : `<div class="careful">Внимание: ${linkify(p.attention, known)}</div>`) : ''}
-      ${p.steps.length ? `<h2>Шаги</h2><ol class="steps">${p.steps.map(s => `<li value="${s.step_no}">${linkify(s.body, known)}</li>`).join('')}</ol>` : ''}
+        ? `<div class="todo"><b>${t('Что заполнить:')}</b> ${linkify(p.attention, known)}</div>`
+        : `<div class="careful">${t('Внимание:')} ${linkify(p.attention, known)}</div>`) : ''}
+      ${p.steps.length ? `<h2>${t('Шаги')}</h2><ol class="steps">${p.steps.map(s => `<li value="${s.step_no}">${linkify(s.body, known)}</li>`).join('')}</ol>` : ''}
       ${usingHtml(p, db)}
-      ${p.equipment.length ? `<h2>Оборудование</h2><ul class="eq">${p.equipment.map(e =>
+      ${p.equipment.length ? `<h2>${t('Оборудование')}</h2><ul class="eq">${p.equipment.map(e =>
         `<li><a href="#/eq/${e.id}">${esc(e.name)}</a>${e.purpose ? ` <span class="muted">— ${esc(e.purpose)}</span>` : ''}</li>`).join('')}</ul>` : ''}
-      <div class="printfoot">WWDC · ${esc(p.code)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
+      <div class="printfoot">WWDC · ${esc(p.code)} · ${p.changed_on ? t('ред. {d}', { d: ruDate(p.changed_on) }) : t('напечатано {d}', { d: ruDate(new Date()) })}</div>
     </article>`;
 }
 
 export function showProcCard($view, db, code) {
   const p = db.byCode.get(code);
-  if (!p) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Процедуры «${esc(code)}» нет.</p>`; return; }
+  if (!p) { $view.innerHTML = `<a class="back" href="#/proc">${t('← Процедуры')}</a><p>${t('Процедуры «{c}» нет.', { c: esc(code) })}</p>`; return; }
   const i = db.list.indexOf(p), prev = i < 0 ? null : db.list[i - 1], next = i < 0 ? null : db.list[i + 1];
   const ed = isEditor();
   $view.innerHTML = `
-    <a class="back" href="#/proc">← Процедуры</a>
+    <a class="back" href="#/proc">${t('← Процедуры')}</a>
     ${cardHtml(p, db)}
     ${ed ? todoHtml(procGaps(p), { title: 'Не готово:', links: true, why: procWhy(p), print: false }) : ''}
     <div class="actions no-print">
-      <button class="btn ghost" type="button" onclick="window.print()">Печать A4</button>
-      ${ed && !p.archived_at ? `<a class="btn ghost" href="#/proc/${esc(p.code)}/edit">Править</a>` : ''}
-      ${ed && p.archived_at ? '<button class="btn ghost" type="button" id="unarch">Вернуть из архива</button>' : ''}
-      ${p.archived_at && isOwner() ? '<button class="btn ghost danger" type="button" id="del">Удалить навсегда</button>' : ''}
+      <button class="btn ghost" type="button" onclick="window.print()">${t('Печать A4')}</button>
+      ${ed && !p.archived_at ? `<a class="btn ghost" href="#/proc/${esc(p.code)}/edit">${t('Править')}</a>` : ''}
+      ${ed && p.archived_at ? `<button class="btn ghost" type="button" id="unarch">${t('Вернуть из архива')}</button>` : ''}
+      ${p.archived_at && isOwner() ? `<button class="btn ghost danger" type="button" id="del">${t('Удалить навсегда')}</button>` : ''}
     </div>
     <div class="err" id="perr"></div>
     <div class="no-print prrefs" id="pr-pract"></div>
@@ -247,15 +248,15 @@ export function showProcCard($view, db, code) {
   if (un) un.onclick = async () => {
     un.disabled = true;
     const { error } = await ctx.sb.from('procedures').update({ archived_at: null }).eq('id', p.id);
-    if (error) { un.disabled = false; $err.textContent = 'Не вышло: ' + error.message; return; }
+    if (error) { un.disabled = false; $err.textContent = t('Не вышло: {e}', { e: error.message }); return; }
     await ctx.reload(); ctx.go('#/proc/' + p.code);
   };
   const del = document.getElementById('del');
   if (del) del.onclick = async () => {
-    if (prompt(`Удалить ${p.code} «${p.name}» навсегда — вместе с шагами и привязкой? Код ${p.code} больше не займётся. Для подтверждения впишите код:`) !== p.code) return;
+    if (prompt(t('Удалить {c} «{n}» навсегда — вместе с шагами и привязкой? Код {c} больше не займётся. Для подтверждения впишите код:', { c: p.code, n: p.name })) !== p.code) return;
     del.disabled = true;
     const { data, error } = await ctx.sb.from('procedures').delete().eq('id', p.id).select('id');
-    if (error || !data?.length) { del.disabled = false; $err.textContent = 'Не вышло: ' + (error?.message || 'нет права'); return; }
+    if (error || !data?.length) { del.disabled = false; $err.textContent = t('Не вышло: {e}', { e: error?.message || t('нет права') }); return; }
     await ctx.reload(); ctx.go('#/proc');
   };
   window.scrollTo(0, 0);
@@ -269,17 +270,17 @@ export function showProcAll($view, db) {
   const rows = db.list.filter(p => withTBA || !isTBA(p));
   const tba = db.list.filter(isTBA).length;
   $view.innerHTML = `
-    <a class="back" href="#/proc">← Процедуры</a>
+    <a class="back" href="#/proc">${t('← Процедуры')}</a>
     <div class="walltools no-print">
-      <button class="btn" id="pprint" type="button">Печать</button>
-      ${tba ? `<label class="check"><input type="checkbox" id="ptba"${withTBA ? ' checked' : ''}> и TBA (${tba})</label>` : ''}
-      <div class="hint">${rows.length} процедур, каждая — с нового листа A4. Одну перепечатать — «Страницы» в окне печати или из её карточки.</div>
+      <button class="btn" id="pprint" type="button">${t('Печать')}</button>
+      ${tba ? `<label class="check"><input type="checkbox" id="ptba"${withTBA ? ' checked' : ''}> ${t('и TBA ({n})', { n: tba })}</label>` : ''}
+      <div class="hint">${t('{n} процедур, каждая — с нового листа A4. Одну перепечатать — «Страницы» в окне печати или из её карточки.', { n: rows.length })}</div>
     </div>
     <div class="procall">${rows.map(p => cardHtml(p, db)).join('')}</div>`;
-  window.wwdcPrintName = window.wwdcPrintFile?.('Процедуры' + (withTBA ? '_с-TBA' : ''));
+  window.wwdcPrintName = window.wwdcPrintFile?.(t('Процедуры') + (withTBA ? t('_с-TBA') : ''));
   document.getElementById('pprint').onclick = () => window.print();
-  const t = document.getElementById('ptba');
-  if (t) t.onchange = () => { withTBA = t.checked; showProcAll($view, db); };
+  const cb = document.getElementById('ptba');
+  if (cb) cb.onchange = () => { withTBA = cb.checked; showProcAll($view, db); };
   window.scrollTo(0, 0);
 }
 
@@ -294,7 +295,7 @@ const isOwner = () => ctx.role === 'владелец';
 let dirty = () => false;
 export function procCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Правка не сохранена. Уйти и потерять её?')) return false;
+  if (!confirm(t('Правка не сохранена. Уйти и потерять её?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -309,18 +310,18 @@ export async function showProcEdit($view, db, code, opt = {}) {
   const propose = opt.mode === 'propose', intake = opt.mode === 'intake';
   const isNew = !code;
   const p = isNew ? null : db.byCode.get(code);
-  if (!isEditor() && !propose) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Править процедуры могут владелец и модераторы.</p>`; return; }
-  if (!isNew && !p) { $view.innerHTML = `<a class="back" href="#/proc">← Процедуры</a><p>Процедуры «${esc(code)}» нет.</p>`; return; }
+  if (!isEditor() && !propose) { $view.innerHTML = `<a class="back" href="#/proc">${t('← Процедуры')}</a><p>${t('Править процедуры могут владелец и модераторы.')}</p>`; return; }
+  if (!isNew && !p) { $view.innerHTML = `<a class="back" href="#/proc">${t('← Процедуры')}</a><p>${t('Процедуры «{c}» нет.', { c: esc(code) })}</p>`; return; }
   if (p?.archived_at) { location.hash = '#/proc/' + p.code; return; }
   let req = null;
   if (opt.reqId) {
-    $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+    $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
     const { data } = await ctx.sb.from('requests').select('id, kind, payload, body, status, author_id').eq('id', opt.reqId).maybeSingle();
     req = data;
     if (!req || req.kind !== 'новая процедура' || req.status !== 'на рассмотрении' || (propose && req.author_id !== ctx.uid)) {
-      $view.innerHTML = `<a class="back" href="#/req${req ? '/' + req.id : ''}">← ${req ? 'Заявка' : 'Заявки'}</a><p>${propose
-        ? 'Править можно только свою заявку «новая процедура», пока она на рассмотрении.'
-        : 'Внести можно только заявку «новая процедура», пока она на рассмотрении.'}</p>`; return;
+      $view.innerHTML = `<a class="back" href="#/req${req ? '/' + req.id : ''}">← ${req ? t('Заявка') : t('Заявки')}</a><p>${propose
+        ? t('Править можно только свою заявку «новая процедура», пока она на рассмотрении.')
+        : t('Внести можно только заявку «новая процедура», пока она на рассмотрении.')}</p>`; return;
     }
   }
   const pl = req?.payload?.v === 2 ? req.payload : null;
@@ -345,71 +346,71 @@ export async function showProcEdit($view, db, code, opt = {}) {
   const back = req ? '#/req/' + req.id : isNew ? '#/proc' : '#/proc/' + p.code;
 
   $view.innerHTML = `
-    <a class="back" href="${back}">← ${req ? 'Заявка' : isNew ? 'Процедуры' : esc(p.code) + ' ' + esc(p.name)}</a>
+    <a class="back" href="${back}">← ${req ? t('Заявка') : isNew ? t('Процедуры') : esc(p.code) + ' ' + esc(p.name)}</a>
     <form class="pedit" id="pf" autocomplete="off">
-      <div class="pcodebig">${propose ? (req ? `Заявка № ${req.id} — новая процедура` : 'Предложить новую процедуру')
-        : intake ? 'Проверить и внести <span class="muted">· код — следующий свободный</span>'
-        : isNew ? 'Новая процедура <span class="muted">· код — следующий свободный</span>' : esc(p.code)}</div>
-      ${propose ? `<div class="hint pintro">Та же форма, что у процедур в базе. Заполните, что знаете; обязательны название и «словами» внизу. Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом.</div>` : ''}
-      ${intake ? `<div class="flash">Заявка <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(ctx.db()?.who?.get(req.author_id) || '—')}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}<div class="muted small">Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.</div></div>` : ''}
-      <label for="f-name">Название</label>
+      <div class="pcodebig">${propose ? (req ? t('Заявка № {n} — новая процедура', { n: req.id }) : t('Предложить новую процедуру'))
+        : intake ? `${t('Проверить и внести')} <span class="muted">${t('· код — следующий свободный')}</span>`
+        : isNew ? `${t('Новая процедура')} <span class="muted">${t('· код — следующий свободный')}</span>` : esc(p.code)}</div>
+      ${propose ? `<div class="hint pintro">${t('Та же форма, что у процедур в базе. Заполните, что знаете; обязательны название и «словами» внизу. Уйдёт заявкой; внесёт владелец или модератор, ответ придёт письмом.')}</div>` : ''}
+      ${intake ? `<div class="flash">${t('Заявка')} <a href="#/req/${req.id}">№ ${req.id}</a> · ${esc(ctx.db()?.who?.get(req.author_id) || '—')}${req.body ? ': ' + esc(req.body.split('\n')[0].slice(0, 140)) : ''}<div class="muted small">${t('Проверьте и поправьте; «Внести» — заявка сама станет «принято», автору уйдёт письмо.')}</div></div>` : ''}
+      <label for="f-name">${t('Название')}</label>
       <input type="text" id="f-name" value="${esc(f.name)}" required>
-      <div${propose ? ' hidden' : ''}><label for="f-status">Статус</label>
-      <select id="f-status">${STATUSES.map(s => `<option${s === f.status ? ' selected' : ''}>${s}</option>`).join('')}</select>
-      <div class="hint">TBA — текста нет; черновик — написано, руками не проверено; проверено — сделано по тексту, работает.</div></div>
-      <label>Покрывает <span class="muted">— собирается из привязки функция × поверхность (внизу формы)</span></label>
+      <div${propose ? ' hidden' : ''}><label for="f-status">${t('Статус')}</label>
+      <select id="f-status">${STATUSES.map(s => `<option value="${esc(s)}"${s === f.status ? ' selected' : ''}>${esc(t(s))}</option>`).join('')}</select>
+      <div class="hint">${t('TBA — текста нет; черновик — написано, руками не проверено; проверено — сделано по тексту, работает.')}</div></div>
+      <label>${t('Покрывает')} <span class="muted">${t('— собирается из привязки функция × поверхность (внизу формы)')}</span></label>
       <div class="covauto" id="f-covauto"></div>
-      <label for="f-covers">Уточнение словами <span class="muted">— необязательно; то, чего привязка не скажет («только сильно загрязнённые», «кроме перфорации»)</span></label>
+      <label for="f-covers">${t('Уточнение словами')} <span class="muted">${t('— необязательно; то, чего привязка не скажет («только сильно загрязнённые», «кроме перфорации»)')}</span></label>
       <textarea id="f-covers" rows="2">${esc(f.covers)}</textarea>
-      <div class="hint" id="f-covdup" hidden>Если текст только повторяет строки привязки (перенесён из AppSheet) — его можно стереть: на карточке он встаёт уточнением под ними.</div>
+      <div class="hint" id="f-covdup" hidden>${t('Если текст только повторяет строки привязки (перенесён из AppSheet) — его можно стереть: на карточке он встаёт уточнением под ними.')}</div>
       <div class="two">
-        <div><label for="f-needs">Нужно</label><textarea id="f-needs" rows="2">${esc(f.needs)}</textarea></div>
-        <div><label for="f-duration">Время</label><input type="text" id="f-duration" value="${esc(f.duration)}" placeholder="40–60 мин"></div>
+        <div><label for="f-needs">${t('Нужно')}</label><textarea id="f-needs" rows="2">${esc(f.needs)}</textarea></div>
+        <div><label for="f-duration">${t('Время')}</label><input type="text" id="f-duration" value="${esc(f.duration)}" placeholder="${esc(t('40–60 мин'))}"></div>
       </div>
       <label for="f-att" id="f-att-l"></label>
       <textarea id="f-att" rows="2">${esc(f.attention)}</textarea>
       <div class="hint" id="f-att-h"></div>
 
-      <h2>Шаги</h2>
+      <h2>${t('Шаги')}</h2>
       <ol class="esteps" id="f-steps"></ol>
-      <button class="btn ghost small" type="button" id="f-add">+ шаг</button>
-      <div class="hint">Пустой шаг при сохранении выбрасывается. P07, P33 в тексте станут ссылками.</div>
+      <button class="btn ghost small" type="button" id="f-add">${t('+ шаг')}</button>
+      <div class="hint">${t('Пустой шаг при сохранении выбрасывается. P07, P33 в тексте станут ссылками.')}</div>
 
-      <h2>Оборудование</h2>
+      <h2>${t('Оборудование')}</h2>
       <div class="chips" id="f-eq"></div>
       <div class="eqadd">
-        <input type="text" id="f-eqin" list="f-eqlist" placeholder="Название из списка или новое">
-        <button class="btn ghost small" type="button" id="f-eqbtn">добавить</button>
+        <input type="text" id="f-eqin" list="f-eqlist" placeholder="${esc(t('Название из списка или новое'))}">
+        <button class="btn ghost small" type="button" id="f-eqbtn">${t('добавить')}</button>
       </div>
       <datalist id="f-eqlist">${db.eqNames.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-      <div class="hint">Нового названия нет в списке — заведётся в «Оборудовании» при сохранении.</div>
+      <div class="hint">${t('Нового названия нет в списке — заведётся в «Оборудовании» при сохранении.')}</div>
 
-      <h2>Привязка — функция × поверхность</h2>
-      <div class="hint" style="margin:0 0 10px">Из неё считается «Чем»: средства, у которых в «Применении» та же функция на той же поверхности. Число — сколько таких средств в базе; 0 — пунктиром.</div>
+      <h2>${t('Привязка — функция × поверхность')}</h2>
+      <div class="hint" style="margin:0 0 10px">${t('Из неё считается «Чем»: средства, у которых в «Применении» та же функция на той же поверхности. Число — сколько таких средств в базе; 0 — пунктиром.')}</div>
       <div class="cov" id="f-cov"></div>
       <div class="covadd">
-        <select id="f-cf" aria-label="Функция">${db.fnCodes.map(c => `<option value="${esc(c)}">${esc(c)} — ${esc(db.fnName(c))}</option>`).join('')}</select>
-        <select id="f-cz" aria-label="Зона"></select>
+        <select id="f-cf" aria-label="${esc(t('Функция'))}">${db.fnCodes.map(c => `<option value="${esc(c)}">${esc(c)} — ${esc(db.fnName(c))}</option>`).join('')}</select>
+        <select id="f-cz" aria-label="${esc(t('Зона'))}"></select>
       </div>
       <div class="covmats" id="f-cm"></div>
 
-      ${propose ? `<label for="f-body">Словами <span class="muted">— обязательно: для чего процедура, откуда (опыт, видео, производитель)</span></label>
+      ${propose ? `<label for="f-body">${t('Словами')} <span class="muted">${t('— обязательно: для чего процедура, откуда (опыт, видео, производитель)')}</span></label>
         <textarea id="f-body" rows="3">${esc(f.body)}</textarea>` : ''}
-      ${isNew ? '' : `<label class="check sub"><input type="checkbox" id="f-subst"><span>Правка по существу — дата «ред.» станет сегодняшней, процедуру перепечатать
-        <span class="muted">(сейчас: ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'без даты'})</span></span></label>`}
+      ${isNew ? '' : `<label class="check sub"><input type="checkbox" id="f-subst"><span>${t('Правка по существу — дата «ред.» станет сегодняшней, процедуру перепечатать')}
+        <span class="muted">(${t('сейчас: {d}', { d: p.changed_on ? t('ред. {d}', { d: ruDate(p.changed_on) }) : t('без даты') })})</span></span></label>`}
 
       <div class="actions">
-        <button class="btn" type="submit" id="f-save">${propose ? (req ? 'Сохранить заявку' : 'Отправить заявкой') : intake ? 'Внести' : 'Сохранить'}</button>
-        <a class="btn ghost" href="${back}">Отмена</a>
-        ${isNew ? '' : '<button class="btn ghost right" type="button" id="f-arch">В архив</button>'}
+        <button class="btn" type="submit" id="f-save">${propose ? (req ? t('Сохранить заявку') : t('Отправить заявкой')) : intake ? t('Внести') : t('Сохранить')}</button>
+        <a class="btn ghost" href="${back}">${t('Отмена')}</a>
+        ${isNew ? '' : `<button class="btn ghost right" type="button" id="f-arch">${t('В архив')}</button>`}
       </div>
       <div class="err" id="f-err"></div>
     </form>`;
 
   const $ = id => document.getElementById(id);
-  const fit = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
-  if (propose) { const t = $('f-body'); fit(t); t.oninput = () => { f.body = t.value; fit(t); }; }
-  ['f-covers', 'f-needs', 'f-att'].forEach(id => { const t = $(id); fit(t); t.addEventListener('input', () => fit(t)); });
+  const fit = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; };
+  if (propose) { const el = $('f-body'); fit(el); el.oninput = () => { f.body = el.value; fit(el); }; }
+  ['f-covers', 'f-needs', 'f-att'].forEach(id => { const el = $(id); fit(el); el.addEventListener('input', () => fit(el)); });
   $('f-name').oninput = e => { f.name = e.target.value; };
   $('f-covers').oninput = e => { f.covers = e.target.value; fit(e.target); covAuto(); };
   $('f-needs').oninput = e => { f.needs = e.target.value; fit(e.target); };
@@ -421,10 +422,10 @@ export async function showProcEdit($view, db, code, opt = {}) {
   const wasTBA = p?.status === 'TBA';
   function att() {
     const tba = f.status === 'TBA';
-    $('f-att-l').textContent = tba ? 'Что заполнить' : 'Внимание';
-    $('f-att-h').textContent = tba ? 'У TBA это поле — список того, чего не хватает (на карточке — в пунктирной рамке).'
-      : wasTBA ? 'Было «Что заполнить» — теперь это «Внимание» (жирным на карточке). Список недостающего уберите или замените предупреждением.'
-      : 'Жирным на карточке и на бумаге.';
+    $('f-att-l').textContent = tba ? t('Что заполнить') : t('Внимание');
+    $('f-att-h').textContent = tba ? t('У TBA это поле — список того, чего не хватает (на карточке — в пунктирной рамке).')
+      : wasTBA ? t('Было «Что заполнить» — теперь это «Внимание» (жирным на карточке). Список недостающего уберите или замените предупреждением.')
+      : t('Жирным на карточке и на бумаге.');
   }
   $('f-status').onchange = e => {
     f.status = e.target.value; att();
@@ -438,13 +439,13 @@ export async function showProcEdit($view, db, code, opt = {}) {
       <li data-i="${i}"><span class="sn">${i + 1}</span>
         <textarea rows="1" data-i="${i}">${esc(s)}</textarea>
         <span class="sbtn">
-          <button type="button" data-a="up" data-i="${i}" title="выше"${i ? '' : ' disabled'}>↑</button>
-          <button type="button" data-a="down" data-i="${i}" title="ниже"${i < f.steps.length - 1 ? '' : ' disabled'}>↓</button>
-          <button type="button" data-a="del" data-i="${i}" title="убрать шаг">✕</button>
-        </span></li>`).join('') || '<li class="muted none">Шагов пока нет.</li>';
-    $('f-steps').querySelectorAll('textarea').forEach(t => {
-      fit(t);
-      t.oninput = () => { f.steps[+t.dataset.i] = t.value; fit(t); };
+          <button type="button" data-a="up" data-i="${i}" title="${esc(t('выше'))}"${i ? '' : ' disabled'}>↑</button>
+          <button type="button" data-a="down" data-i="${i}" title="${esc(t('ниже'))}"${i < f.steps.length - 1 ? '' : ' disabled'}>↓</button>
+          <button type="button" data-a="del" data-i="${i}" title="${esc(t('убрать шаг'))}">✕</button>
+        </span></li>`).join('') || `<li class="muted none">${t('Шагов пока нет.')}</li>`;
+    $('f-steps').querySelectorAll('textarea').forEach(el => {
+      fit(el);
+      el.oninput = () => { f.steps[+el.dataset.i] = el.value; fit(el); };
     });
     if (focus != null) $('f-steps').querySelector(`textarea[data-i="${focus}"]`)?.focus();
   }
@@ -453,15 +454,15 @@ export async function showProcEdit($view, db, code, opt = {}) {
     const i = +b.dataset.i, a = b.dataset.a, st = f.steps;
     if (a === 'up' && i > 0) { [st[i - 1], st[i]] = [st[i], st[i - 1]]; drawSteps(i - 1); }
     if (a === 'down' && i < st.length - 1) { [st[i + 1], st[i]] = [st[i], st[i + 1]]; drawSteps(i + 1); }
-    if (a === 'del' && (!st[i].trim() || confirm(`Убрать шаг ${i + 1}?`))) { st.splice(i, 1); drawSteps(); }
+    if (a === 'del' && (!st[i].trim() || confirm(t('Убрать шаг {n}?', { n: i + 1 })))) { st.splice(i, 1); drawSteps(); }
   };
   $('f-add').onclick = () => { f.steps.push(''); drawSteps(f.steps.length - 1); };
   drawSteps();
 
   // оборудование
   function drawEq() {
-    $('f-eq').innerHTML = f.equipment.map((n, i) => `<span class="chip${db.eqNames.includes(n) ? '' : ' new'}">${esc(n)}${db.eqNames.includes(n) ? '' : ' <i>новое</i>'}<button type="button" data-i="${i}" title="убрать">✕</button></span>`).join('')
-      || '<span class="muted">Нет.</span>';
+    $('f-eq').innerHTML = f.equipment.map((n, i) => `<span class="chip${db.eqNames.includes(n) ? '' : ' new'}">${esc(n)}${db.eqNames.includes(n) ? '' : ` <i>${t('новое')}</i>`}<button type="button" data-i="${i}" title="${esc(t('убрать'))}">✕</button></span>`).join('')
+      || `<span class="muted">${t('Нет.')}</span>`;
   }
   $('f-eq').onclick = e => { const b = e.target.closest('button'); if (!b) return; f.equipment.splice(+b.dataset.i, 1); drawEq(); };
   function addEq() {
@@ -478,7 +479,7 @@ export async function showProcEdit($view, db, code, opt = {}) {
   const surfById = new Map(db.surfaces.map(s => [s.id, s]));
   const zoneIdx = z => { const i = db.zoneOrder.indexOf(z); return i < 0 ? 999 : i; };
   const byMat = (a, b) => String(a?.material?.name).localeCompare(String(b?.material?.name), 'ru');
-  const sName = s => s ? `${s.zone?.name}: ${s.material?.name}` : 'поверхность удалена';
+  const sName = s => s ? `${s.zone?.name}: ${s.material?.name}` : t('поверхность удалена');
   const zones = [...new Set(db.surfaces.filter(s => !s.archived).map(s => s.zone?.name).filter(Boolean))]
     .sort((a, b) => zoneIdx(a) - zoneIdx(b));
   $('f-cz').innerHTML = zones.map(z => `<option>${esc(z)}</option>`).join('');
@@ -498,16 +499,16 @@ export async function showProcEdit($view, db, code, opt = {}) {
       });
       return `<div class="covfn"><span class="code" title="${esc(db.fnName(fn))}">${esc(fn)}</span><span class="chips">${ids.map(id => {
         const k = fn + '|' + id, n = db.pairCount(k);
-        return `<span class="chip${n ? '' : ' new'}"><button type="button" class="pick" data-pick="${esc(k)}" title="выбрать ниже">${esc(sName(surfById.get(id)))}</button><i>${n}</i><button type="button" data-k="${esc(k)}" title="убрать">✕</button></span>`;
+        return `<span class="chip${n ? '' : ' new'}"><button type="button" class="pick" data-pick="${esc(k)}" title="${esc(t('выбрать ниже'))}">${esc(sName(surfById.get(id)))}</button><i>${n}</i><button type="button" data-k="${esc(k)}" title="${esc(t('убрать'))}">✕</button></span>`;
       }).join('')}</span></div>`;
-    }).join('') : '<div class="muted">Привязки нет — «Чем» в карточке не будет.</div>';
+    }).join('') : `<div class="muted">${t('Привязки нет — «Чем» в карточке не будет.')}</div>`;
 
     const fn = $('f-cf').value, z = $('f-cz').value;
     const ss = db.surfaces.filter(s => s.zone?.name === z && (!s.archived || f.cov.includes(fn + '|' + s.id))).sort(byMat);
     $('f-cm').innerHTML = ss.map(s => {
       const k = fn + '|' + s.id, n = db.pairCount(k);
       return `<label class="check"><input type="checkbox" data-k="${esc(k)}"${f.cov.includes(k) ? ' checked' : ''}> ${esc(s.material?.name)} <span class="muted">· ${n}</span></label>`;
-    }).join('') || '<span class="muted">В этой зоне поверхностей нет.</span>';
+    }).join('') || `<span class="muted">${t('В этой зоне поверхностей нет.')}</span>`;
     covAuto();
   }
   $('f-cov').onclick = e => {
@@ -524,7 +525,7 @@ export async function showProcEdit($view, db, code, opt = {}) {
   function covAuto() {
     const ls = coverLines(f.cov, db.surfaces, db.zoneOrder);
     $('f-covauto').innerHTML = ls.length ? ls.map(c => `<div><span class="code">${esc(c.fn)}</span> ${esc(c.text)}</div>`).join('')
-      : '<span class="muted">Привязки нет — внизу формы: функция → зона → материалы.</span>';
+      : `<span class="muted">${t('Привязки нет — внизу формы: функция → зона → материалы.')}</span>`;
     $('f-covdup').hidden = !(ls.length && f.covers.trim());
   }
   $('f-cf').onchange = drawCov;
@@ -536,11 +537,11 @@ export async function showProcEdit($view, db, code, opt = {}) {
     ev.preventDefault();
     const $err = $('f-err'), $b = $('f-save');
     if ($('f-eqin').value.trim()) addEq();                     // вписал, но не нажал «добавить»
-    if (!f.name.trim()) { $err.textContent = 'Нет названия.'; return; }
+    if (!f.name.trim()) { $err.textContent = t('Нет названия.'); return; }
     if (propose) return sendRequest($err, $b);
     if (!isNew && !dirty()) { location.hash = back; return; }  // ничего не менялось
     const label0 = $b.textContent;
-    $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
+    $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
     const payload = { ...f, steps: f.steps.map(s => s.trim()).filter(Boolean),
       coverage: f.cov.map(k => { const [fn, s] = k.split('|'); return { f: fn, s: +s }; }) };
     delete payload.cov; delete payload.body;
@@ -550,7 +551,7 @@ export async function showProcEdit($view, db, code, opt = {}) {
     if (error) {
       $b.disabled = false; $b.textContent = label0;
       $err.textContent = /save_procedure|function .* does not exist|schema cache/i.test(error.message)
-        ? 'В базе нет функции сохранения — запустить 08_procedures_edit.sql.' : error.message;
+        ? t('В базе нет функции сохранения — запустить 08_procedures_edit.sql.') : error.message;
       return;
     }
     dirty = () => false;
@@ -558,47 +559,47 @@ export async function showProcEdit($view, db, code, opt = {}) {
       const { data: rq } = await ctx.sb.from('requests').select('status').eq('id', req.id).maybeSingle();
       if (rq?.status === 'принято') {
         const n = await notify(ctx.sb, 'request_decided', { id: req.id });
-        setReqFlash(`${data} внесена — заявка «принято»${n.ok && n.sent ? ', автору ушло письмо' : ''}.${n.ok ? '' : ' ' + n.msg}`);
-      } else alert(`${data} внесена. В базе ещё нет 29_forms.sql — заявку № ${req.id} закройте руками.`);
+        setReqFlash(t('{c} внесена — заявка «принято»', { c: data }) + (n.ok && n.sent ? t(', автору ушло письмо') : '') + '.' + (n.ok ? '' : ' ' + n.msg));
+      } else alert(t('{c} внесена. В базе ещё нет 29_forms.sql — заявку № {n} закройте руками.', { c: data, n: req.id }));
     }
     const fresh = await ctx.reload();
     // старая функция (08) молча пропускает привязку — сверить, что легло
     const got = fresh?.byCode?.get(data)?.cov.map(c => c.function_code + '|' + c.surface_id).sort().join();
     if (got != null && got !== [...f.cov].sort().join())
-      alert('Процедура сохранена, а привязка — нет: в базе ещё старая функция сохранения. Запустить 09_procedures_coverage_edit.sql и поправить привязку заново.');
+      alert(t('Процедура сохранена, а привязка — нет: в базе ещё старая функция сохранения. Запустить 09_procedures_coverage_edit.sql и поправить привязку заново.'));
     ctx.go(intake ? '#/req/' + req.id : '#/proc/' + data);   // из заявки — к заявке: там «внесена» и ссылка на процедуру
   };
 
   // ---- заявка: та же форма целиком → requests.payload (v2); обязательны название и «словами»
   async function sendRequest($err, $b) {
-    if (!f.body.trim()) { $err.textContent = 'Напишите словами, для чего процедура (внизу формы).'; return; }
+    if (!f.body.trim()) { $err.textContent = t('Напишите словами, для чего процедура (внизу формы).'); return; }
     if (req && !dirty()) { ctx.go('#/req/' + req.id); return; }
     const pload = { v: 2, name: f.name.trim(), covers: f.covers.trim(), needs: f.needs.trim(), duration: f.duration.trim(),
       attention: f.attention.trim(), steps: f.steps.map(x => x.trim()).filter(Boolean), equipment: f.equipment, cov: f.cov,
       cover_lines: coverLines(f.cov, db.surfaces, db.zoneOrder).map(c => `${c.fn} — ${c.text}`) };
     const label0 = $b.textContent;
-    $b.disabled = true; $b.textContent = 'Отправляю…'; $err.textContent = '';
+    $b.disabled = true; $b.textContent = t('Отправляю…'); $err.textContent = '';
     const row = { kind: 'новая процедура', target_table: null, target_code: null, payload: pload, body: f.body.trim() };
     const q = req ? ctx.sb.from('requests').update(row).eq('id', req.id) : ctx.sb.from('requests').insert(row);
     const { data: rq, error } = await q.select('id').maybeSingle();
     if (error || !rq) {
       $b.disabled = false; $b.textContent = label0;
-      $err.textContent = /requests_kind_check/.test(error?.message || '') ? 'В базе ещё нет вида «новая процедура» — владельцу: запустить 29_forms.sql.'
-        : 'Не отправилось: ' + (error?.message || 'заявку уже разобрали — откройте заново'); return;
+      $err.textContent = /requests_kind_check/.test(error?.message || '') ? t('В базе ещё нет вида «новая процедура» — владельцу: запустить 29_forms.sql.')
+        : t('Не отправилось: {e}', { e: error?.message || t('заявку уже разобрали — откройте заново') }); return;
     }
     dirty = () => false;
-    let msg = req ? 'Заявка поправлена.' : 'Заявка отправлена.';
-    if (!req) { const n = await notify(ctx.sb, 'request_new', { id: rq.id }); msg += ' ' + (n.ok ? (n.sent ? 'Редакторам ушло письмо.' : '') : n.msg); }
+    let msg = req ? t('Заявка поправлена.') : t('Заявка отправлена.');
+    if (!req) { const n = await notify(ctx.sb, 'request_new', { id: rq.id }); msg += ' ' + (n.ok ? (n.sent ? t('Редакторам ушло письмо.') : '') : n.msg); }
     setReqFlash(msg);
     ctx.go('#/req/' + rq.id);
   }
 
   const arch = $('f-arch');
   if (arch) arch.onclick = async () => {
-    if (!confirm(`${p.code} — в архив? Друзья перестанут её видеть; вернуть можно из списка «В архиве».`)) return;
+    if (!confirm(t('{c} — в архив? Друзья перестанут её видеть; вернуть можно из списка «В архиве».', { c: p.code }))) return;
     arch.disabled = true;
     const { error } = await ctx.sb.from('procedures').update({ archived_at: new Date().toISOString() }).eq('id', p.id);
-    if (error) { arch.disabled = false; $('f-err').textContent = 'Не вышло: ' + error.message; return; }
+    if (error) { arch.disabled = false; $('f-err').textContent = t('Не вышло: {e}', { e: error.message }); return; }
     dirty = () => false;
     await ctx.reload(); ctx.go('#/proc');
   };

@@ -13,6 +13,8 @@
 //   * процедура: «не готова» — TBA, нет шагов, нет привязки функция × поверхность («Чем» пусто);
 //     видят владелец и модераторы (TBA и так видно всем на карточке).
 
+import { t } from './i18n.js';   // 0.48: слова — при отрисовке
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
 // поля с тремя состояниями: k — ключ в products.na; na — как называется «не применимо»
@@ -26,7 +28,7 @@ export const NA_FIELDS = [
   { k: 'source',       t: 'Источник',          w: 'источник',          na: 'без источника' },
 ];
 export const isRtu = p => /RTU/.test(String(p?.form || ''));
-export const naOf = k => NA_FIELDS.find(f => f.k === k)?.na || 'не применимо';
+export const naOf = k => t(NA_FIELDS.find(f => f.k === k)?.na || 'не применимо');   // 0.48: на экран — уже переведено
 
 // 'text' | 'wip' (в процессе) | 'na' (не применимо)
 export function fieldState(p, k) {
@@ -59,14 +61,14 @@ export function procGaps(p) {
 // строка на карточку: links — у редакторов слова ведут туда, где вносится
 export function todoHtml(items, { title = 'В процессе:', links = false, why = '', print = true } = {}) {
   if (!items.length) return '';
-  const word = g => links ? `<a href="${esc(g.href)}"${g.main ? ' class="main"' : ''}>${esc(g.w)}</a>`
-    : `<span${g.main ? ' class="main"' : ''}>${esc(g.w)}</span>`;
-  return `<div class="gaps${print ? '' : ' no-print'}"><b>${esc(title)}</b> ${items.map(word).join(', ')}${why ? `<span class="why">${esc(why)}</span>` : ''}</div>`;
+  const word = g => links ? `<a href="${esc(g.href)}"${g.main ? ' class="main"' : ''}>${esc(t(g.w))}</a>`
+    : `<span${g.main ? ' class="main"' : ''}>${esc(t(g.w))}</span>`;
+  return `<div class="gaps${print ? '' : ' no-print'}"><b>${esc(t(title))}</b> ${items.map(word).join(', ')}${why ? `<span class="why">${esc(t(why))}</span>` : ''}</div>`;
 }
 
 // коротко, для строки списка
 export function todoLine(items, head = 'в процессе') {
-  return items.length ? `<div class="meta gapsline">${esc(head)}: ${items.map(g => esc(g.w)).join(', ')}</div>` : '';
+  return items.length ? `<div class="meta gapsline">${esc(t(head))}: ${items.map(g => esc(t(g.w))).join(', ')}</div>` : '';
 }
 
 export const procWhy = p => !p.cov?.length ? 'Без привязки в карточке процедуры не собирается «Чем».' : '';

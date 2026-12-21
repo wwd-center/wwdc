@@ -13,13 +13,15 @@
 // у RTU-строки своей нет; крепче базы / крепче «осторожно … не крепче 1:N» / место в «Не на» — предупреждение,
 // сохранить не мешает; заметка (note) из старых данных сохраняется как была.
 
+import { t } from './i18n.js';   // 0.48
+
 const ctx = {};
 export function setMyCtx(c) { Object.assign(ctx, c); }
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const fnIdx = c => { const i = FN_ORDER.indexOf(c); return i < 0 ? 999 : i; };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
+const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 
 export function ratioText(a) {
   if (!a) return '';
@@ -59,7 +61,7 @@ export function expText(r, rtu) {
     return w === s ? r1(w) : r1(w) + ' … ' + r1(s);
   }
   if (r.note) return r.note;
-  return rtu ? 'использую' : 'по базе';
+  return rtu ? t('использую') : t('по базе');
 }
 
 // чужой опыт: a.exp = [{ who, t }] по имени; uid — я (своё не повторяем)
@@ -72,20 +74,20 @@ export function applyGroupExp(apps, rows, who, uid) {
   }
   for (const a of apps) {
     const rs = by.get(a.id) || [];
-    a.exp = rs.map(r => ({ who: who.get(r.owner_id) || '—', t: expText(r, (a.base || a).is_rtu) }))
+    a.exp = rs.map(r => ({ who: who.get(r.owner_id) || '—', get t() { return expText(r, (a.base || a).is_rtu); } }))   // 0.48: слова — на языке экрана
       .sort((x, y) => x.who.localeCompare(y.who, 'ru'));
   }
 }
 
 // строка «опыт: …» и своя отметка без чисел — для карточки и «Подбора»
-export const expLine = a => a.exp?.length ? 'опыт: ' + a.exp.map(e => `${e.who} ${e.t}`).join(' · ') : '';
-export const myMark = a => a.my && !a.base ? 'моя: ' + expText(a.my, (a.base || a).is_rtu) : '';
+export const expLine = a => a.exp?.length ? t('опыт:') + ' ' + a.exp.map(e => `${e.who} ${e.t}`).join(' · ') : '';
+export const myMark = a => a.my && !a.base ? t('моя:') + ' ' + expText(a.my, (a.base || a).is_rtu) : '';
 
 // ---------------------------------------------------------------- несохранённое
 let dirty = () => false;
 export function myCanLeave() {
   if (!dirty()) return true;
-  if (!confirm('Опыт не сохранён. Уйти и потерять правку?')) return false;
+  if (!confirm(t('Опыт не сохранён. Уйти и потерять правку?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -97,9 +99,9 @@ const num = v => { v = String(v ?? '').trim(); return v === '' ? null : /^\d+$/.
 // поля строки → { w, s } (w ≥ s), null — пусто, или { err }
 export function parseRow(wv, sv) {
   let w = num(wv), s = num(sv);
-  if (Number.isNaN(w) || Number.isNaN(s)) return { err: 'только целое число: 1:N' };
+  if (Number.isNaN(w) || Number.isNaN(s)) return { err: t('только целое число: 1:N') };
   if (w == null && s == null) return null;
-  if (w === 0 || s === 0) return { err: '1:0 нельзя — своя только 1:N, N от 1' };
+  if (w === 0 || s === 0) return { err: t('1:0 нельзя — своя только 1:N, N от 1') };
   if (w == null) w = s; if (s == null) s = w;
   if (w < s) [w, s] = [s, w];                                 // от слабой к крепкой — переставим сами
   return { w, s };
@@ -112,15 +114,15 @@ export function warnings(p, a, v) {
   const b = a.base || a;
   const bs = b.ratio_strong ?? b.ratio_weak, bw = b.ratio_weak ?? b.ratio_strong;
   if (!b.ratio_note && !b.is_rtu && bs != null) {
-    if (v.s < bs && bs !== 0) out.push({ hard: true, t: `крепче базы (база до ${r1(bs)})` });
-    else if (bw != null && bw !== 0 && v.w > bw) out.push({ hard: false, t: `слабее базы (база от ${r1(bw)})` });
+    if (v.s < bs && bs !== 0) out.push({ hard: true, t: t('крепче базы (база до {r})', { r: r1(bs) }) });
+    else if (bw != null && bw !== 0 && v.w > bw) out.push({ hard: false, t: t('слабее базы (база от {r})', { r: r1(bw) }) });
   }
   const matId = a.surface?.material?.id;
   const hits = r => (r.surface_id != null && r.surface_id === a.surface_id) || (r.material_id != null && r.material_id === matId);
   for (const r of p.restr || []) {
     if (!hits(r)) continue;
-    if (r.kind === 'нельзя') out.push({ hard: true, t: 'это место у средства в «Не на»' });
-    else if (r.max_strength && v.s < r.max_strength) out.push({ hard: true, t: `осторожно: не крепче 1:${r.max_strength}` });
+    if (r.kind === 'нельзя') out.push({ hard: true, t: t('это место у средства в «Не на»') });
+    else if (r.max_strength && v.s < r.max_strength) out.push({ hard: true, t: t('осторожно: не крепче 1:{n}', { n: r.max_strength }) });
   }
   return out;
 }
@@ -135,8 +137,8 @@ export function showMyRatios($view, code) {
   const db = ctx.db();
   const p = db.byCode.get(code);
   const back = '#/p/' + code;
-  if (!p) { $view.innerHTML = `<a class="back" href="#/cat">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
-  if (!p.apps.length) { $view.innerHTML = `<a class="back" href="${back}">← ${esc(p.name)}</a><p>У средства нет «Применения» — опыту не к чему привязаться.</p>`; return; }
+  if (!p) { $view.innerHTML = `<a class="back" href="#/cat">${t('← Средства')}</a><p>${t('Средства с кодом «{c}» нет.', { c: esc(code) })}</p>`; return; }
+  if (!p.apps.length) { $view.innerHTML = `<a class="back" href="${back}">← ${esc(p.name)}</a><p>${t('У средства нет «Применения» — опыту не к чему привязаться.')}</p>`; return; }
 
   const rows = p.apps.map(a => {
     const pl = place(a, db), my = a.my;
@@ -157,17 +159,17 @@ export function showMyRatios($view, code) {
   $view.innerHTML = `
     <a class="back" href="${back}">← ${esc(p.name)}</a>
     <div class="card pedit myedit">
-      <h1>Мой опыт</h1>
-      <p class="muted">${esc(p.name)}. Отметьте, где используете; пропорция — по желанию (пусто — по базе). Своя пропорция действует у вас везде: карточка, «Подбор», «Чем», чек-лист наряда, стена.</p>
-      <label class="chk mypriv"><input type="checkbox" id="my-priv"${priv ? ' checked' : ''}> только себе <span class="muted">— группа не увидит опыт по этому средству</span></label>
+      <h1>${t('Мой опыт')}</h1>
+      <p class="muted">${esc(p.name)}. ${t('Отметьте, где используете; пропорция — по желанию (пусто — по базе). Своя пропорция действует у вас везде: карточка, «Подбор», «Чем», чек-лист наряда, стена.')}</p>
+      <label class="chk mypriv"><input type="checkbox" id="my-priv"${priv ? ' checked' : ''}> ${t('только себе')} <span class="muted">${t('— группа не увидит опыт по этому средству')}</span></label>
       <div class="myall">
-        <button class="btn small ghost" type="button" id="my-on">отметить все</button>
-        <span>отмеченным без числа: 1:</span><input type="text" inputmode="numeric" id="my-all" placeholder="15">
-        <button class="btn small ghost" type="button" id="my-fill">вписать</button>
-        <button class="btn small ghost right" type="button" id="my-clr">снять все</button>
+        <button class="btn small ghost" type="button" id="my-on">${t('отметить все')}</button>
+        <span>${t('отмеченным без числа: 1:')}</span><input type="text" inputmode="numeric" id="my-all" placeholder="15">
+        <button class="btn small ghost" type="button" id="my-fill">${t('вписать')}</button>
+        <button class="btn small ghost right" type="button" id="my-clr">${t('снять все')}</button>
       </div>
       ${zones.map(z => `<h2>${esc(z.z)}</h2><div class="mylist">${z.rows.map(rowHtml).join('')}</div>`).join('')}
-      <div class="actions"><button class="btn" id="my-save">Сохранить</button><a class="btn ghost" href="${back}">Отмена</a></div>
+      <div class="actions"><button class="btn" id="my-save">${t('Сохранить')}</button><a class="btn ghost" href="${back}">${t('Отмена')}</a></div>
       <div class="err" id="my-err"></div>
     </div>`;
 
@@ -176,14 +178,14 @@ export function showMyRatios($view, code) {
     const others = expLine(a);
     const head = `<div class="myh"><label class="chk"><input type="checkbox" data-u="${r.i}"${r.used ? ' checked' : ''}>
       <span class="code">${esc(a.function_code)}</span> <b>${esc(r.m)}</b></label>
-      <span class="muted">· ${esc(a.role)}</span></div>`;
+      <span class="muted">· ${esc(t(a.role))}</span></div>`;
     const foot = `${others ? `<div class="myb muted small myexp">${esc(others)}</div>` : ''}<div class="mywarn" id="my-w${r.i}"></div>`;
-    if (r.rtu) return `<div class="myrow" data-i="${r.i}">${head}<div class="myb muted">база RTU — своей пропорции нет, только отметка «использую»${r.my?.note ? ` · заметка: ${esc(r.my.note)}` : ''}</div>${foot}</div>`;
+    if (r.rtu) return `<div class="myrow" data-i="${r.i}">${head}<div class="myb muted">${t('база RTU — своей пропорции нет, только отметка «использую»')}${r.my?.note ? ` · ${t('заметка:')} ${esc(r.my.note)}` : ''}</div>${foot}</div>`;
     return `<div class="myrow" data-i="${r.i}">${head}
-      <div class="myb"><span class="muted">база ${esc(ratioText(a.base || a))}</span>${a.start_hint ? ` <span class="muted">· начинать с ${esc(a.start_hint)}</span>` : ''}</div>
-      <div class="myin"><span>моя 1:</span><input type="text" inputmode="numeric" data-w="${r.i}" value="${esc(r.w)}" placeholder="база" aria-label="своя, 1:N">
-        <span class="muted">… 1:</span><input type="text" inputmode="numeric" data-s="${r.i}" value="${esc(r.s)}" placeholder="—" aria-label="крепче, по желанию">
-        ${r.my?.note ? `<span class="muted small">заметка: ${esc(r.my.note)}</span>` : ''}</div>
+      <div class="myb"><span class="muted">${t('база {r}', { r: esc(ratioText(a.base || a)) })}</span>${a.start_hint ? ` <span class="muted">· ${t('начинать с {s}', { s: esc(a.start_hint) })}</span>` : ''}</div>
+      <div class="myin"><span>${t('моя 1:')}</span><input type="text" inputmode="numeric" data-w="${r.i}" value="${esc(r.w)}" placeholder="${esc(t('база'))}" aria-label="${esc(t('своя, 1:N'))}">
+        <span class="muted">… 1:</span><input type="text" inputmode="numeric" data-s="${r.i}" value="${esc(r.s)}" placeholder="—" aria-label="${esc(t('крепче, по желанию'))}">
+        ${r.my?.note ? `<span class="muted small">${t('заметка:')} ${esc(r.my.note)}</span>` : ''}</div>
       ${foot}</div>`;
   }
 
@@ -205,36 +207,36 @@ export function showMyRatios($view, code) {
 
   const $ed = $view.querySelector('.myedit');
   $ed.addEventListener('input', ev => {
-    const t = ev.target, i = t.dataset.w ?? t.dataset.s;
+    const el = ev.target, i = el.dataset.w ?? el.dataset.s;
     if (i == null) return;
     const r = rows[+i];
-    if (t.dataset.w != null) r.w = t.value; else r.s = t.value;
+    if (el.dataset.w != null) r.w = el.value; else r.s = el.value;
     if ((r.w.trim() || r.s.trim()) && !r.used) setUsed(r, true);       // вписал число — значит, использую
     warnRow(r);
   });
   $ed.addEventListener('change', ev => {
-    const t = ev.target;
-    if (t.id === 'my-priv') { priv = t.checked; return; }
-    if (t.dataset.u == null) return;
-    const r = rows[+t.dataset.u];
-    r.used = t.checked;
+    const el = ev.target;
+    if (el.id === 'my-priv') { priv = el.checked; return; }
+    if (el.dataset.u == null) return;
+    const r = rows[+el.dataset.u];
+    r.used = el.checked;
     if (!r.used) setNums(r, '', '');                                     // снял — пропорция уходит вместе с отметкой
     warnRow(r);
   });
   $('my-on').onclick = () => { for (const r of rows) setUsed(r, true); rows.forEach(warnRow); };
   $('my-fill').onclick = () => {
     const v = parseRow($('my-all').value, '');
-    if (!v || v.err) { $('my-err').textContent = v?.err ? 'Отмеченным: ' + v.err : 'Отмеченным: впишите число N в «1:N».'; return; }
+    if (!v || v.err) { $('my-err').textContent = v?.err ? t('Отмеченным: {e}', { e: v.err }) : t('Отмеченным: впишите число N в «1:N».'); return; }
     $('my-err').textContent = '';
     let n = 0;
     for (const r of rows) if (r.used && !r.rtu && !r.w.trim() && !r.s.trim()) { setNums(r, String(v.w), ''); warnRow(r); n++; }
-    if (!n) $('my-err').textContent = 'Отмеченных строк без числа нет — вписано ничего.';
+    if (!n) $('my-err').textContent = t('Отмеченных строк без числа нет — вписано ничего.');
   };
   $('my-clr').onclick = () => { for (const r of rows) { setUsed(r, false); setNums(r, '', ''); warnRow(r); } };
 
   $('my-save').onclick = async () => {
     const bad = rows.filter(r => r.used && vals(r)?.err);
-    if (bad.length) { $('my-err').textContent = `Не число в строках: ${bad.map(r => `${r.a.function_code} ${r.m}`).join(', ')}.`; return; }
+    if (bad.length) { $('my-err').textContent = t('Не число в строках: {r}.', { r: bad.map(r => `${r.a.function_code} ${r.m}`).join(', ') }); return; }
     const up = [], del = [];
     for (const r of rows) {
       const my = r.my;
@@ -245,7 +247,7 @@ export function showMyRatios($view, code) {
       up.push({ owner_id: ctx.uid, application_id: r.a.id, ratio_weak: w, ratio_strong: sv, note: my?.note ?? null, private: priv });
     }
     if (!up.length && !del.length) { dirty = () => false; location.hash = back; return; }
-    const $b = $('my-save'); $b.disabled = true; $b.textContent = 'Сохраняю…'; $('my-err').textContent = '';
+    const $b = $('my-save'); $b.disabled = true; $b.textContent = t('Сохраняю…'); $('my-err').textContent = '';
     try {
       if (del.length) { const { error } = await ctx.sb.from('my_ratios').delete().in('id', del); if (error) throw error; }
       if (up.length) {
@@ -253,16 +255,16 @@ export function showMyRatios($view, code) {
         if (error) throw error;
       }
     } catch (e) {
-      $b.disabled = false; $b.textContent = 'Сохранить';
+      $b.disabled = false; $b.textContent = t('Сохранить');
       const old = /private/.test(e.message || '');
-      $('my-err').textContent = old ? 'База старая: запустить 25_prices_experience.sql (SQL Editor, роль postgres).'
-        : 'Не сохранилось: ' + (e.message || e) + (del.length && up.length ? ' (часть могла записаться — откройте заново)' : '');
+      $('my-err').textContent = old ? t('База старая: запустить 25_prices_experience.sql (SQL Editor, роль postgres).')
+        : t('Не сохранилось: {e}', { e: e.message || e }) + (del.length && up.length ? t(' (часть могла записаться — откройте заново)') : '');
       return;
     }
     dirty = () => false;
     await ctx.reload();
     const n = rows.filter(r => r.used).length;
-    ctx.flash(n ? `Опыт сохранён: отмечено ${n} из ${rows.length} строк${priv ? ', только себе' : ''}.` : 'Опыт по средству убран — везде база.');
+    ctx.flash(n ? t('Опыт сохранён: отмечено {n} из {m} строк', { n, m: rows.length }) + (priv ? t(', только себе') : '') + '.' : t('Опыт по средству убран — везде база.'));
     ctx.go(back);
   };
   window.scrollTo(0, 0);
@@ -275,14 +277,14 @@ export function mountMyList(el) {
   const items = db.list.map(p => ({ p, apps: p.apps.filter(a => a.my) })).filter(x => x.apps.length);
   const sec = document.createElement('section');
   sec.className = 'mylistp';
-  sec.innerHTML = `<h2>Мой опыт</h2>${items.length ? items.map(({ p, apps }) => {
+  sec.innerHTML = `<h2>${t('Мой опыт')}</h2>${items.length ? items.map(({ p, apps }) => {
     const rows = apps.map(a => ({ a, ...place(a, db) }))
       .sort((x, y) => x.zr - y.zr || fnIdx(x.a.function_code) - fnIdx(y.a.function_code) || x.m.localeCompare(y.m, 'ru'));
     const priv = apps.some(a => a.my.private);
-    return `<div class="mypp"><div><a href="#/p/${esc(p.code)}"><b>${esc(p.name)}</b></a>${priv ? ' <span class="muted">· только себе</span>' : ''}
-      <a class="h2link" href="#/p/${esc(p.code)}/my">править</a></div>
+    return `<div class="mypp"><div><a href="#/p/${esc(p.code)}"><b>${esc(p.name)}</b></a>${priv ? ` <span class="muted">· ${t('только себе')}</span>` : ''}
+      <a class="h2link" href="#/p/${esc(p.code)}/my">${t('править')}</a></div>
       <ul>${rows.map(r => `<li><span class="code">${esc(r.a.function_code)}</span> ${esc(r.z)}: ${esc(r.m)} —
-        <b>${esc(r.a.base ? ratioText(r.a) : expText(r.a.my, r.a.is_rtu))}</b>${r.a.base ? ` <span class="muted">· база ${esc(ratioText(r.a.base))}</span>` : ''}</li>`).join('')}</ul></div>`;
-  }).join('') : '<p class="muted">Пока нет. Опыт отмечается в карточке средства: «Применение» › «мой опыт».</p>'}`;
+        <b>${esc(r.a.base ? ratioText(r.a) : expText(r.a.my, r.a.is_rtu))}</b>${r.a.base ? ` <span class="muted">· ${t('база {r}', { r: esc(ratioText(r.a.base)) })}</span>` : ''}</li>`).join('')}</ul></div>`;
+  }).join('') : `<p class="muted">${t('Пока нет. Опыт отмечается в карточке средства: «Применение» › «мой опыт».')}</p>`}`;
   el.appendChild(sec);
 }

@@ -34,12 +34,13 @@
 //       инструментом / процедурой и показ в их карточках; перенос документа «Практика WWDC» (нужен 34_practice.sql).
 // 0.45: общий заказ (group.js, #/group — «Клуб › Общий заказ»): сбор у одного, строки у всех, порог доставки,
 //       доставка поровну, письма «открыт сбор» / «получен»; в «Докупить» — «в общий заказ» (нужен 35_group_orders.sql).
+// 0.48: двуязычность, шаг 2 «База» — средства, инструменты, процедуры, «Подбор» по-английски (i18n.js).
 // 0.46: двуязычность, шаг 1 — i18n.js (t(), словарь RU→EN), язык в «Профиле» (member_settings.lang, нужен 36_lang.sql);
 //       переведены вход, шапка, «Главная», «Профиль»; остальное — по-русски до следующих шагов.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
-import { t, lang, setLang } from './i18n.js';   // 0.46
+import { t, lang, setLang, vol } from './i18n.js';   // 0.46
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
 import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, showProcPropose, showProcIntake, setProcCtx, procCanLeave } from './proc.js';
@@ -81,7 +82,7 @@ const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
 const byFn = (a, b) => idx(FN_ORDER, a) - idx(FN_ORDER, b) || String(a).localeCompare(String(b));
 const idx = (arr, v) => { const i = arr.indexOf(v); return i < 0 ? 999 : i; };
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
-const r1 = n => n === 0 ? 'без разб.' : '1:' + n;
+const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 
 function ratioText(a) {
   if (a.ratio_note) return a.ratio_note;
@@ -707,13 +708,13 @@ function showList() {
   const nWip = db.list.filter(p => p.todo.length).length;
   $view.innerHTML = `
     <div class="tools">
-      <input type="search" id="q" placeholder="Название, бренд, зона, материал" value="${esc(f.q)}" autocomplete="off">
+      <input type="search" id="q" placeholder="${esc(t('Название, бренд, зона, материал'))}" value="${esc(f.q)}" autocomplete="off">
       <div class="codes" id="codes">
         ${db.usedCodes.map(c => `<button type="button" class="code${f.codes.includes(c) ? ' on' : ''}" data-c="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)}</button>`).join('')}
-        <button type="button" class="code toggle${f.shelf ? ' on' : ''}" id="shelf">моя полка</button>
-        <button type="button" class="code toggle${f.gaps ? ' on' : ''}" data-g="wip" title="что-то ещё «в процессе»: «Применение», меры безопасности, описание, способ применения, pH или ограничения">в работе · ${nWip}</button>
+        <button type="button" class="code toggle${f.shelf ? ' on' : ''}" id="shelf">${t('моя полка')}</button>
+        <button type="button" class="code toggle${f.gaps ? ' on' : ''}" data-g="wip" title="${esc(t('что-то ещё «в процессе»: «Применение», меры безопасности, описание, способ применения, pH или ограничения'))}">${t('в работе · {n}', { n: nWip })}</button>
       </div>
-      <div class="count"><span id="n"></span><span class="links"><button type="button" class="link" id="reset">сбросить</button>${st.me.role === 'владелец' || st.me.role === 'модератор' ? '<a class="link" href="#/cat/new">новое средство</a>' : '<a class="link" href="#/cat/propose">предложить средство</a>'}</span></div>
+      <div class="count"><span id="n"></span><span class="links"><button type="button" class="link" id="reset">${t('сбросить')}</button>${st.me.role === 'владелец' || st.me.role === 'модератор' ? `<a class="link" href="#/cat/new">${t('новое средство')}</a>` : `<a class="link" href="#/cat/propose">${t('предложить средство')}</a>`}</span></div>
     </div>
     <ul class="list" id="list"></ul>`;
   const q = document.getElementById('q');
@@ -735,25 +736,25 @@ function showList() {
       f.codes.every(c => p.codes.includes(c)) &&           // все выбранные коды сразу
       (!f.shelf || p.onShelf) &&
       (!f.gaps || p.todo.length > 0));
-    document.getElementById('n').textContent = `${rows.length} из ${db.list.length}`;
+    document.getElementById('n').textContent = t('{n} из {m}', { n: rows.length, m: db.list.length });
     document.getElementById('list').innerHTML = rows.length ? rows.map(p => `
       <li><a href="#/p/${esc(p.code)}">
-        <div class="name">${esc(p.name)}${p.onShelf ? '<span class="tag mine">на полке</span>' : ''}${p.discontinued ? '<span class="tag">снято</span>' : ''}${p.archived_at ? '<span class="tag">в архиве</span>' : ''}${p.todo.length ? '<span class="tag wip">в работе</span>' : ''}</div>
-        <div class="meta">${esc([p.form === 'Концентрат' ? 'концентрат' : 'RTU', phText(p) ? 'pH ' + phText(p) : '', p.maker_ratio].filter(Boolean).join(' · '))}</div>
+        <div class="name">${esc(p.name)}${p.onShelf ? `<span class="tag mine">${t('на полке')}</span>` : ''}${p.discontinued ? `<span class="tag">${t('снято')}</span>` : ''}${p.archived_at ? `<span class="tag">${t('в архиве')}</span>` : ''}${p.todo.length ? `<span class="tag wip">${t('в работе')}</span>` : ''}</div>
+        <div class="meta">${esc([p.form === 'Концентрат' ? t('концентрат') : 'RTU', phText(p) ? 'pH ' + phText(p) : '', p.maker_ratio].filter(Boolean).join(' · '))}</div>
         <div class="codes" style="margin:0">${p.codes.map(c => `<span class="code">${esc(c)}</span>`).join('')}</div>
         ${f.gaps ? todoLine(p.todo) : ''}
-      </a></li>`).join('') : '<li class="empty">Ничего не нашлось.</li>';
+      </a></li>`).join('') : `<li class="empty">${t('Ничего не нашлось.')}</li>`;
   }
 }
 
 
 // ---------------------------------------------------------------- карточка
 function targetText(r) {
-  const t = r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : r.material ? r.material.name : '';
+  const tg = r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : r.material ? r.material.name : '';
   const bits = [];
   if (r.note) bits.push(r.note);
-  if (r.max_strength && !(r.note || '').includes('1:' + r.max_strength)) bits.push('не крепче 1:' + r.max_strength);
-  return t ? (bits.length ? `${t} — ${bits.join(', ')}` : t) : bits.join(', ');
+  if (r.max_strength && !(r.note || '').includes('1:' + r.max_strength)) bits.push(t('не крепче 1:{n}', { n: r.max_strength }));
+  return tg ? (bits.length ? `${tg} — ${bits.join(', ')}` : tg) : bits.join(', ');
 }
 
 // 0.36: откуда сведения — источник, сверка с производителем, по чьей заявке
@@ -761,17 +762,17 @@ function originHtml(p) {
   const src = p.source?.trim();
   const isUrl = /^https?:\/\/\S+$/i.test(src || '');
   const srcHtml = src ? (isUrl ? `<a href="${esc(src)}" target="_blank" rel="noopener">${esc(src.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 60))}</a>` : esc(src))
-    : `<span class="state">${esc(fieldState(p, 'source') === 'na' ? naOf('source') : 'в процессе')}</span>`;
+    : `<span class="state">${esc(fieldState(p, 'source') === 'na' ? naOf('source') : t('в процессе'))}</span>`;
   const chk = p.checked_at
-    ? `сверено с производителем ${esc(ruDate(p.checked_at))}${p.checked_by ? ' · ' + esc(p.checked_by) : ''}${p.checked_url ? ` · <a href="${esc(p.checked_url)}" target="_blank" rel="noopener">ссылка</a>` : ''}${p.changed_on && p.changed_on > p.checked_at ? ' · <b>изменено после сверки</b>' : ''}`
-    : 'с производителем не сверено';
-  const by = p.request_id ? `по заявке ${['владелец', 'модератор'].includes(st.me?.role) || p.proposed_by === st.user?.id ? `<a class="no-print" href="#/req/${p.request_id}">№ ${p.request_id}</a><span class="print-only">№ ${p.request_id}</span>` : '№ ' + p.request_id}${p.proposed_by ? ' · ' + esc(st.db.who.get(p.proposed_by) || '—') : ''}` : '';
-  return `<div class="origin"><span>Источник: ${srcHtml}</span><span>${chk}</span>${by ? `<span>${by}</span>` : ''}</div>`;
+    ? `${t('сверено с производителем {d}', { d: esc(ruDate(p.checked_at)) })}${p.checked_by ? ' · ' + esc(p.checked_by) : ''}${p.checked_url ? ` · <a href="${esc(p.checked_url)}" target="_blank" rel="noopener">${t('ссылка')}</a>` : ''}${p.changed_on && p.changed_on > p.checked_at ? ` · <b>${t('изменено после сверки')}</b>` : ''}`
+    : t('с производителем не сверено');
+  const by = p.request_id ? `${t('по заявке')} ${['владелец', 'модератор'].includes(st.me?.role) || p.proposed_by === st.user?.id ? `<a class="no-print" href="#/req/${p.request_id}">№ ${p.request_id}</a><span class="print-only">№ ${p.request_id}</span>` : '№ ' + p.request_id}${p.proposed_by ? ' · ' + esc(st.db.who.get(p.proposed_by) || '—') : ''}` : '';
+  return `<div class="origin"><span>${t('Источник:')} ${srcHtml}</span><span>${chk}</span>${by ? `<span>${by}</span>` : ''}</div>`;
 }
 
 function showCard(code) {
   const p = st.db.byCode.get(code);
-  if (!p) { $view.innerHTML = `<a class="back" href="#/cat">← Средства</a><p>Средства с кодом «${esc(code)}» нет.</p>`; return; }
+  if (!p) { $view.innerHTML = `<a class="back" href="#/cat">${t('← Средства')}</a><p>${t('Средства с кодом «{c}» нет.', { c: esc(code) })}</p>`; return; }
   const fn = st.db.fn;
   const no = p.restr.filter(r => r.kind === 'нельзя');
   const careful = p.restr.filter(r => r.kind === 'осторожно');
@@ -791,12 +792,12 @@ function showCard(code) {
       ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || byFn(a.function_code, b.function_code) || (a.strength || 1) - (b.strength || 1));
     const cls = [rows.some(a => a.start_hint) ? '' : 'no-start', rows.some(a => a.comment) ? '' : 'no-comment'].filter(Boolean).join(' ');
     return `<div class="zone">${esc(z.name)}</div>
-      <table class="apps${cls ? ' ' + cls : ''}"><thead><tr><th>Функция</th><th>Материал</th><th>Роль</th><th>Пропорция</th><th class="c-start">Начинать с</th><th class="c-comment">Комментарий</th></tr></thead><tbody>
+      <table class="apps${cls ? ' ' + cls : ''}"><thead><tr><th>${t('Функция')}</th><th>${t('Материал')}</th><th>${t('Роль')}</th><th>${t('Пропорция')}</th><th class="c-start">${t('Начинать с')}</th><th class="c-comment">${t('Комментарий')}</th></tr></thead><tbody>
       ${rows.map(a => `<tr class="role-${esc(a.role)}">
         <td><span class="code">${esc(a.function_code)}</span></td>
         <td>${esc(a.mats.join(', '))}</td>
-        <td>${esc(a.role)}${a.strength ? ' ' + strHtml(a.strength) : ''}</td>
-        <td class="r">${a.base ? `<span class="my">моя ${esc(ratioText(a))}</span><span class="base">база ${esc(ratioText(a.base))}</span>` : esc(ratioText(a))}${myMark(a) ? `<span class="xp mine">${esc(myMark(a))}</span>` : ''}${expLine(a) ? `<span class="xp no-print">${esc(expLine(a))}</span>` : ''}${a.start_hint ? `<span class="sub">начинать с ${esc(a.start_hint)}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
+        <td>${esc(t(a.role))}${a.strength ? ' ' + strHtml(a.strength) : ''}</td>
+        <td class="r">${a.base ? `<span class="my">${t('моя {r}', { r: esc(ratioText(a)) })}</span><span class="base">${t('база {r}', { r: esc(ratioText(a.base)) })}</span>` : esc(ratioText(a))}${myMark(a) ? `<span class="xp mine">${esc(myMark(a))}</span>` : ''}${expLine(a) ? `<span class="xp no-print">${esc(expLine(a))}</span>` : ''}${a.start_hint ? `<span class="sub">${t('начинать с {s}', { s: esc(a.start_hint) })}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
         <td class="c-start">${esc(a.start_hint || '')}</td>
         <td class="c-comment">${esc(a.comment || '')}</td></tr>`).join('')}
       </tbody></table>`;
@@ -804,42 +805,42 @@ function showCard(code) {
 
   // 0.27: поля с тремя состояниями — текст / «в процессе» / «не применимо» (gaps.js); видят все, и на бумаге
   const todo = productTodo(p);
-  const stateText = k => fieldState(p, k) === 'na' ? naOf(k) : 'в процессе';
+  const stateText = k => fieldState(p, k) === 'na' ? naOf(k) : t('в процессе');
   const facts = [
-    ['Форма', p.form],
-    ['Пропорция производителя', p.maker_ratio || (isRtu(p) ? '' : stateText('maker_ratio')), !p.maker_ratio],   // у RTU пустая — не показываем
+    [t('Форма'), t(p.form)],
+    [t('Пропорция производителя'), p.maker_ratio || (isRtu(p) ? '' : stateText('maker_ratio')), !p.maker_ratio],   // у RTU пустая — не показываем
     ['pH', phText(p) || stateText('ph'), !phText(p)],
-    ['Код', p.code],
+    [t('Код'), p.code],
   ].filter(([, v]) => v);
-  const textSec = (k, t) => p[k]?.trim() ? `<h2>${t}</h2><div class="text">${esc(p[k])}</div>`
-    : `<h2>${t}</h2><div class="text state">${esc(stateText(k))}</div>`;
+  const textSec = (k, h) => p[k]?.trim() ? `<h2>${t(h)}</h2><div class="text">${esc(p[k])}</div>`
+    : `<h2>${t(h)}</h2><div class="text state">${esc(stateText(k))}</div>`;
 
   const groupHtml = p.group.length
-    ? `<div class="muted" style="margin-top:10px">Есть у: ${p.group.map(s => esc(s.who + (s.volume ? ` (${s.volume})` : ''))).join(', ')}</div>` : '';
+    ? `<div class="muted" style="margin-top:10px">${t('Есть у:')} ${p.group.map(s => esc(s.who + (s.volume ? ` (${vol(s.volume)})` : ''))).join(', ')}</div>` : '';
 
 
   const msg = prodFlash();
   const canEdit = ['владелец', 'модератор'].includes(st.me?.role) && !p.archived_at;
   $view.innerHTML = `
-    <a class="back" href="#/cat">← Средства</a>
+    <a class="back" href="#/cat">${t('← Средства')}</a>
     ${msg ? `<div class="flash no-print">${msg}</div>` : ''}
     <article class="card">
-      <div>${p.discontinued ? '<span class="badge">снято с производства</span>' : ''}${p.archived_at ? '<span class="badge">в архиве</span>' : ''}${todo.length && !p.archived_at ? '<span class="badge">в работе</span>' : ''}</div>
+      <div>${p.discontinued ? `<span class="badge">${t('снято с производства')}</span>` : ''}${p.archived_at ? `<span class="badge">${t('в архиве')}</span>` : ''}${todo.length && !p.archived_at ? `<span class="badge">${t('в работе')}</span>` : ''}</div>
       <h1>${esc(p.name)}</h1>
       ${p.maker ? `<p class="maker">${esc(p.maker)}</p>` : ''}
       <div class="fn">${p.codes.map(c => `<span class="code">${esc(c)}</span><span>${esc(fn.get(c)?.name || '')}</span>`).join('')}</div>
       <dl class="facts">${facts.map(([k, v, st]) => `<dt>${esc(k)}</dt><dd${st ? ' class="state"' : ''}>${esc(v)}</dd>`).join('')}</dl>
-      ${no.length ? `<div class="no"><b>Не на:</b> ${no.map(r => esc(targetText(r))).join('; ')}</div>` : ''}
-      ${careful.map(r => `<div class="careful">Осторожно: ${esc(targetText(r))}</div>`).join('')}
-      ${p.restr.length ? '' : `<div class="rstate">Ограничения: <span class="state">${esc(stateText('restrictions'))}</span></div>`}
+      ${no.length ? `<div class="no"><b>${t('Не на:')}</b> ${no.map(r => esc(targetText(r))).join('; ')}</div>` : ''}
+      ${careful.map(r => `<div class="careful">${t('Осторожно:')} ${esc(targetText(r))}</div>`).join('')}
+      ${p.restr.length ? '' : `<div class="rstate">${t('Ограничения:')} <span class="state">${esc(stateText('restrictions'))}</span></div>`}
       ${p.note ? `<p class="text">${esc(p.note)}</p>` : ''}
       ${todo.length && !p.archived_at ? todoHtml(todo, { links: canEdit, why: p.apps.length ? '' : '«Подбор», стена и чек-лист наряда покажут средство, когда будет внесено «Применение».' }) : ''}
-      <div class="actions no-print"><button class="btn ghost" onclick="window.print()">Печать A4</button>${cardActions(p)}</div>
+      <div class="actions no-print"><button class="btn ghost" onclick="window.print()">${t('Печать A4')}</button>${cardActions(p)}</div>
       <div class="err no-print" id="p-err" style="margin-top:4px"></div>
 
-      ${p.apps.length ? `<h2>Применение <a class="h2link no-print" href="#/p/${esc(p.code)}/my">мой опыт</a>${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">править базу</a>` : ''}</h2>${zoneHtml}`
-        : `<h2>Применение${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">добавить</a>` : ''}</h2><div class="text state">в процессе</div>`}
-      ${p.procs?.length ? `<h2>Процедуры</h2><ul class="eq">${p.procs.map(x =>
+      ${p.apps.length ? `<h2>${t('Применение')} <a class="h2link no-print" href="#/p/${esc(p.code)}/my">${t('мой опыт')}</a>${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">${t('править базу')}</a>` : ''}</h2>${zoneHtml}`
+        : `<h2>${t('Применение')}${canEdit ? ` <a class="h2link no-print" href="#/p/${esc(p.code)}/apps">${t('добавить')}</a>` : ''}</h2><div class="text state">${t('в процессе')}</div>`}
+      ${p.procs?.length ? `<h2>${t('Процедуры')}</h2><ul class="eq">${p.procs.map(x =>
         `<li><a href="#/proc/${esc(x.code)}">${esc(x.code)}</a> ${esc(x.name)}${x.status === 'TBA' ? ' <span class="muted">· TBA</span>' : ''}</li>`).join('')}</ul>` : ''}
       <div class="no-print" id="practbox"></div>
       ${textSec('description', 'Описание')}
@@ -848,11 +849,11 @@ function showCard(code) {
       ${originHtml(p)}
 
       <div class="no-print">
-        <h2>Где купить <a class="h2link" href="#/kb/prices">все цены</a></h2><div id="pricebox"></div>
-        <h2>Моя полка <a class="h2link" href="#/shelf">вся полка</a></h2><div id="shelfbox"></div>${groupHtml}
-        <h2>Отзывы</h2><div id="revbox"></div>
+        <h2>${t('Где купить')} <a class="h2link" href="#/kb/prices">${t('все цены')}</a></h2><div id="pricebox"></div>
+        <h2>${t('Моя полка')} <a class="h2link" href="#/shelf">${t('вся полка')}</a></h2><div id="shelfbox"></div>${groupHtml}
+        <h2>${t('Отзывы')}</h2><div id="revbox"></div>
       </div>
-      <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? 'ред. ' + ruDate(p.changed_on) : 'напечатано ' + ruDate(new Date())}</div>
+      <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? t('ред. {d}', { d: ruDate(p.changed_on) }) : t('напечатано {d}', { d: ruDate(new Date()) })}</div>
     </article>`;
   window.wwdcPrintName = wwdcPrintFile(p.code, p.changed_on);       // WWDC_<ред.>_koch-green-star
   mountShelfEditor(document.getElementById('shelfbox'), p);
