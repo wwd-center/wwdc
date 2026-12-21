@@ -7,7 +7,7 @@
 // лестницы (0.21 — по остроте строк «Применения»), «нельзя». Режим наряда — jobs.print_mode (выбор на странице печати сохраняется в наряд),
 // пусто — личный по умолчанию member_settings.print_mode.
 import { LEVEL_NAME, wkend, label } from './sched.js';
-import { t } from './i18n.js';   // 0.47
+import { t, rm, rs, rw, ri } from './i18n.js';   // 0.47; 0.51 — справочники
 import { makeTools } from './jobtools.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -117,7 +117,7 @@ export async function showJobPrint($view, id) {
     const lb = label(i);
     const ic = i.mandatory === 'по необходимости' && i.schedule_item_id ? codesOf.get(i.schedule_item_id) || [] : [];
     const meta = [
-      only.has(i.schedule_item_id) ? `<span class="pon">${t('только {m}', { m: esc(only.get(i.schedule_item_id)) })}</span>` : '',
+      only.has(i.schedule_item_id) ? `<span class="pon">${t('только {m}', { m: esc(rm(only.get(i.schedule_item_id))) })}</span>` : '',
       i.functions ? i.functions.split(', ').map(f => `<span class="pc">${esc(f)}</span>`).join(' ') : '',
       ic.length ? `<span class="pic">← ${ic.map(esc).join(', ')}</span>` : '',
       i.carried_from_id ? `<span class="ptl">· ${t('с')} ${from.has(i.carried_from_id) ? dm(from.get(i.carried_from_id)) : '?'}</span>` : '',
@@ -159,15 +159,15 @@ export async function showJobPrint($view, id) {
         <div class="jp-h"><span>WWDC · ${t('Наряд')}</span><span>${head}</span></div>
         <div class="jp-sub">Weekend Warrior Data Center</div>
         <div class="jp-facts">
-          <div>${esc(lvl)} · ${t('выходные {w}', { w: esc(wkend({ from: weekOf(j.date) })) })}${wr.data ? ' · ' + t('мойка кузова: {m}', { m: esc(wr.data.name) }) : ''}</div>
+          <div>${esc(lvl)} · ${t('выходные {w}', { w: esc(wkend({ from: weekOf(j.date) })) })}${wr.data ? ' · ' + t('мойка кузова: {m}', { m: esc(rw(wr.data.name)) }) : ''}</div>
           ${j.note ? `<div class="jp-note">${esc(j.note)}</div>` : ''}
         </div>
         <div class="jp-leg">${MARK['обязательно']} ${t('обязательно')} ${nM} · ${MARK['по необходимости']} ${t('по необходимости')} ${items.length - nM} ${t('(← коды с листа осмотра)')}
           · ${t('отметки: ✓ сделано · — не нужно · → перенос · ✗ не сделано')}
           <span class="jp-legt"><br>${t('Средства — с полки на {d}; пропорции от слабой к крепкой; › — дальше сильнее; «крайний случай» — сначала всё, что выше; (доп.) — допустимый, не основной.', { d: today() })}</span></div>
-        ${[...stages].map(([st, list]) => `<div class="jp-st">${esc(st)}</div>
+        ${[...stages].map(([st, list]) => `<div class="jp-st">${esc(rs(st))}</div>
           <table class="jp-t"><tbody>${list.map(row).join('')}</tbody></table>`).join('')}
-        ${used.length ? `<div class="jp-codes"><b>${t('Коды:')}</b> ${used.map(k => `${esc(k)} — ${esc(I.get(k) || '')}`).join(' · ')}</div>` : ''}
+        ${used.length ? `<div class="jp-codes"><b>${t('Коды:')}</b> ${used.map(k => `${esc(k)} — ${esc(ri(k, I.get(k) || ''))}`).join(' · ')}</div>` : ''}
         <div class="jp-lines"><div class="jp-lt">${t('Заметки')}</div>${'<div class="ln"></div>'.repeat(5)}</div>
         <div class="jp-foot">${foot}</div>
       </section>

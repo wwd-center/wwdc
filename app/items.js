@@ -16,7 +16,7 @@
 import { schedReset, label as itemLabel } from './sched.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
-import { t, pl } from './i18n.js';   // 0.47
+import { t, pl, rz, rp, ra, rm, rs, rw, rf, ri } from './i18n.js';   // 0.47; 0.51 — справочники
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -104,14 +104,14 @@ export function showItems($view, kindKey = '') {
     function draw() {
       const words = norm(q).split(/\s+/).filter(Boolean);
       const rows = d.items.filter(i => i.kind === kind[1] &&
-        words.every(w => norm([i.code, i.zone, i.part, i.action, i.only, i.note, ...i.fns].join(' ')).includes(w)));
+        words.every(w => norm([i.code, i.zone, i.part, i.action, i.only, i.note, ...i.fns, rz(i.zone), rp(i.part), ra(i.action), rm(i.only)].join(' ')).includes(w)));
       const stages = new Map();
       for (const i of rows) { if (!stages.has(i.stage)) stages.set(i.stage, []); stages.get(i.stage).push(i); }
       document.getElementById('il').innerHTML = stages.size ? [...stages].map(([st, list]) => `
-        <div class="stage">${esc(st)}</div>
+        <div class="stage">${esc(rs(st))}</div>
         <ul class="list ilist">${list.map(i => `<li><a href="#/items/${esc(i.code)}">
           <div class="name"><span class="pcode">${esc(i.code)}</span>${labelHtml(i)}</div>
-          <div class="meta">${levelsText(i)}${i.fns.length ? ' · ' + i.fns.map(f => `<span class="code">${esc(f)}</span>`).join(' ') : ''}${i.only ? ` · ${t('только {m}', { m: esc(i.only) })}` : ''}${i.note ? ` · ${esc(i.note)}` : ''}</div>
+          <div class="meta">${levelsText(i)}${i.fns.length ? ' · ' + i.fns.map(f => `<span class="code">${esc(f)}</span>`).join(' ') : ''}${i.only ? ` · ${t('только {m}', { m: esc(rm(i.only)) })}` : ''}${i.note ? ` · ${esc(i.note)}` : ''}</div>
         </a></li>`).join('')}</ul>`).join('') : `<p class="empty">${t('Ничего не нашлось.')}</p>`;
     }
   }, true);
@@ -198,13 +198,13 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
           <div${propose ? ' hidden' : ''}><label for="i-after">${t('Место в этапе')}</label><select id="i-after" class="full"></select></div>
         </div>
         <div class="two">
-          <div><label for="i-zone">${t('Зона')}</label><select id="i-zone" class="full"><option value="">${t('— без зоны')}</option>${d.zones.map(z => `<option value="${z.id}"${z.id === f.zone_id ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}</select></div>
+          <div><label for="i-zone">${t('Зона')}</label><select id="i-zone" class="full"><option value="">${t('— без зоны')}</option>${d.zones.map(z => `<option value="${z.id}"${z.id === f.zone_id ? ' selected' : ''}>${esc(rz(z.name))}</option>`).join('')}</select></div>
           <div><label for="i-part">${t('Деталь')}</label><select id="i-part" class="full"></select></div>
         </div>
         <div class="two">
           <div><label for="i-act">${t('Действие')}</label><input type="text" id="i-act" list="i-acts" value="${esc(f.action)}" placeholder="${t('очистить')}"${propose ? '' : ' required'}>
             <datalist id="i-acts">${d.actions.map(a => `<option value="${esc(a)}">`).join('')}</datalist></div>
-          <div><label for="i-only">${t('Только материал')}</label><select id="i-only" class="full"><option value="">${t('— любой')}</option>${d.mats.map(m => `<option value="${m.id}"${m.id === f.only_material_id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
+          <div><label for="i-only">${t('Только материал')}</label><select id="i-only" class="full"><option value="">${t('— любой')}</option>${d.mats.map(m => `<option value="${m.id}"${m.id === f.only_material_id ? ' selected' : ''}>${esc(rm(m.name))}</option>`).join('')}</select></div>
         </div>
         <div class="hint">${t('Нового действия нет в списке — заведётся при сохранении. Деталей — только из справочника.')}</div>
 
@@ -213,14 +213,14 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
         <div class="hint" id="i-lvh"></div>
 
         <h2>${t('Функции')}</h2>
-        <div class="codes" id="i-fns">${d.funcs.map(x => `<button type="button" class="code${f.fns.includes(x.code) ? ' on' : ''}" data-f="${esc(x.code)}" title="${esc(x.name)}">${esc(x.code)}</button>`).join('')}</div>
+        <div class="codes" id="i-fns">${d.funcs.map(x => `<button type="button" class="code${f.fns.includes(x.code) ? ' on' : ''}" data-f="${esc(x.code)}" title="${esc(rf(x.code, x.name))}">${esc(x.code)}</button>`).join('')}</div>
 
         <h2>${t('Способы мойки')}</h2>
-        <div class="covmats" id="i-wm">${d.wm.map(w => `<label class="check"><input type="checkbox" data-w="${w.id}"${f.methods.includes(w.id) ? ' checked' : ''}> ${esc(w.name)}</label>`).join('')}</div>
+        <div class="covmats" id="i-wm">${d.wm.map(w => `<label class="check"><input type="checkbox" data-w="${w.id}"${f.methods.includes(w.id) ? ' checked' : ''}> ${esc(rw(w.name))}</label>`).join('')}</div>
         <div class="hint">${t('Для пунктов мойки кузова — какими способами можно. Остальным не нужно.')}</div>
 
         <h2>${t('Коды листа осмотра')}</h2>
-        <div class="covmats" id="i-ic">${d.insp.map(c => `<label class="check" title="${esc(c.meaning)}"><input type="checkbox" data-c="${esc(c.code)}"${f.codes.includes(c.code) ? ' checked' : ''}> ${esc(c.code)} <span class="muted">${esc(c.meaning)}</span></label>`).join('')}</div>
+        <div class="covmats" id="i-ic">${d.insp.map(c => `<label class="check" title="${esc(ri(c.code, c.meaning))}"><input type="checkbox" data-c="${esc(c.code)}"${f.codes.includes(c.code) ? ' checked' : ''}> ${esc(c.code)} <span class="muted">${esc(ri(c.code, c.meaning))}</span></label>`).join('')}</div>
         <div class="hint">${t('Отметка в листе осмотра, при которой этот пункт нужен.')}</div>
 
         <label for="i-note">${t('Примечание')}</label>
@@ -255,7 +255,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       const ss = stagesOf(f.kind);
       if (f.stage && !ss.includes(f.stage.trim())) f.newStage = true;
       $('i-stagesel').innerHTML = (f.stage || f.newStage ? '' : `<option value="" selected>${t('— выбрать')}</option>`)
-        + ss.map(x => `<option value="${esc(x)}"${!f.newStage && x === f.stage ? ' selected' : ''}>${esc(x)}</option>`).join('')
+        + ss.map(x => `<option value="${esc(x)}"${!f.newStage && x === f.stage ? ' selected' : ''}>${esc(rs(x))}</option>`).join('')
         + `<option value="\u0000new"${f.newStage ? ' selected' : ''}>${t('+ новый этап…')}</option>`;
       $('i-stage').hidden = !f.newStage;
       drawPlace();
@@ -274,13 +274,13 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
     function drawParts() {
       const ps = d.parts.filter(p => String(p.zone_id) === String(f.zone_id));
       if (f.part_id && !ps.some(p => p.id === +f.part_id)) f.part_id = '';
-      $('i-part').innerHTML = `<option value="">${t('— вся зона / без детали')}</option>` + ps.map(p => `<option value="${p.id}"${p.id === +f.part_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+      $('i-part').innerHTML = `<option value="">${t('— вся зона / без детали')}</option>` + ps.map(p => `<option value="${p.id}"${p.id === +f.part_id ? ' selected' : ''}>${esc(rp(p.name))}</option>`).join('');
       $('i-part').disabled = !f.zone_id;
     }
     function drawPrev() {
       const z = d.zones.find(x => x.id === +f.zone_id)?.name || '', p = d.parts.find(x => x.id === +f.part_id)?.name || '';
       const lb = itemLabel({ zone: z, part: p, action: f.action.trim() || '…' });
-      $('i-prev').innerHTML = `${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}${f.only_material_id ? ` <span class="tag">${t('только {m}', { m: esc(d.mats.find(m => m.id === +f.only_material_id)?.name) })}</span>` : ''}`;
+      $('i-prev').innerHTML = `${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}${f.only_material_id ? ` <span class="tag">${t('только {m}', { m: esc(rm(d.mats.find(m => m.id === +f.only_material_id)?.name)) })}</span>` : ''}`;
     }
     const seg = key => `<span class="seg" data-k="${key}">${LV3.map(([v, lt]) => {
       const off = key === 'o' && v && f.m && v >= f.m;

@@ -11,7 +11,7 @@
 // Чистые функции: данные приходят готовыми (каталог из app.js + справочники из jobprint.js).
 
 import { strOf } from './strength.js';
-import { t } from './i18n.js';   // 0.47
+import { t, rm } from './i18n.js';   // 0.47; 0.51 — материалы по-английски
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 export const UPHOLSTERY = ['кожа', 'ткань', 'алькантара'];   // отсеиваются по машине, как в AppSheet («Материалы салона»)
@@ -83,8 +83,8 @@ export function makeTools(ref) {
       const no = prods.filter(p => onShelf(p) && p.codes?.some(c => fns.includes(c)) &&
         p.restr.some(r => r.kind === 'нельзя' && (r.material?.id === mid || (surf && r.surface?.id === surf.id))))
         .map(p => shortName(p.name)).sort((a, b) => a.localeCompare(b, 'ru'));
-      if (!fparts.length && !no.length) { out.push({ mat: mname, text: t('средств в базе нет') }); continue; }
-      out.push({ mat: mname, text: fparts.join('; '), no });
+      if (!fparts.length && !no.length) { out.push({ mat: rm(mname), text: t('средств в базе нет') }); continue; }
+      out.push({ mat: rm(mname), text: fparts.join('; '), no });
     }
     // одинаковые строки разных материалов — одной: «пластик, винил — …»
     const merged = [];

@@ -1,6 +1,6 @@
 // WWDC · стена (wall.js): правила сборки листов из базы. Чистая функция — без DOM и без Supabase.
 // На входе — связанный каталог (как loadCatalog в app.js), на выходе — листы с текстом.
-import { t } from './i18n.js';   // 0.47
+import { t, rz, rm, rsurf } from './i18n.js';   // 0.47; 0.51 — справочники
 
 export const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 
@@ -61,7 +61,7 @@ function linesOf(p, zoneOrder) {
     const task = TASK[a.function_code] && t(TASK[a.function_code]);
     const key = task || z;
     if (!groups.has(key)) groups.set(key, {
-      label: task || (z === 'Инвентарь' ? '' : z.toLowerCase()), byMat: z === 'Инвентарь',
+      label: task || (z === 'Инвентарь' ? '' : rz(z).toLowerCase()), byMat: z === 'Инвентарь',
       order: task ? idx(FN_ORDER, a.function_code) : 100 + idx(zoneOrder, z), mats: new Map() });
     const g = groups.get(key);
     const m = a.surface?.material?.name || '';
@@ -84,7 +84,7 @@ function linesOf(p, zoneOrder) {
       const nums = M.w == null ? null : ratioOf({ ratio_weak: M.w, ratio_strong: M.s });
       const r = [...M.notes, nums, M.rtu && !nums && !M.notes.length ? t('без разбавления') : null].filter(Boolean).join('; ');
       if (!byRatio.has(r)) byRatio.set(r, []);
-      if (m) byRatio.get(r).push(m);
+      if (m) byRatio.get(r).push(rm(m));
     }
     const split = byRatio.size > 1 || g.byMat;
     let i = 0;
@@ -103,7 +103,7 @@ function linesOf(p, zoneOrder) {
     .map(x => ({ label: cap(x.labels.join(', ')), ratio: x.ratio }));
 }
 
-const targetOf = r => r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : (r.material?.name || '');
+const targetOf = r => r.surface ? rsurf(r.surface.zone?.name, r.surface.material?.name) : rm(r.material?.name || '');
 
 export function buildWall(db, opts = {}) {
   const shelfOnly = opts.shelfOnly ?? true;

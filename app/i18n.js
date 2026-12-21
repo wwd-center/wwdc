@@ -1807,3 +1807,37 @@ export function pl(n, ru, en) {
 
 // 0.47: объём на экране — «500 мл» → «500 ml» в английском режиме (в базе остаётся как есть)
 export const vol = s => cur === 'en' ? String(s ?? '').replace(/(\d)\s*мл(?![а-яё])/gi, '$1 ml').replace(/(\d)\s*л(?![а-яё])/gi, '$1 l').replace(/(\d)\s*шт\.?(?![а-яё])/gi, '$1 pcs').replace(/(\d)\s*кг(?![а-яё])/gi, '$1 kg').replace(/(\d)\s*г(?![а-яё])/gi, '$1 g') : s;
+
+// 0.51 (шаг 3): справочники базы — английское название в самой базе (37_ref_en.sql: name_en у функций, зон,
+// материалов, деталей, действий, способов мойки; meaning_en, grp_en у кодов осмотра; таблица stages — этапы).
+// Карта «русское → английское» грузится один раз после входа (loadRef); ключ — русское название (код — у функций
+// и кодов осмотра), потому что снимки нарядов хранят текст, а не id. В русском режиме и без перевода — русское.
+// Логика (сравнения, сортировка, «Салон») по-прежнему на русских названиях — переводится только вывод на экран.
+const REF = {};
+export async function loadRef(sb) {
+  const get = async (table, cols) => {
+    try { const { data, error } = await sb.from(table).select(cols); return error ? [] : data || []; } catch { return []; }
+  };
+  const [fn, zn, mt, pt, ac, wm, ic, sg] = await Promise.all([
+    get('functions', 'code, name_en'), get('zones', 'name, name_en'), get('materials', 'name, name_en'),
+    get('parts', 'name, name_en'), get('actions', 'name, name_en'), get('wash_methods', 'name, name_en'),
+    get('inspection_codes', 'code, grp, meaning_en, grp_en'), get('stages', 'name, name_en')]);
+  const put = (k, rows, a, b) => { REF[k] = new Map(rows.filter(r => r[b]).map(r => [r[a], r[b]])); };
+  put('fn', fn, 'code', 'name_en'); put('zone', zn, 'name', 'name_en'); put('mat', mt, 'name', 'name_en');
+  put('part', pt, 'name', 'name_en'); put('act', ac, 'name', 'name_en'); put('wash', wm, 'name', 'name_en');
+  put('code', ic, 'code', 'meaning_en'); put('grp', ic, 'grp', 'grp_en'); put('stage', sg, 'name', 'name_en');
+}
+const ref = (k, key, s) => cur === 'en' && key != null ? (REF[k]?.get(key) ?? s) : s;
+export const rz = s => ref('zone', s, s);            // зона
+export const rm = s => ref('mat', s, s);             // материал
+export const rp = s => ref('part', s, s);            // деталь
+export const ra = s => ref('act', s, s);             // действие
+export const rs = s => ref('stage', s, s);           // этап
+export const rw = s => ref('wash', s, s);            // способ мойки
+export const rg = s => ref('grp', s, s);             // группа кодов осмотра
+export const rf = (code, name) => ref('fn', code, name);       // название функции по коду
+export const ri = (code, meaning) => ref('code', code, meaning); // значение кода осмотра
+// «Салон: кожа» → «Interior: leather»
+export const rsurf = (z, m) => `${rz(z)}: ${rm(m)}`;
+// английские названия справочника — для поиска (в любом режиме: ищется и по-русски, и по-английски)
+export const refAlt = s => [REF.zone?.get(s), REF.mat?.get(s)].filter(Boolean);

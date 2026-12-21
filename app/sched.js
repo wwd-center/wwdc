@@ -11,7 +11,7 @@
 // 0.10.1: неделя цикла — по выходным (пт, сб, вс; решено 18.12): неделя вт–пн, отсчёт с пятницы по понедельник
 // относится к одним выходным, следующая неделя — следующие выходные, как бы ни сдвинулся день.
 // 0.11: «Общий перечень» (items.js) — правка общих пунктов владельцем и модераторами; ссылка внизу регламента.
-import { t } from './i18n.js';   // 0.47
+import { t, rz, rp, ra, rs, rm, rw, ri } from './i18n.js';   // 0.47; 0.51 — справочники
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -108,8 +108,9 @@ const MARK = { get 'о'() { return `<i class="mk-m" title="${t('обязател
 // подпись пункта: «Колёса · диски — очистить»; зону не повторять («кузов», «весь салон», «проёмы»)
 export function label(i) {
   const z = norm(i.zone), p = norm(i.part);
-  const zone = !i.zone || !i.part || p.includes(z) || z.includes(p) ? '' : i.zone + ' · ';
-  return { zone, text: (i.part || i.zone) + ' — ' + i.action };
+  // 0.51: решение «повторять ли зону» — по-русски, вывод — на языке экрана
+  const zone = !i.zone || !i.part || p.includes(z) || z.includes(p) ? '' : rz(i.zone) + ' · ';
+  return { zone, text: (i.part ? rp(i.part) : rz(i.zone)) + ' — ' + ra(i.action) };
 }
 
 // ---------------------------------------------------------------- страница
@@ -189,7 +190,7 @@ function render($view, carId, kindKey, data) {
     ${isReg ? cycleHtml(car, cyc, data.cycle) : ''}
     <div class="legend">${MARK['о']} ${t('обязательно')} · ${MARK['н']} ${t('по необходимости')}${isReg ? ' · ' + t('уровни накопительные: месяц включает 2 недели и неделю') : ''}</div>
     ${stages.size ? [...stages].map(([st, list]) => `
-      <div class="stage">${esc(st)}</div>
+      <div class="stage">${esc(rs(st))}</div>
       <table class="sched${isReg && !L ? '' : ' one'}">
         ${isReg && !L ? `<thead><tr><th>${t('Пункт')}</th>${[1, 2, 3].map(l => `<th class="lv${l === nowLv ? ' now' : ''}">${t(['Нед', '2 нед', 'Мес'][l - 1])}</th>`).join('')}</tr></thead>` : ''}
         <tbody>${list.map(r => rowHtml(r, isReg, L, nowLv)).join('')}</tbody>
@@ -231,13 +232,13 @@ function rowHtml(r, isReg, L, nowLv) {
   const i = r.i, lb = label(i);
   const meta = [
     i.fns.length ? i.fns.map(f => `<span class="code">${esc(f)}</span>`).join('') : '',
-    i.only ? `<span class="tag">${t('только {m}', { m: esc(i.only) })}</span>` : '',
-    i.codes.length ? `<span class="icodes" title="${esc(i.codes.map(c => c.code + ' — ' + c.meaning).join('; '))}">← ${i.codes.map(c => esc(c.code)).join(', ')}</span>` : '',
+    i.only ? `<span class="tag">${t('только {m}', { m: esc(rm(i.only)) })}</span>` : '',
+    i.codes.length ? `<span class="icodes" title="${esc(i.codes.map(c => c.code + ' — ' + ri(c.code, c.meaning)).join('; '))}">← ${i.codes.map(c => esc(c.code)).join(', ')}</span>` : '',
     !r.enabled ? `<span class="tag">${t('выключен у меня')}</span>` : '',
     r.own ? `<span class="tag mine">${t('не как в эталоне')}</span>` : '',
   ].filter(Boolean).join(' ');
   const sub = [
-    i.methods.length ? t('способ: {m}', { m: i.methods.join(', ') }) : '',
+    i.methods.length ? t('способ: {m}', { m: i.methods.map(rw).join(', ') }) : '',
     i.note || '',
   ].filter(Boolean).map(esc).join(' · ');
   const cell = `<td class="it">
@@ -352,7 +353,7 @@ export async function showSchedEdit($view, carId, kindKey = '') {
     const empty = x.reg && f.in && !f.m && !f.o;
     const tags = [
       i.fns.map(c => `<span class="code">${esc(c)}</span>`).join(''),
-      i.only ? `<span class="tag">${t('только {m}', { m: esc(i.only) })}</span>` : '',
+      i.only ? `<span class="tag">${t('только {m}', { m: esc(rm(i.only)) })}</span>` : '',
       x.isNew ? `<span class="tag mine">${t('новое')}</span>` : '',
       diff ? `<span class="tag mine">${t('не как в эталоне')}</span>` : '',
     ].filter(Boolean).join(' ');
@@ -379,7 +380,7 @@ export async function showSchedEdit($view, carId, kindKey = '') {
     const list = items.filter(vis).sort((a, b) => a.i.stage.localeCompare(b.i.stage, 'ru', { numeric: true }) || a.i.sort - b.i.sort || a.i.code.localeCompare(b.i.code));
     const stages = new Map();
     for (const x of list) { if (!stages.has(x.i.stage)) stages.set(x.i.stage, []); stages.get(x.i.stage).push(x); }
-    $('se-list').innerHTML = stages.size ? [...stages].map(([st, xs]) => `<div class="stage">${esc(st)}</div>${xs.map(rowHtml).join('')}`).join('')
+    $('se-list').innerHTML = stages.size ? [...stages].map(([st, xs]) => `<div class="stage">${esc(rs(st))}</div>${xs.map(rowHtml).join('')}`).join('')
       : `<p class="empty">${t('Здесь пусто.')}</p>`;
     const n = changed().length;
     $('se-n').textContent = n ? t('изменено пунктов: {n}', { n }) : '';

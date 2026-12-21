@@ -10,7 +10,7 @@
 // будет с нарядами (в AppSheet — бот «Обнуление цикла»); пока — руками.
 // 0.13: внизу карточки — «Новый наряд» (#/jobs/new/<id машины>).
 import { cycleNow, LEVEL_NAME, wkend } from './sched.js';
-import { t } from './i18n.js';   // 0.47
+import { t, rm } from './i18n.js';   // 0.47; 0.51 — материалы по-английски
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d + (String(d).length === 10 ? 'T00:00:00' : '')).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -93,7 +93,7 @@ export function showCarList($view) {
       <ul class="list">${list.map(c => `
         <li><a href="#/cars/${c.id}">
           <div class="name"><span class="pcode">${esc(c.code)}</span>${esc(c.name)}</div>
-          <div class="meta">${esc([t(c.body_type), t(LEVELS[c.min_level]), c.mats.map(m => m.name).join(', '), t('график: {s}', { s: startText(c) })].filter(Boolean).join(' · '))}</div>
+          <div class="meta">${esc([t(c.body_type), t(LEVELS[c.min_level]), c.mats.map(m => rm(m.name)).join(', '), t('график: {s}', { s: startText(c) })].filter(Boolean).join(' · '))}</div>
         </a></li>`).join('')}</ul>
       ${list.length ? '' : `<p class="muted">${t('Машина нужна для регламента и нарядов: у каждой свой тип кузова (лист осмотра), материалы салона (подбор средств) и начало графика.')}</p>
         <a class="btn" href="#/cars/new">${t('Добавить машину')}</a>`}
@@ -111,7 +111,7 @@ export function showCarCard($view, id, keepScroll) {
       [t('Код'), c.code],
       [t('Тип кузова'), t(c.body_type) + (bt?.[1] ? ` · ${t(bt[1])}` : '')],
       [t('Мин. уровень'), t(LEVELS[c.min_level])],
-      c.body_type === 'мотоцикл' ? null : [t('Материалы салона'), c.mats.length ? c.mats.map(m => m.name).join(', ') : '—'],
+      c.body_type === 'мотоцикл' ? null : [t('Материалы салона'), c.mats.length ? c.mats.map(m => rm(m.name)).join(', ') : '—'],
       [t('В гараже с'), c.in_garage_since ? ruDate(c.in_garage_since) : '—'],
     ].filter(Boolean);
     $view.innerHTML = `
@@ -284,7 +284,7 @@ export function showCarEdit($view, id) {
     const first = allMats.filter(m => FIRST_MATS.includes(m.name));
     const more = allMats.filter(m => !FIRST_MATS.includes(m.name));
     const strayMats = (c?.mats || []).filter(m => !known.has(m.id));   // материал уже не в «Салоне» — оставить видимым
-    const box = m => `<label class="check"><input type="checkbox" data-m="${m.id}"${f.mats.includes(m.id) ? ' checked' : ''}> ${esc(m.name)}</label>`;
+    const box = m => `<label class="check"><input type="checkbox" data-m="${m.id}"${f.mats.includes(m.id) ? ' checked' : ''}> ${esc(rm(m.name))}</label>`;
 
     $view.innerHTML = `
       <a class="back" href="${back}">← ${isNew ? t('Машины') : esc(c.code) + ' ' + esc(c.name)}</a>

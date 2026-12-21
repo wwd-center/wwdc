@@ -23,7 +23,7 @@
 import { NA_FIELDS, fieldState, naOf, isRtu } from './gaps.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
-import { t } from './i18n.js';   // 0.48
+import { t, rz, rm, rf } from './i18n.js';   // 0.48; 0.51 — справочники
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -170,8 +170,8 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
   const zones = db.zoneOrder.map(z => ({ z, ss: db.surfaces.filter(s => s.zone?.name === z && (!s.archived || used.has('s:' + s.id)))
     .sort((a, b) => a.material.name.localeCompare(b.material.name, 'ru')) })).filter(g => g.ss.length);
   const targetOpts = sel => `<option value=""${sel === '' ? ' selected' : ''}>${t('— словами (без поверхности)')}</option>
-    <optgroup label="${esc(t('Материал — везде'))}">${mats.map(m => `<option value="m:${m.id}"${sel === 'm:' + m.id ? ' selected' : ''}>${t('{m} — везде', { m: esc(m.name) })}</option>`).join('')}</optgroup>
-    ${zones.map(g => `<optgroup label="${esc(g.z)}">${g.ss.map(s => `<option value="s:${s.id}"${sel === 's:' + s.id ? ' selected' : ''}>${esc(g.z)}: ${esc(s.material.name)}</option>`).join('')}</optgroup>`).join('')}`;
+    <optgroup label="${esc(t('Материал — везде'))}">${mats.map(m => `<option value="m:${m.id}"${sel === 'm:' + m.id ? ' selected' : ''}>${t('{m} — везде', { m: esc(rm(m.name)) })}</option>`).join('')}</optgroup>
+    ${zones.map(g => `<optgroup label="${esc(rz(g.z))}">${g.ss.map(s => `<option value="s:${s.id}"${sel === 's:' + s.id ? ' selected' : ''}>${esc(rz(g.z))}: ${esc(rm(s.material.name))}</option>`).join('')}</optgroup>`).join('')}`;
   const asRestr = r => {
     const [k, id] = r.t ? r.t.split(':') : ['', ''];
     const out = { kind: r.kind, note: r.note.trim() || null, max_strength: /^\d+$/.test(r.max.trim()) ? +r.max.trim() : null };
@@ -256,7 +256,7 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
 
       ${propose ? `<h2>${t('Для чего')}</h2>
         <label>${t('Функции')} <span class="muted">${t('— по желанию')}</span></label>
-        <div class="chips pfns" id="f-fns">${[...db.fn.keys()].map(c => `<button type="button" class="code${f.fns.includes(c) ? ' on' : ''}" data-fn="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)}</button>`).join('')}</div>
+        <div class="chips pfns" id="f-fns">${[...db.fn.keys()].map(c => `<button type="button" class="code${f.fns.includes(c) ? ' on' : ''}" data-fn="${esc(c)}" title="${esc(rf(c, db.fn.get(c)?.name || ''))}">${esc(c)}</button>`).join('')}</div>
         <label>${t('Где и как')} <span class="muted">${t('— по желанию: функция, зона, материалы, пропорция; редактор возьмёт строки в «Применение»')}</span></label>
         <div id="f-apps" class="appsedit"></div>
         <button class="btn ghost small" type="button" id="f-aadd">${t('+ строка')}</button>
@@ -384,12 +384,12 @@ export async function showProdEdit($view, code, reqId = null, mode = '') {
     const rtu = isRtu(f);
     $apps.innerHTML = f.apps.map(a => `<div class="rrow arow" data-k="${a.k}">
       <div class="rtop">
-        <select data-a="fn" aria-label="${esc(t('Функция'))}"><option value="">${t('— функция')}</option>${[...db.fn.values()].map(x => `<option value="${esc(x.code)}"${x.code === a.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(x.name) : ''}</option>`).join('')}</select>
-        <select data-a="zid" aria-label="${esc(t('Зона'))}"><option value="">${t('— зона')}</option>${aZones.map(z => `<option value="${z.id}"${z.id === +a.zid ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}</select>
+        <select data-a="fn" aria-label="${esc(t('Функция'))}"><option value="">${t('— функция')}</option>${[...db.fn.values()].map(x => `<option value="${esc(x.code)}"${x.code === a.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(rf(x.code, x.name)) : ''}</option>`).join('')}</select>
+        <select data-a="zid" aria-label="${esc(t('Зона'))}"><option value="">${t('— зона')}</option>${aZones.map(z => `<option value="${z.id}"${z.id === +a.zid ? ' selected' : ''}>${esc(rz(z.name))}</option>`).join('')}</select>
         <span class="abtn"><button type="button" class="rdel" data-adel title="${esc(t('убрать строку'))}" aria-label="${esc(t('убрать строку'))}">✕</button></span>
       </div>
       <div class="covmats">${a.zid ? db.surfaces.filter(x => x.zone?.id === +a.zid && !x.archived).sort((x, y) => x.material.name.localeCompare(y.material.name, 'ru'))
-        .map(x => `<label class="check"><input type="checkbox" data-sid="${x.id}"${a.sids.includes(x.id) ? ' checked' : ''}> ${esc(x.material.name)}</label>`).join('') : `<span class="muted">${t('сначала зона')}</span>`}</div>
+        .map(x => `<label class="check"><input type="checkbox" data-sid="${x.id}"${a.sids.includes(x.id) ? ' checked' : ''}> ${esc(rm(x.material.name))}</label>`).join('') : `<span class="muted">${t('сначала зона')}</span>`}</div>
       ${rtu ? '' : `<div class="aratio"><span class="anum">1:<input type="text" data-a="w" inputmode="numeric" value="${esc(a.w)}" placeholder="30" aria-label="${esc(t('самая слабая 1:N'))}"> … 1:<input type="text" data-a="s" inputmode="numeric" value="${esc(a.s)}" placeholder="5" aria-label="${esc(t('самая крепкая 1:N'))}"></span></div>`}
       <input type="text" data-a="note" value="${esc(a.note)}" placeholder="${esc(rtu ? t('как применять — словами, если нужно') : t('пропорция словами — если в числа не укладывается'))}">
     </div>`).join('');

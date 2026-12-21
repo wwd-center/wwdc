@@ -37,12 +37,14 @@
 // 0.48: двуязычность, шаг 2 «База» — средства, инструменты, процедуры, «Подбор» по-английски (i18n.js).
 // 0.49: двуязычность, шаг 2 «Знания» — kb.js, practice.js, notify.js по-английски (i18n.js; tc() — слово с двумя смыслами).
 // 0.50: двуязычность, шаг 2 «Клуб» — req.js, group.js, help.js, members.js и карточка заявки на инструмент (eq.js) по-английски.
+// 0.51: двуязычность, шаг 3 — справочники: зоны, материалы, детали, действия, этапы, способы мойки, коды осмотра, названия
+//       функций — английские названия из базы (нужен 37_ref_en.sql; без него — по-русски), loadRef / rz… в i18n.js.
 // 0.46: двуязычность, шаг 1 — i18n.js (t(), словарь RU→EN), язык в «Профиле» (member_settings.lang, нужен 36_lang.sql);
 //       переведены вход, шапка, «Главная», «Профиль»; остальное — по-русски до следующих шагов.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
-import { t, lang, setLang, vol } from './i18n.js';   // 0.46
+import { t, lang, setLang, vol, loadRef, rz, rm, rf, rsurf, refAlt } from './i18n.js';   // 0.46; 0.51 — справочники
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
 import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, showProcPropose, showProcIntake, setProcCtx, procCanLeave } from './proc.js';
@@ -191,6 +193,7 @@ async function enter() {
   setProcCtx({ sb: st.sb, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadProcedures,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   try {
+    await loadRef(st.sb);                            // 0.51: английские названия справочников (без 37 — пусто, всё по-русски)
     const db = await loadCatalog();                  // st.db — только целиком: смена адреса во время загрузки не видит полу-базу
     db.proc = await loadProcedures(all, db);
     st.db = db;
@@ -479,7 +482,8 @@ async function loadCatalog() {
   for (const p of prod.values()) {
     p.codes = [...new Set(p.apps.map(a => a.function_code))].sort(byFn);
     const words = [p.name, p.maker, p.code, ...p.codes,
-      ...p.apps.flatMap(a => [a.surface?.zone?.name, a.surface?.material?.name])];
+      ...p.apps.flatMap(a => [a.surface?.zone?.name, a.surface?.material?.name]),
+      ...p.apps.flatMap(a => [...refAlt(a.surface?.zone?.name), ...refAlt(a.surface?.material?.name)])];   // 0.51: и по-английски
     p.hay = norm(words.filter(Boolean).join(' '));
   }
   const list = [...prod.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
@@ -712,7 +716,7 @@ function showList() {
     <div class="tools">
       <input type="search" id="q" placeholder="${esc(t('Название, бренд, зона, материал'))}" value="${esc(f.q)}" autocomplete="off">
       <div class="codes" id="codes">
-        ${db.usedCodes.map(c => `<button type="button" class="code${f.codes.includes(c) ? ' on' : ''}" data-c="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)}</button>`).join('')}
+        ${db.usedCodes.map(c => `<button type="button" class="code${f.codes.includes(c) ? ' on' : ''}" data-c="${esc(c)}" title="${esc(rf(c, db.fn.get(c)?.name || ''))}">${esc(c)}</button>`).join('')}
         <button type="button" class="code toggle${f.shelf ? ' on' : ''}" id="shelf">${t('моя полка')}</button>
         <button type="button" class="code toggle${f.gaps ? ' on' : ''}" data-g="wip" title="${esc(t('что-то ещё «в процессе»: «Применение», меры безопасности, описание, способ применения, pH или ограничения'))}">${t('в работе · {n}', { n: nWip })}</button>
       </div>
@@ -752,7 +756,7 @@ function showList() {
 
 // ---------------------------------------------------------------- карточка
 function targetText(r) {
-  const tg = r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : r.material ? r.material.name : '';
+  const tg = r.surface ? rsurf(r.surface.zone?.name, r.surface.material?.name) : r.material ? rm(r.material.name) : '';
   const bits = [];
   if (r.note) bits.push(r.note);
   if (r.max_strength && !(r.note || '').includes('1:' + r.max_strength)) bits.push(t('не крепче 1:{n}', { n: r.max_strength }));
@@ -793,11 +797,11 @@ function showCard(code) {
     const rows = [...z.rows.values()].sort((a, b) =>
       ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || byFn(a.function_code, b.function_code) || (a.strength || 1) - (b.strength || 1));
     const cls = [rows.some(a => a.start_hint) ? '' : 'no-start', rows.some(a => a.comment) ? '' : 'no-comment'].filter(Boolean).join(' ');
-    return `<div class="zone">${esc(z.name)}</div>
+    return `<div class="zone">${esc(rz(z.name))}</div>
       <table class="apps${cls ? ' ' + cls : ''}"><thead><tr><th>${t('Функция')}</th><th>${t('Материал')}</th><th>${t('Роль')}</th><th>${t('Пропорция')}</th><th class="c-start">${t('Начинать с')}</th><th class="c-comment">${t('Комментарий')}</th></tr></thead><tbody>
       ${rows.map(a => `<tr class="role-${esc(a.role)}">
         <td><span class="code">${esc(a.function_code)}</span></td>
-        <td>${esc(a.mats.join(', '))}</td>
+        <td>${esc(a.mats.map(rm).join(', '))}</td>
         <td>${esc(t(a.role))}${a.strength ? ' ' + strHtml(a.strength) : ''}</td>
         <td class="r">${a.base ? `<span class="my">${t('моя {r}', { r: esc(ratioText(a)) })}</span><span class="base">${t('база {r}', { r: esc(ratioText(a.base)) })}</span>` : esc(ratioText(a))}${myMark(a) ? `<span class="xp mine">${esc(myMark(a))}</span>` : ''}${expLine(a) ? `<span class="xp no-print">${esc(expLine(a))}</span>` : ''}${a.start_hint ? `<span class="sub">${t('начинать с {s}', { s: esc(a.start_hint) })}</span>` : ''}${a.comment ? `<span class="sub">${esc(a.comment)}</span>` : ''}</td>
         <td class="c-start">${esc(a.start_hint || '')}</td>
@@ -830,7 +834,7 @@ function showCard(code) {
       <div>${p.discontinued ? `<span class="badge">${t('снято с производства')}</span>` : ''}${p.archived_at ? `<span class="badge">${t('в архиве')}</span>` : ''}${todo.length && !p.archived_at ? `<span class="badge">${t('в работе')}</span>` : ''}</div>
       <h1>${esc(p.name)}</h1>
       ${p.maker ? `<p class="maker">${esc(p.maker)}</p>` : ''}
-      <div class="fn">${p.codes.map(c => `<span class="code">${esc(c)}</span><span>${esc(fn.get(c)?.name || '')}</span>`).join('')}</div>
+      <div class="fn">${p.codes.map(c => `<span class="code">${esc(c)}</span><span>${esc(rf(c, fn.get(c)?.name || ''))}</span>`).join('')}</div>
       <dl class="facts">${facts.map(([k, v, st]) => `<dt>${esc(k)}</dt><dd${st ? ' class="state"' : ''}>${esc(v)}</dd>`).join('')}</dl>
       ${no.length ? `<div class="no"><b>${t('Не на:')}</b> ${no.map(r => esc(targetText(r))).join('; ')}</div>` : ''}
       ${careful.map(r => `<div class="careful">${t('Осторожно:')} ${esc(targetText(r))}</div>`).join('')}

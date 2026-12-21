@@ -13,7 +13,7 @@
 // у RTU-строки своей нет; крепче базы / крепче «осторожно … не крепче 1:N» / место в «Не на» — предупреждение,
 // сохранить не мешает; заметка (note) из старых данных сохраняется как была.
 
-import { t } from './i18n.js';   // 0.48
+import { t, rz, rm } from './i18n.js';   // 0.48; 0.51 — справочники
 
 const ctx = {};
 export function setMyCtx(c) { Object.assign(ctx, c); }
@@ -129,7 +129,8 @@ export function warnings(p, a, v) {
 
 const place = (a, db) => {
   const z = a.surface?.zone?.name || '—';
-  return { z, zr: (i => i < 0 ? 99 : i)(db.zoneOrder.indexOf(z)), m: a.surface?.material?.name || '' };
+  // 0.51: порядок — по русскому (zoneOrder), подписи — на языке экрана
+  return { z: z === '—' ? z : rz(z), zr: (i => i < 0 ? 99 : i)(db.zoneOrder.indexOf(z)), m: rm(a.surface?.material?.name || '') };
 };
 
 // ---------------------------------------------------------------- форма (#/p/<код>/my)

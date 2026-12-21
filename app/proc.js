@@ -13,7 +13,7 @@ import { procGaps, todoHtml, todoLine, procWhy } from './gaps.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
 import { mountPracticeRefs } from './practice.js';   // 0.44
-import { t } from './i18n.js';   // 0.48
+import { t, rz, rm, rf, rsurf, refAlt } from './i18n.js';   // 0.48; 0.51 — справочники
 // 0.39 (29_forms.sql, пользователь 20.12): ОДНА ФОРМА В ДВУХ РЕЖИМАХ, как у средства (0.36).
 //   * друг (и любой участник) — #/proc/propose: та же форма, обязательны название и «словами: зачем»;
 //     статуса и «по существу» нет; уходит ЗАЯВКОЙ «новая процедура» (payload v2 — форма целиком), письмо редакторам;
@@ -47,10 +47,10 @@ export function coverLines(keys, surfaces, zoneOrder) {
     if (!by.has(fn)) by.set(fn, new Map());
     const z = x.zone?.name || '—'; const m = by.get(fn);
     if (!m.has(z)) m.set(z, []);
-    m.get(z).push(x.material?.name || '?');
+    m.get(z).push(rm(x.material?.name || '?'));
   }
   return [...by].sort((a, b) => fnIdx(a[0]) - fnIdx(b[0])).map(([fn, m]) => ({ fn,
-    text: [...m].sort((a, b) => zi(a[0]) - zi(b[0])).map(([z, ms]) => `${z}: ${ms.sort((a, b) => a.localeCompare(b, 'ru')).join(', ')}`).join('; ') }));
+    text: [...m].sort((a, b) => zi(a[0]) - zi(b[0])).map(([z, ms]) => `${z === '—' ? z : rz(z)}: ${ms.sort((a, b) => a.localeCompare(b, 'ru')).join(', ')}`).join('; ') }));
 }
 const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
 function ratioText(a) {                              // как в карточке средства: от слабой к крепкой
@@ -75,11 +75,15 @@ export async function loadProcedures(all, cat) {
   const list = [...byId.values()].filter(p => !p.archived_at).sort((a, b) => num(a.code) - num(b.code));
   const archived = [...byId.values()].filter(p => p.archived_at).sort((a, b) => num(a.code) - num(b.code));
   for (const p of archived) { p.steps.sort((a, b) => a.step_no - b.step_no); p.fns = []; p.using = []; }
-  for (const p of [...list, ...archived]) p.cover = coverLines(p.cov.map(c => c.function_code + '|' + c.surface_id), cat?.surfaces || [], cat?.zoneOrder || []);
+  // 0.51: «Покрывает» — считается при отрисовке (язык меняется на ходу), не при загрузке
+  for (const p of [...list, ...archived]) Object.defineProperty(p, 'cover', { configurable: true, enumerable: true,
+    get: () => coverLines(p.cov.map(c => c.function_code + '|' + c.surface_id), cat?.surfaces || [], cat?.zoneOrder || []) });
+  const surfById = new Map((cat?.surfaces || []).map(x => [x.id, x]));
   for (const p of list) {
     p.steps.sort((a, b) => a.step_no - b.step_no);
     p.equipment.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-    p.hay = norm([p.code, p.name, p.covers, ...p.cover.map(c => c.fn + ' ' + c.text), p.needs, p.attention, ...p.steps.map(s => s.body),
+    const alt = p.cov.flatMap(c => { const x = surfById.get(c.surface_id); return x ? [...refAlt(x.zone?.name), ...refAlt(x.material?.name), x.zone?.name, x.material?.name] : []; });
+    p.hay = norm([p.code, p.name, p.covers, ...p.cover.map(c => c.fn + ' ' + c.text), ...alt, p.needs, p.attention, ...p.steps.map(s => s.body),
       ...p.equipment.map(e => e.name)].filter(Boolean).join(' '));
   }
   // «Чем»: функция × поверхность процедуры → строки «Применения»
@@ -115,7 +119,7 @@ export async function loadProcedures(all, cat) {
   // для редактора привязки: сколько средств базы даёт пара функция × поверхность
   const pairCount = k => new Set((appsByKey.get(k) || []).map(x => x.prod)).size;
   return { list, archived, eqNames, byCode: new Map([...list, ...archived].map(p => [p.code, p])),
-    fnName: f => cat?.fn?.get(f)?.name || '', pairCount,
+    fnName: f => rf(f, cat?.fn?.get(f)?.name || ''), pairCount,
     fnCodes: [...(cat?.fn?.keys() || [])].sort((a, b) => fnIdx(a) - fnIdx(b)),
     surfaces: cat?.surfaces || [], zoneOrder: cat?.zoneOrder || [] };
 }
@@ -130,13 +134,13 @@ function ratioLine(apps, rt) {
     if (!by.has(r)) by.set(r, new Map());
     const zm = by.get(r);
     if (!zm.has(z)) zm.set(z, []);
-    if (m && !zm.get(z).includes(m)) zm.get(z).push(m);
+    if (m && !zm.get(z).includes(rm(m))) zm.get(z).push(rm(m));
     if (!zoneRatios.has(z)) zoneRatios.set(z, new Set());
     zoneRatios.get(z).add(r);
   }
   const ratio = by.size === 1 ? [...by.keys()][0]
     : [...by].map(([r, zm]) => [...zm].map(([z, ms]) =>
-        zoneRatios.get(z).size > 1 ? `${z.toLowerCase()} (${ms.join(', ')})` : z.toLowerCase()).join(', ') + ' ' + r).join('; ');
+        zoneRatios.get(z).size > 1 ? `${rz(z).toLowerCase()} (${ms.join(', ')})` : rz(z).toLowerCase()).join(', ') + ' ' + r).join('; ');
   return ratio;
 }
 // 0.25: своя пропорция — жирным, база (если отличается) — мелко
@@ -479,10 +483,10 @@ export async function showProcEdit($view, db, code, opt = {}) {
   const surfById = new Map(db.surfaces.map(s => [s.id, s]));
   const zoneIdx = z => { const i = db.zoneOrder.indexOf(z); return i < 0 ? 999 : i; };
   const byMat = (a, b) => String(a?.material?.name).localeCompare(String(b?.material?.name), 'ru');
-  const sName = s => s ? `${s.zone?.name}: ${s.material?.name}` : t('поверхность удалена');
+  const sName = s => s ? rsurf(s.zone?.name, s.material?.name) : t('поверхность удалена');
   const zones = [...new Set(db.surfaces.filter(s => !s.archived).map(s => s.zone?.name).filter(Boolean))]
     .sort((a, b) => zoneIdx(a) - zoneIdx(b));
-  $('f-cz').innerHTML = zones.map(z => `<option>${esc(z)}</option>`).join('');
+  $('f-cz').innerHTML = zones.map(z => `<option value="${esc(z)}">${esc(rz(z))}</option>`).join('');
   function pick(k) {                                 // поставить функцию и зону пары в выбор ниже
     const [fn, sid] = k.split('|'), s = surfById.get(+sid);
     $('f-cf').value = fn; if (s?.zone) $('f-cz').value = s.zone.name;
@@ -507,7 +511,7 @@ export async function showProcEdit($view, db, code, opt = {}) {
     const ss = db.surfaces.filter(s => s.zone?.name === z && (!s.archived || f.cov.includes(fn + '|' + s.id))).sort(byMat);
     $('f-cm').innerHTML = ss.map(s => {
       const k = fn + '|' + s.id, n = db.pairCount(k);
-      return `<label class="check"><input type="checkbox" data-k="${esc(k)}"${f.cov.includes(k) ? ' checked' : ''}> ${esc(s.material?.name)} <span class="muted">· ${n}</span></label>`;
+      return `<label class="check"><input type="checkbox" data-k="${esc(k)}"${f.cov.includes(k) ? ' checked' : ''}> ${esc(rm(s.material?.name))} <span class="muted">· ${n}</span></label>`;
     }).join('') || `<span class="muted">${t('В этой зоне поверхностей нет.')}</span>`;
     covAuto();
   }

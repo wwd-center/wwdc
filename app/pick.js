@@ -12,7 +12,7 @@
 
 import { strOf, strHtml, STR_MARK, STR_NAME } from './strength.js';
 import { expLine, myMark } from './myratio.js';   // 0.35: опыт группы под средством
-import { t, vol } from './i18n.js';   // 0.48
+import { t, vol, rz, rm, rf } from './i18n.js';   // 0.48; 0.51 — справочники
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 const ROLE = { 'основной': 0, 'допустимый': 1 };
@@ -103,19 +103,19 @@ export function showPick($v, db, path) {
     const res = sel.z && sel.m ? pickAt(db, sel.z, sel.m, null) : null;
     if (res && sel.f && !res.fns.some(f => f.code === sel.f)) sel.f = null, save();
     const shown = res ? (sel.f ? pickAt(db, sel.z, sel.m, sel.f) : res) : null;
-    const zName = sel.z ? zones.get(sel.z).z.name : '', mName = sel.m ? ms.find(s => s.material.id === sel.m)?.material.name : '';
+    const zName = sel.z ? rz(zones.get(sel.z).z.name) : '', mName = sel.m ? rm(ms.find(s => s.material.id === sel.m)?.material.name) : '';
 
     $v.innerHTML = `
       <div class="pick">
         <h1 class="ph">${t('Подбор')}</h1>
         <div class="pk-step"><span class="pk-l">${t('Зона')}</span><div class="chips">${zList.map(({ z }) =>
-          `<button type="button" class="code${sel.z === z.id ? ' on' : ''}" data-z="${z.id}">${esc(z.name)}</button>`).join('')}</div></div>
+          `<button type="button" class="code${sel.z === z.id ? ' on' : ''}" data-z="${z.id}">${esc(rz(z.name))}</button>`).join('')}</div></div>
         ${sel.z ? `<div class="pk-step"><span class="pk-l">${t('Материал')}</span><div class="chips">${ms.map(s =>
-          `<button type="button" class="code${sel.m === s.material.id ? ' on' : ''}${nAt.get(s.id) ? '' : ' none'}" data-m="${s.material.id}"${nAt.get(s.id) ? '' : ` title="${esc(t('средств в базе нет'))}"`}>${esc(s.material.name)}</button>`).join('')}</div></div>` : ''}
+          `<button type="button" class="code${sel.m === s.material.id ? ' on' : ''}${nAt.get(s.id) ? '' : ' none'}" data-m="${s.material.id}"${nAt.get(s.id) ? '' : ` title="${esc(t('средств в базе нет'))}"`}>${esc(rm(s.material.name))}</button>`).join('')}</div></div>` : ''}
         ${res && res.fns.length > 1 ? `<div class="pk-step"><span class="pk-l">${t('Функция')}</span><div class="chips">
           <button type="button" class="code${sel.f ? '' : ' on'}" data-f="">${t('все')}</button>${res.fns.map(f => {
             const n = f.shelf.length + f.hard.length + f.base.length;
-            return `<button type="button" class="code${sel.f === f.code ? ' on' : ''}" data-f="${esc(f.code)}" title="${esc(db.fn.get(f.code)?.name || '')}">${esc(f.code)} <span class="muted">${n}</span></button>`;
+            return `<button type="button" class="code${sel.f === f.code ? ' on' : ''}" data-f="${esc(f.code)}" title="${esc(rf(f.code, db.fn.get(f.code)?.name || ''))}">${esc(f.code)} <span class="muted">${n}</span></button>`;
           }).join('')}</div></div>` : ''}
         <div id="pk-out">${!sel.z ? `<p class="muted">${t('Выберите зону и материал.')}</p>`
           : !sel.m ? `<p class="muted">${t('Выберите материал.')}</p>`
@@ -139,7 +139,7 @@ function resultHtml(res, db, zName, mName) {
   if (!res.surf) return `<p class="muted">${t('Такой поверхности нет.')}</p>`;
   const legend = `<p class="hint pk-leg">${t('Острота на этом месте:')} ${[1, 2, 3].map(s => `${STR_MARK[s]} ${t(STR_NAME[s]).split(' — ')[0]}`).join(' · ')}${t('; без знака — не оценено (как мягко). Сначала полки — моя и группы, жёсткое — под чертой.')}</p>`;
   const fnsHtml = res.fns.map(f => {
-    const name = db.fn.get(f.code)?.name || '';
+    const name = rf(f.code, db.fn.get(f.code)?.name || '');
     const list = rs => `<ul class="pk-list">${rs.map(rowHtml).join('')}</ul>`;
     return `<section class="pk-fn">
       <h2><span class="code">${esc(f.code)}</span> ${esc(name)}</h2>

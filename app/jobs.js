@@ -9,7 +9,7 @@
 // «весна» / «осень»; «Вернуть в работу» его снимает.
 // 0.15: печать — jobprint.js (#/jobs/N/print): кнопка «Печать» в карточке; «схемы осмотра» — внизу списка.
 import { cycleNow, LEVEL_NAME, wkend, label } from './sched.js';
-import { t } from './i18n.js';   // 0.47
+import { t, rs, rw, ri } from './i18n.js';   // 0.47; 0.51 — справочники
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const DAY = 86400000;
@@ -107,7 +107,7 @@ export function showJobList($view) {
         j.level ? levelText(j.level, j.cycle_week) : t('не собран'),
         j.st.n ? t('пунктов {n}', { n: j.st.n }) + (j.st.carried ? ' ' + t('(хвостов {n})', { n: j.st.carried }) : '') : '',
         j.st.marked ? t('отмечено {m} из {n}', { m: j.st.marked, n: j.st.n }) : '',
-        j.wash_method_id ? ref.wm.get(j.wash_method_id) : '',
+        j.wash_method_id ? rw(ref.wm.get(j.wash_method_id)) : '',
       ].filter(Boolean).join(' · ');
       return `<li><a href="#/jobs/${j.id}">
         <div class="name"><span class="pcode">${esc(j.car?.code || '?')}</span>${esc(wdDate(j.date))}
@@ -181,7 +181,7 @@ export function showJobCard($view, id, note = '') {
       ['Дата', `${wdDate(j.date)} · ${t('выходные {w}', { w: wkendOf(j.date) })}`],
       ['Наряд', j.level ? levelText(j.level, j.cycle_week) + (j.seasonal !== 'нет' ? ` + ${t(j.seasonal)}` : '') : t('не собран')],
       ['Отсчёт', plan.cnt ? `${ruDate(plan.cnt.date)} · ${t(plan.cnt.reason)}` : t('нет — график не начат')],
-      ['Мойка кузова', j.wash_method_id ? ref.wm.get(j.wash_method_id) : '—'],
+      ['Мойка кузова', j.wash_method_id ? rw(ref.wm.get(j.wash_method_id)) : '—'],
       ['Статус', t(j.status) + (counter ? ' · ' + t('поставлен отсчёт «{r}» {d}', { r: t(counter.reason), d: ruDate(counter.date) }) : '')],
     ];
 
@@ -216,7 +216,7 @@ export function showJobCard($view, id, note = '') {
           <div class="legend">${MARK['обязательно']} ${t('обязательно')} ${nM} · ${MARK['по необходимости']} ${t('по необходимости')} ${nO} ${t('(← коды с листа осмотра)')}${nC ? ' · ' + t('хвостов {n} («· с дд.мм» — откуда пришёл)', { n: nC }) : ''}
             ${open ? '<br>' + t('Отметки: ✓ сделано · — не нужно · → перенос (уйдёт в следующий наряд) · ✗ не сделано; нажать ещё раз — снять.') : ''}</div>
           ${[...stages].map(([st, list]) => `<section class="jst">
-            <div class="stage">${esc(st)}</div>
+            <div class="stage">${esc(rs(st))}</div>
             <table class="sched one jitems"><tbody>${list.map(i => itemRow(i, from, open)).join('')}</tbody></table></section>`).join('')}`
           : j.built_at ? `<p class="empty">${t('В наряде пунктов нет.')}</p>` : ''}
         ${open && j.built_at ? `<div class="sebar jbar">
@@ -358,7 +358,7 @@ function itemRow(i, from, editable = false) {
   const codes = i.mandatory === 'по необходимости' && i.schedule_item_id ? ref.codes.get(i.schedule_item_id) || [] : [];
   const meta = [
     i.functions ? i.functions.split(', ').map(f => `<span class="code">${esc(f)}</span>`).join('') : '',
-    codes.length ? `<span class="icodes" title="${esc(codes.map(c => c.code + ' — ' + c.meaning).join('; '))}">← ${codes.map(c => esc(c.code)).join(', ')}</span>` : '',
+    codes.length ? `<span class="icodes" title="${esc(codes.map(c => c.code + ' — ' + ri(c.code, c.meaning)).join('; '))}">← ${codes.map(c => esc(c.code)).join(', ')}</span>` : '',
     i.carried_from_id ? `<span class="tag mine">· ${t('с')} ${from.has(i.carried_from_id) ? dm(from.get(i.carried_from_id)) : '?'}</span>` : '',
     i.status && !editable ? `<span class="tag">${esc(t(ITEM_ST[i.status]))}</span>` : '',
   ].filter(Boolean).join(' ');
@@ -436,7 +436,7 @@ export function showJobEdit($view, id, carId = null) {
         <div class="jplan" id="j-plan"></div>
         <label for="j-wash">${t('Мойка кузова')}</label>
         <select id="j-wash" class="full"><option value="">${t('— решу по погоде и осмотру')}</option>${ref.wash.map(w =>
-          `<option value="${w.id}"${w.id === +f.wash_method_id ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
+          `<option value="${w.id}"${w.id === +f.wash_method_id ? ' selected' : ''}>${esc(rw(w.name))}</option>`).join('')}</select>
         <div class="hint">${t('Всё после мойки — сам.')}</div>
         ${isNew ? '' : closed ? `<label>${t('Статус')}</label><div>${esc(t(j.status))}</div>` : `<label for="j-status">${t('Статус')}</label>
           <select id="j-status">${STATUSES.map(s => `<option value="${s}"${s === f.status ? ' selected' : ''}>${t(s)}</option>`).join('')}</select>

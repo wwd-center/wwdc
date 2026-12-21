@@ -26,7 +26,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&l
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
 import { STR_MARK, STR_NAME } from './strength.js';
-import { t } from './i18n.js';   // 0.48
+import { t, rz, rm, rf, rsurf } from './i18n.js';   // 0.48; 0.51 — справочники
 const ROLES = ['основной', 'допустимый'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
 const MIXED = Symbol('разное');
@@ -152,7 +152,7 @@ export function showAppsEdit($view, code) {
       <div class="asum muted" id="a-sum"></div>
       <div id="a-zones"></div>
       <div class="aadd">
-        <select id="a-zone" aria-label="${esc(t('Зона'))}"><option value="">${t('+ строка в зону…')}</option>${allZones.map(z => `<option value="${z}">${esc(zoneName(z))}</option>`).join('')}</select>
+        <select id="a-zone" aria-label="${esc(t('Зона'))}"><option value="">${t('+ строка в зону…')}</option>${allZones.map(z => `<option value="${z}">${esc(rz(zoneName(z)))}</option>`).join('')}</select>
       </div>
       <label class="check sub"><input type="checkbox" id="a-subst"><span>${t('Правка по существу — дата «ред.» на печатной карточке станет сегодняшней, карточку перепечатать')}
         <span class="muted">(${t('сейчас: {d}', { d: p.changed_on ? t('ред. {d}', { d: ruDate(p.changed_on) }) : t('без даты') })})</span></span></label>
@@ -173,7 +173,7 @@ export function showAppsEdit($view, code) {
     for (const r of p.restr) {
       const hit = r.surface_id ? sids.includes(r.surface_id) : r.material_id ? mids.has(r.material_id) : false;
       if (!hit) continue;
-      const where = r.surface ? `${r.surface.zone?.name}: ${r.surface.material?.name}` : r.material?.name;
+      const where = r.surface ? rsurf(r.surface.zone?.name, r.surface.material?.name) : rm(r.material?.name);
       if (r.kind === 'нельзя') out.push(t('у средства «Не на: {w}»', { w: where }));
       else if (r.max_strength && !g.rtu && s != null && !isNaN(s) && s < r.max_strength)
         out.push(t('крепче, чем «осторожно: {w} — не крепче 1:{n}»', { w: where, n: r.max_strength }));
@@ -192,15 +192,15 @@ export function showAppsEdit($view, code) {
   function groupHtml(g, dup) {
     const ss = zoneSurfs(g.zid);
     const warn = restrHit(g);
-    const myDup = [...g.surf.keys()].filter(sid => dup.has(g.fn + '|' + sid)).map(sid => surfById.get(sid)?.material?.name);
+    const myDup = [...g.surf.keys()].filter(sid => dup.has(g.fn + '|' + sid)).map(sid => rm(surfById.get(sid)?.material?.name));
     return `<div class="rrow arow" data-k="${g.k}">
       <div class="rtop">
-        <select data-f="fn" aria-label="${esc(t('Функция'))}">${fns.map(x => `<option value="${esc(x.code)}"${x.code === g.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(x.name) : ''}</option>`).join('')}</select>
+        <select data-f="fn" aria-label="${esc(t('Функция'))}">${fns.map(x => `<option value="${esc(x.code)}"${x.code === g.fn ? ' selected' : ''}>${esc(x.code)}${x.name && x.name !== x.code ? ' — ' + esc(rf(x.code, x.name)) : ''}</option>`).join('')}</select>
         <span class="seg">${ROLES.map(r => `<button type="button" data-role="${r}" class="${g.role === r ? 'on' : ''}">${t(r)}</button>`).join('')}</span>
         <span class="abtn"><button type="button" class="acopy" title="${esc(t('копия — для другой пропорции на других материалах'))}">${t('копия')}</button><button type="button" class="rdel" title="${esc(t('убрать строку'))}" aria-label="${esc(t('убрать строку'))}">✕</button></span>
       </div>
       <div class="astr"><span class="muted">${t('острота')}</span> <span class="seg">${['', '1', '2', '3'].map(v => `<button type="button" data-str="${v}" class="${g.str === v ? 'on' : ''}" title="${esc(v ? t(STR_NAME[v]) : t('не оценено (как мягко)'))}">${v ? STR_MARK[v] : '—'}</button>`).join('')}</span></div>
-      <div class="covmats">${ss.map(s => `<label class="check"><input type="checkbox" data-s="${s.id}"${g.surf.has(s.id) ? ' checked' : ''}> ${esc(s.material.name)}${s.archived ? ` <span class="muted">${t('(в архиве)')}</span>` : ''}</label>`).join('')}</div>
+      <div class="covmats">${ss.map(s => `<label class="check"><input type="checkbox" data-s="${s.id}"${g.surf.has(s.id) ? ' checked' : ''}> ${esc(rm(s.material.name))}${s.archived ? ` <span class="muted">${t('(в архиве)')}</span>` : ''}</label>`).join('')}</div>
       <div class="aratio">
         <span class="seg"><button type="button" data-rtu="0" class="${g.rtu ? '' : 'on'}">${t('разбавляется')}</button><button type="button" data-rtu="1" class="${g.rtu ? 'on' : ''}">RTU</button></span>
         ${g.rtu ? '' : `<span class="anum">1:<input type="text" data-f="w" inputmode="numeric" value="${esc(g.w)}" placeholder="30" aria-label="${esc(t('самая слабая 1:N'))}"> … 1:<input type="text" data-f="s" inputmode="numeric" value="${esc(g.s)}" placeholder="5" aria-label="${esc(t('самая крепкая 1:N'))}"></span>`}
@@ -233,9 +233,9 @@ export function showAppsEdit($view, code) {
     const zs = usedZones();
     $('a-zones').innerHTML = zs.length ? zs.map(z => `
       <section class="azone" data-z="${z}">
-        <div class="zone">${esc(zoneName(z))}</div>
+        <div class="zone">${esc(rz(zoneName(z)))}</div>
         ${f.groups.filter(g => g.zid === z).map(g => groupHtml(g, dup)).join('')}
-        <button class="btn ghost small" type="button" data-addz="${z}">${t('+ строка — {z}', { z: esc(zoneName(z)) })}</button>
+        <button class="btn ghost small" type="button" data-addz="${z}">${t('+ строка — {z}', { z: esc(rz(zoneName(z))) })}</button>
       </section>`).join('') : `<p class="muted">${t('«Применения» нет. Добавьте строку — выберите зону ниже.')}</p>`;
     summary();
   }
@@ -280,7 +280,7 @@ export function showAppsEdit($view, code) {
     }
     if (e.target.closest('.rdel')) {
       const has = [...g.surf.values()].some(Boolean);
-      if (has && !confirm(t('Убрать строку {f} · {r} ({m})?', { f: g.fn, r: t(g.role), m: [...g.surf.keys()].map(s => surfById.get(s)?.material?.name).join(', ') }))) return;
+      if (has && !confirm(t('Убрать строку {f} · {r} ({m})?', { f: g.fn, r: t(g.role), m: [...g.surf.keys()].map(s => rm(surfById.get(s)?.material?.name)).join(', ') }))) return;
       f.groups.splice(f.groups.indexOf(g), 1); draw();
     }
   };
@@ -326,11 +326,11 @@ export function showAppsEdit($view, code) {
     }
     return [...m.values()].sort((a, b) => zoneRank(a.zid) - zoneRank(b.zid) || ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
   };
-  const tShort = g => `${zoneName(g.zid)}: ${g.sids.map(sid => surfById.get(sid)?.material?.name).filter(Boolean).join(', ')} — ${
+  const tShort = g => `${rz(zoneName(g.zid))}: ${g.sids.map(sid => surfById.get(sid)?.material?.name).filter(Boolean).map(rm).join(', ')} — ${
     g.rtu ? (g.note || 'RTU') : ratioPreview({ rtu: false, w: g.w ?? '', s: g.s ?? '', note: g.note })}${g.role === 'допустимый' ? ' ' + t('(доп.)') : ''}`;
   function drawTmpl() {
     $('t-fns').innerHTML = [...fnCount].sort((a, b) => fnIdx(a[0]) - fnIdx(b[0])).map(([c, n]) =>
-      `<button type="button" class="code${c === tFn ? ' on' : ''}" data-tf="${esc(c)}" title="${esc(db.fn.get(c)?.name || '')}">${esc(c)} · ${n}</button>`).join('');
+      `<button type="button" class="code${c === tFn ? ' on' : ''}" data-tf="${esc(c)}" title="${esc(rf(c, db.fn.get(c)?.name || ''))}">${esc(c)} · ${n}</button>`).join('');
     if (!tFn) { $('t-list').innerHTML = `<li class="empty">${t('Выберите функцию.')}</li>`; return; }
     const same = x => (x.form === p.form ? 0 : 1);
     const list = others.filter(x => x.apps.some(a => a.function_code === tFn))
@@ -399,8 +399,8 @@ export function showAppsEdit($view, code) {
   })();
   function reqAppText(x) {
     const ms = x.sids.map(sid => surfById.get(+sid)).filter(Boolean);
-    const z = ms[0]?.zone?.name || '—';
-    return `${x.fn} · ${z}: ${ms.map(m => m.material.name).join(', ')} — ${x.rtu ? (x.note || 'RTU') : ratioPreview({ rtu: false, w: String(x.w ?? ''), s: String(x.s ?? ''), note: x.note || '' }) || t('пропорция не указана')}`;
+    const z = ms[0]?.zone?.name ? rz(ms[0].zone.name) : '—';
+    return `${x.fn} · ${z}: ${ms.map(m => rm(m.material.name)).join(', ')} — ${x.rtu ? (x.note || 'RTU') : ratioPreview({ rtu: false, w: String(x.w ?? ''), s: String(x.s ?? ''), note: x.note || '' }) || t('пропорция не указана')}`;
   }
 
   $('af').onsubmit = async ev => {
@@ -410,7 +410,7 @@ export function showAppsEdit($view, code) {
     let err = '';
     for (const g of gs) {
       const [w, s] = nums(g);
-      const where = `${g.fn} · ${zoneName(g.zid)}`;
+      const where = `${g.fn} · ${rz(zoneName(g.zid))}`;
       if (!g.rtu && (isNaN(w) || isNaN(s))) { err = t('{w}: пропорция — число N из 1:N (0 — без разбавления).', { w: where }); break; }
       if (!g.rtu && w == null && s == null) { err = t('{w}: нужна пропорция — или RTU.', { w: where }); break; }
     }

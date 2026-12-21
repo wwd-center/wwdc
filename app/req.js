@@ -17,7 +17,7 @@ import { label as itemLabel } from './sched.js';
 import { notify } from './notify.js';
 import { NA_FIELDS } from './gaps.js';
 import { eqRequestHtml } from './eq.js';
-import { t } from './i18n.js';   // 0.50: слова — при отрисовке; вид, статус, «к чему» хранятся по-русски
+import { t, rs, rm, rw, rz, rsurf } from './i18n.js';   // 0.50: слова — при отрисовке; вид, статус, «к чему» хранятся по-русски; 0.51 — справочники
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -138,8 +138,8 @@ function newItem(p) {
     : p.s ? t('☐ обязательно') : t('◯ по состоянию');
   const rows = [];
   const put = (k, v) => { if (v) rows.push(`<dt>${esc(t(k))}</dt><dd>${esc(v)}</dd>`); };
-  put('Вид', p.kind && t(p.kind)); put('Этап', p.stage); put('Уровни', lv); put('Только материал', p.only_name);
-  put('Функции', (p.functions || []).join(', ')); put('Способы мойки', (p.method_names || []).join(', '));
+  put('Вид', p.kind && t(p.kind)); put('Этап', p.stage && rs(p.stage)); put('Уровни', lv); put('Только материал', p.only_name && rm(p.only_name));
+  put('Функции', (p.functions || []).join(', ')); put('Способы мойки', (p.method_names || []).map(rw).join(', '));
   put('Коды осмотра', (p.codes || []).join(', ')); put('Примечание', p.note);
   return `<div class="rqprod"><b>${esc(l.zone + l.text)}</b><dl class="facts">${rows.join('')}</dl></div>`;
 }
@@ -160,8 +160,8 @@ function newProd2(p) {
   const db = ctx.db();
   const st = k => p.st?.[k] || 'wip';
   const tgt = x => { const [k, id] = String(x || '').split(':');
-    if (k === 'm') return (db?.materials.find(m => m.id === +id)?.name || '?') + t(' — везде');
-    if (k === 's') { const s = db?.surfaces.find(x => x.id === +id); return s ? `${s.zone?.name}: ${s.material?.name}` : '?'; }
+    if (k === 'm') return rm(db?.materials.find(m => m.id === +id)?.name || '?') + t(' — везде');
+    if (k === 's') { const s = db?.surfaces.find(x => x.id === +id); return s ? rsurf(s.zone?.name, s.material?.name) : '?'; }
     return ''; };
   const rows = [];
   const put = (k, v) => { if (v) rows.push(`<dt>${esc(t(k))}</dt><dd>${esc(v)}</dd>`); };
@@ -174,7 +174,7 @@ function newProd2(p) {
   const r1 = n => n === 0 ? t('без разб.') : '1:' + n;
   const appLine = a => { const ss = (a.sids || []).map(id => db?.surfaces.find(x => x.id === +id)).filter(Boolean);
     const rt = a.rtu ? '' : a.w != null && a.s != null && a.w !== a.s ? `${r1(a.w)} … ${r1(a.s)}` : a.w != null || a.s != null ? r1(a.w ?? a.s) : '';
-    return `${a.fn} · ${ss[0]?.zone?.name || '—'}: ${ss.map(x => x.material?.name).join(', ')}${[rt, a.note].filter(Boolean).length ? ' — ' + [rt, a.note].filter(Boolean).join(', ') : ''}`; };
+    return `${a.fn} · ${ss[0]?.zone?.name ? rz(ss[0].zone.name) : '—'}: ${ss.map(x => rm(x.material?.name)).join(', ')}${[rt, a.note].filter(Boolean).length ? ' — ' + [rt, a.note].filter(Boolean).join(', ') : ''}`; };
   put('Где и как', (p.apps || []).map(appLine).join('; '));
   const na = NA_FIELDS.filter(x => st(x.k) === 'na').map(x => `${t(x.w)}: ${t(x.na)}`);
   const wip = NA_FIELDS.filter(x => st(x.k) === 'wip' && !(x.k === 'restrictions' && (p.restr || []).length)).map(x => t(x.w));
@@ -341,7 +341,7 @@ export async function showReqEdit($view, id) {
       .map(p => `<option value="${esc(p.code)}"${p.code === cur ? ' selected' : ''}>${esc(p.code + ' ' + p.name)}</option>`).join('');
     if (tt === 'schedule_items') {
       const g = new Map();
-      for (const i of items.list) { const k = (i.kind === 'регулярный' ? '' : t(i.kind) + ' · ') + i.stage; if (!g.has(k)) g.set(k, []); g.get(k).push(i); }
+      for (const i of items.list) { const k = (i.kind === 'регулярный' ? '' : t(i.kind) + ' · ') + rs(i.stage); if (!g.has(k)) g.set(k, []); g.get(k).push(i); }
       return [...g].map(([k, l]) => `<optgroup label="${esc(k)}">${l.map(i =>
         `<option value="${esc(i.code)}"${i.code === cur ? ' selected' : ''}>${esc(i.code + ' · ' + itemText(i))}</option>`).join('')}</optgroup>`).join('');
     }
