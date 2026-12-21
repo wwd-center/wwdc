@@ -34,9 +34,12 @@
 //       инструментом / процедурой и показ в их карточках; перенос документа «Практика WWDC» (нужен 34_practice.sql).
 // 0.45: общий заказ (group.js, #/group — «Клуб › Общий заказ»): сбор у одного, строки у всех, порог доставки,
 //       доставка поровну, письма «открыт сбор» / «получен»; в «Докупить» — «в общий заказ» (нужен 35_group_orders.sql).
+// 0.46: двуязычность, шаг 1 — i18n.js (t(), словарь RU→EN), язык в «Профиле» (member_settings.lang, нужен 36_lang.sql);
+//       переведены вход, шапка, «Главная», «Профиль»; остальное — по-русски до следующих шагов.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
+import { t, lang, setLang } from './i18n.js';   // 0.46
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
 import { buildWall, FN_COLOR } from './wall.js';
 import { loadProcedures, showProcList, showProcCard, showProcAll, showProcEdit, showProcPropose, showProcIntake, setProcCtx, procCanLeave } from './proc.js';
@@ -120,7 +123,7 @@ function onHash() {
 
 async function boot() {
   if (!SUPABASE_KEY || SUPABASE_KEY.startsWith('ВСТАВИТЬ')) {
-    $view.innerHTML = `<div class="notice"><h2>Нет ключа</h2><p>В <code>config.js</code> не вписан publishable key Supabase.</p></div>`;
+    $view.innerHTML = `<div class="notice"><h2>${t('Нет ключа')}</h2><p>${t('В <code>config.js</code> не вписан publishable key Supabase.')}</p></div>`;
     return;
   }
   // Ссылка из письма «сбросить пароль» возвращает сюда с #access_token=…&type=recovery, приглашение (0.37) —
@@ -133,12 +136,13 @@ async function boot() {
   let linkErr = '';
   if (hp.has('error') || hp.has('error_code') || hp.has('error_description')) {
     linkErr = /expired|invalid/i.test(hp.get('error_code') + ' ' + hp.get('error_description'))
-      ? 'Ссылка из письма устарела или уже использована. Приглашение — попросите владельца прислать ещё раз; пароль — запросите новую ссылку: «Забыли пароль?».'
-      : 'Ссылка из письма не сработала: ' + (hp.get('error_description') || hp.get('error')) + '. Запросите новую.';
+      ? t('Ссылка из письма устарела или уже использована. Приглашение — попросите владельца прислать ещё раз; пароль — запросите новую ссылку: «Забыли пароль?».')
+      : t('Ссылка из письма не сработала: {e}. Запросите новую.', { e: hp.get('error_description') || hp.get('error') });
     history.replaceState(history.state, '', location.pathname + location.search);
   }
   st.sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
   document.getElementById('logout').onclick = logout;
+  paintChrome();
   window.addEventListener('hashchange', onHash);
   // высота шапки — для липких панелей (на телефоне шапка в две строки)
   if ('ResizeObserver' in window) new ResizeObserver(() =>
@@ -147,8 +151,8 @@ async function boot() {
 
   const { data } = await st.sb.auth.getSession();
   if (!data.session) return showLogin(
-    recovery ? 'Ссылка из письма не сработала. Запросите новую — «Забыли пароль?».'
-    : invite ? 'Ссылка-приглашение не сработала. Попросите владельца прислать её ещё раз.' : linkErr);
+    recovery ? t('Ссылка из письма не сработала. Запросите новую — «Забыли пароль?».')
+    : invite ? t('Ссылка-приглашение не сработала. Попросите владельца прислать её ещё раз.') : linkErr);
   st.user = data.session.user;
   // приглашён письмом и пароля ещё нет (в т. ч. закрыл форму и вернулся) — сначала пароль
   if (recovery || invite || needsPassword(st.user)) return showNewPassword(invite || needsPassword(st.user));
@@ -156,28 +160,30 @@ async function boot() {
 }
 
 async function enter() {
-  $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+  $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   const { data: me, error } = await st.sb.from('members').select('user_id, role, display_name').eq('user_id', st.user.id).maybeSingle();
   if (error) return showError(error);
   if (!me) {
     $top.hidden = true;
-    $view.innerHTML = `<div class="notice"><h2>Нет доступа</h2>
-      <p>Вход выполнен (${esc(st.user.email)}), но этого адреса нет среди участников WWDC. Нужно приглашение владельца.</p>
-      <button class="btn ghost" id="out">Выйти</button></div>`;
+    $view.innerHTML = `<div class="notice"><h2>${t('Нет доступа')}</h2>
+      <p>${t('Вход выполнен ({email}), но этого адреса нет среди участников WWDC. Нужно приглашение владельца.', { email: esc(st.user.email) })}</p>
+      <button class="btn ghost" id="out">${t('Выйти')}</button></div>`;
     document.getElementById('out').onclick = logout;
     return;
   }
   st.me = me;
-  $me.innerHTML = `<span>${esc(me.display_name)}</span><span class="rl"> · ${esc(me.role)}</span>`;
+  await loadLang();                                  // 0.46: язык из базы — до первой отрисовки
+  paintMe();
   navRole = me.role;
   markNav('');
   setMembersCtx({ sb: st.sb, me, user: st.user, go: h => { if (location.hash === h) route(); else location.hash = h; },
     onPassword: u => { if (u) st.user = u; },
     onName: n => {                                   // 0.38: своё имя — в шапке и в подписях группы
       me.display_name = n;
-      $me.innerHTML = `<span>${esc(n)}</span><span class="rl"> · ${esc(me.role)}</span>`;
+      paintMe();
       st.db?.who.set(st.user.id, n);
-    } });
+    },
+    onLang: l => { setLang(l); paintChrome(); paintMe(); markNav(navKey); route(); } });   // 0.46
   $top.hidden = false;
   setProcCtx({ sb: st.sb, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadProcedures,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -238,28 +244,30 @@ function showLogin(msg = '', email = '') {
     <form class="login" id="f" autocomplete="on">
       <h1>WWDC</h1>
       <p class="sub">Weekend Warrior<br>Data Center</p>
-      <label for="e">Почта</label>
+      <label for="e">${t('Почта')}</label>
       <input type="email" id="e" name="email" autocomplete="username" required value="${esc(email)}">
-      <label for="p">Пароль</label>
+      <label for="p">${t('Пароль')}</label>
       <input type="password" id="p" name="password" autocomplete="current-password" required>
-      <button class="btn" type="submit">Войти</button>
+      <button class="btn" type="submit">${t('Войти')}</button>
       <div class="err" id="err">${esc(msg)}</div>
-      <p class="forgot"><button type="button" class="link" id="forgot">Забыли пароль?</button></p>
+      <p class="forgot"><button type="button" class="link" id="forgot">${t('Забыли пароль?')}</button></p>
+      <p class="forgot">${langLinks()}</p>
       <p class="muted" style="font-size:12px;margin-top:32px">${esc(APP_VERSION)}</p>
     </form>`;
   const f = document.getElementById('f');
   document.getElementById('forgot').onclick = () => showForgot(f.e.value.trim());
+  bindLangLinks(f, () => showLogin(document.getElementById('err').textContent, f.e.value.trim()));
   f.onsubmit = async ev => {
     ev.preventDefault();
-    const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Вход…';
+    const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = t('Вход…');
     const { data, error } = await st.sb.auth.signInWithPassword({ email: f.e.value.trim(), password: f.p.value });
     if (!error && needsPassword(data.user)) { st.user = data.user; return showNewPassword(true); }
     if (error) {
-      btn.disabled = false; btn.textContent = 'Войти';
+      btn.disabled = false; btn.textContent = t('Войти');
       document.getElementById('err').textContent =
-        /invalid login/i.test(error.message) ? 'Неверная почта или пароль.' :
-        /email not confirmed/i.test(error.message) ? 'Почта не подтверждена.' :
-        'Не вышло: ' + error.message;
+        /invalid login/i.test(error.message) ? t('Неверная почта или пароль.') :
+        /email not confirmed/i.test(error.message) ? t('Почта не подтверждена.') :
+        t('Не вышло: {e}', { e: error.message });
       return;
     }
     st.user = data.user;
@@ -274,37 +282,37 @@ function showForgot(email = '') {
   $view.innerHTML = `
     <form class="login" id="f" autocomplete="on">
       <h1>WWDC</h1>
-      <p class="sub">Забыли пароль</p>
-      <p class="hint">Впишите почту, с которой входите. Придёт письмо со ссылкой (на английском — так задумано); по ссылке — новый пароль. Ссылка действует ${LINK_TEXT}.</p>
-      <label for="e">Почта</label>
+      <p class="sub">${t('Забыли пароль')}</p>
+      <p class="hint">${t('Впишите почту, с которой входите. Придёт письмо со ссылкой (на английском — так задумано); по ссылке — новый пароль. Ссылка действует {link}.', { link: t(LINK_TEXT) })}</p>
+      <label for="e">${t('Почта')}</label>
       <input type="email" id="e" name="email" autocomplete="username" required value="${esc(email)}">
-      <button class="btn" type="submit">Прислать ссылку</button>
+      <button class="btn" type="submit">${t('Прислать ссылку')}</button>
       <div class="err" id="err"></div>
-      <p class="forgot"><button type="button" class="link" id="back">← Ко входу</button></p>
+      <p class="forgot"><button type="button" class="link" id="back">${t('← Ко входу')}</button></p>
     </form>`;
   const f = document.getElementById('f');
   document.getElementById('back').onclick = () => showLogin('', f.e.value.trim());
   f.onsubmit = async ev => {
     ev.preventDefault();
     const addr = f.e.value.trim();
-    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Отправляю…';
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = t('Отправляю…');
     document.getElementById('err').textContent = '';
     const { error } = await st.sb.auth.resetPasswordForEmail(addr, { redirectTo: location.origin + location.pathname });
     if (error) {
-      btn.disabled = false; btn.textContent = 'Прислать ссылку';
+      btn.disabled = false; btn.textContent = t('Прислать ссылку');
       const sec = (error.message.match(/after (\d+) seconds?/i) || [])[1];
       document.getElementById('err').textContent =
-        sec ? `Письмо только что ушло. Повторно — через ${sec} с.`
-        : /rate limit/i.test(error.message) ? 'Писем ушло слишком много. Попробуйте через час.'
-        : /fetch|network/i.test(error.message) ? 'База не ответила. Проверьте связь и попробуйте ещё раз.'
-        : 'Не отправилось: ' + error.message;
+        sec ? t('Письмо только что ушло. Повторно — через {n} с.', { n: sec })
+        : /rate limit/i.test(error.message) ? t('Писем ушло слишком много. Попробуйте через час.')
+        : /fetch|network/i.test(error.message) ? t('База не ответила. Проверьте связь и попробуйте ещё раз.')
+        : t('Не отправилось: {e}', { e: error.message });
       return;
     }
     f.innerHTML = `<h1>WWDC</h1>
-      <p class="sub">Забыли пароль</p>
-      <div class="okmsg">Если <b>${esc(addr)}</b> есть среди участников, письмо придёт в ближайшие минуты, тема «Reset Your Password». Нет во «Входящих» — загляните в «Спам».</div>
-      <p class="hint">Ссылку открывайте один раз: повторно она уже не сработает. Письма нет — можно запросить ещё раз через минуту.</p>
-      <p class="forgot"><button type="button" class="link" id="back">← Ко входу</button></p>`;
+      <p class="sub">${t('Забыли пароль')}</p>
+      <div class="okmsg">${t('Если <b>{addr}</b> есть среди участников, письмо придёт в ближайшие минуты, тема «Reset Your Password». Нет во «Входящих» — загляните в «Спам».', { addr: esc(addr) })}</div>
+      <p class="hint">${t('Ссылку открывайте один раз: повторно она уже не сработает. Письма нет — можно запросить ещё раз через минуту.')}</p>
+      <p class="forgot"><button type="button" class="link" id="back">${t('← Ко входу')}</button></p>`;
     document.getElementById('back').onclick = () => showLogin('', addr);
   };
 }
@@ -315,45 +323,45 @@ async function showNewPassword(welcome = false) {
   $top.hidden = true;
   let name = '';
   if (welcome) {
-    $view.innerHTML = '<p class="muted pad">Загрузка…</p>';
+    $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
     try { name = (await st.sb.from('members').select('display_name').eq('user_id', st.user.id).maybeSingle()).data?.display_name || ''; } catch {}
   }
   $view.innerHTML = `
     <form class="login" id="f" autocomplete="on">
       <h1>WWDC</h1>
-      <p class="sub">${welcome ? 'Добро пожаловать' + (name ? ', ' + esc(name) : '') : 'Новый пароль'}</p>
-      ${welcome ? `<p class="hint">Вас пригласили в WWDC. Задайте себе пароль — им будете входить с почтой <b>${esc(st.user.email)}</b>.</p>`
+      <p class="sub">${welcome ? t('Добро пожаловать') + (name ? ', ' + esc(name) : '') : t('Новый пароль')}</p>
+      ${welcome ? `<p class="hint">${t('Вас пригласили в WWDC. Задайте себе пароль — им будете входить с почтой <b>{email}</b>.', { email: esc(st.user.email) })}</p>`
         : `<p class="hint">${esc(st.user.email)}</p>`}
       <input type="text" name="username" autocomplete="username" value="${esc(st.user.email)}" hidden>
-      <label for="p1">Новый пароль <span class="muted">— не короче 8 знаков</span></label>
+      <label for="p1">${t('Новый пароль')} <span class="muted">${t('— не короче 8 знаков')}</span></label>
       <input type="password" id="p1" autocomplete="new-password" required>
-      <label for="p2">Ещё раз</label>
+      <label for="p2">${t('Ещё раз')}</label>
       <input type="password" id="p2" autocomplete="new-password" required>
-      <button class="btn" type="submit">Сохранить и войти</button>
+      <button class="btn" type="submit">${t('Сохранить и войти')}</button>
       <div class="err" id="err"></div>
-      <p class="forgot"><button type="button" class="link" id="cancel">${welcome ? 'Позже — выйти' : 'Отмена — выйти'}</button></p>
-      ${welcome ? '<p class="hint">Ссылка из письма второй раз не сработает. Вышли без пароля — потом на входе «Забыли пароль?».</p>' : ''}
+      <p class="forgot"><button type="button" class="link" id="cancel">${welcome ? t('Позже — выйти') : t('Отмена — выйти')}</button></p>
+      ${welcome ? `<p class="hint">${t('Ссылка из письма второй раз не сработает. Вышли без пароля — потом на входе «Забыли пароль?».')}</p>` : ''}
     </form>`;
   const f = document.getElementById('f'), $err = document.getElementById('err');
   document.getElementById('cancel').onclick = logout;
   f.onsubmit = async ev => {
     ev.preventDefault();
     const p1 = f.p1.value, p2 = f.p2.value;
-    const e = p1.length < 8 ? 'Не короче 8 знаков.' : p1.length > 72 ? 'Не длиннее 72 знаков.'
-      : /\s/.test(p1) ? 'Без пробелов.' : p1 !== p2 ? 'Пароли не совпадают.' : '';
+    const e = p1.length < 8 ? t('Не короче 8 знаков.') : p1.length > 72 ? t('Не длиннее 72 знаков.')
+      : /\s/.test(p1) ? t('Без пробелов.') : p1 !== p2 ? t('Пароли не совпадают.') : '';
     if (e) { $err.textContent = e; return; }
-    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Сохраняю…'; $err.textContent = '';
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = t('Сохраняю…'); $err.textContent = '';
     const { data, error } = await st.sb.auth.updateUser({ password: p1, data: { temp_password: false, need_password: false } });
     if (error) {
-      btn.disabled = false; btn.textContent = 'Сохранить и войти';
+      btn.disabled = false; btn.textContent = t('Сохранить и войти');
       if (/different|same/i.test(error.message)) {
-        $err.innerHTML = 'Это и есть ваш нынешний пароль — менять нечего. <button type="button" class="link" id="go">Войти</button>';
+        $err.innerHTML = `${t('Это и есть ваш нынешний пароль — менять нечего.')} <button type="button" class="link" id="go">${t('Войти')}</button>`;
         document.getElementById('go').onclick = () => enter();
         return;
       }
-      $err.textContent = /weak|short|characters/i.test(error.message) ? 'Пароль слишком простой: ' + error.message
-        : /session|jwt|expired|missing/i.test(error.message) ? 'Сеанс по ссылке истёк. Запросите новое письмо — «Забыли пароль?».'
-        : 'Не сохранился: ' + error.message;
+      $err.textContent = /weak|short|characters/i.test(error.message) ? t('Пароль слишком простой: {e}', { e: error.message })
+        : /session|jwt|expired|missing/i.test(error.message) ? t('Сеанс по ссылке истёк. Запросите новое письмо — «Забыли пароль?».')
+        : t('Не сохранился: {e}', { e: error.message });
       return;
     }
     if (data?.user) st.user = data.user;
@@ -369,13 +377,41 @@ async function logout() {
   showLogin();
 }
 
+// ---------------------------------------------------------------- язык (0.46)
+// Постоянные надписи шапки (они в index.html) — заново при смене языка.
+function paintChrome() {
+  document.getElementById('logout').textContent = t('Выйти');
+  $me.title = t('Профиль, сменить пароль');
+  // по id, а не $groups/$sects: boot() зовёт это до того, как модуль дочитан до их объявления
+  document.getElementById('groups').setAttribute('aria-label', t('Разделы'));
+  document.getElementById('sects').setAttribute('aria-label', t('Подразделы'));
+}
+function paintMe() {
+  if (st.me) $me.innerHTML = `<span>${esc(st.me.display_name)}</span><span class="rl"> · ${esc(t(st.me.role))}</span>`;
+}
+// Язык из базы (member_settings.lang). Нет столбца (36 не запущен) или строки — остаётся язык устройства.
+async function loadLang() {
+  try {
+    const { data, error } = await st.sb.from('member_settings').select('lang').eq('owner_id', st.user.id).maybeSingle();
+    if (!error && data?.lang && data.lang !== lang()) { setLang(data.lang); paintChrome(); }
+  } catch {}
+}
+// На экране входа — до входа базы нет: выбор запоминает только устройство; после входа — «Профиль».
+function langLinks() {
+  return `<span class="langs">${[['ru', 'Русский'], ['en', 'English']].map(([k, n]) => k === lang()
+    ? `<b>${n}</b>` : `<button type="button" class="link" data-lang="${k}">${n}</button>`).join(' · ')}</span>`;
+}
+function bindLangLinks(root, redraw) {
+  root.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { setLang(b.dataset.lang); paintChrome(); redraw(); });
+}
+
 function showError(e) {
   const m = e?.message || String(e);
   const paused = /fetch|network|failed/i.test(m);
-  $view.innerHTML = `<div class="notice"><h2>База не ответила</h2>
+  $view.innerHTML = `<div class="notice"><h2>${t('База не ответила')}</h2>
     <p class="muted">${esc(m)}</p>
-    ${paused ? '<p>Если так долго — проект Supabase мог уснуть: панель › Resume project.</p>' : ''}
-    <button class="btn ghost" id="again">Повторить</button></div>`;
+    ${paused ? `<p>${t('Если так долго — проект Supabase мог уснуть: панель › Resume project.')}</p>` : ''}
+    <button class="btn ghost" id="again">${t('Повторить')}</button></div>`;
   document.getElementById('again').onclick = enter;
 }
 
@@ -614,11 +650,11 @@ const NAV = [
 let navRole = '', navKey = '', reqN = null, grpN = null;   // grpN — сколько идёт сборов (0.45)
 const $groups = document.getElementById('groups'), $sects = document.getElementById('sects');
 const navItems = g => g.items.filter(i => i[3] !== 'owner' || navRole === 'владелец');
-const itemLabel = i => i[0] === 'req' && reqN?.n ? `${i[2]} · ${reqN.n}` : i[0] === 'group' && grpN ? `${i[2]} · ${grpN}` : i[2];
+const itemLabel = i => i[0] === 'req' && reqN?.n ? `${t(i[2])} · ${reqN.n}` : i[0] === 'group' && grpN ? `${t(i[2])} · ${grpN}` : t(i[2]);
 const clubN = () => (reqN?.n || 0) + (grpN || 0);
-const groupLabel = g => g.k === 'club' && clubN() ? `${g.t} · ${clubN()}` : g.t;
-const itemLink = (i, cls = '') => `<a href="${esc(i[1])}"${i[3] === 'ext' ? ' target="_blank" rel="noopener"' : ''}${cls ? ` class="${cls}"` : ''}${i[0] === 'req' && reqN?.n ? ` title="${esc(reqTitle())}"` : i[0] === 'group' && grpN ? ` title="идёт сборов: ${grpN}"` : ''}>${esc(itemLabel(i))}</a>`;
-const reqTitle = () => [reqN?.pend ? `на рассмотрении: ${reqN.pend}` : '', reqN?.news ? `новые решения по моим: ${reqN.news}` : ''].filter(Boolean).join('; ');
+const groupLabel = g => g.k === 'club' && clubN() ? `${t(g.t)} · ${clubN()}` : t(g.t);
+const itemLink = (i, cls = '') => `<a href="${esc(i[1])}"${i[3] === 'ext' ? ' target="_blank" rel="noopener"' : ''}${cls ? ` class="${cls}"` : ''}${i[0] === 'req' && reqN?.n ? ` title="${esc(reqTitle())}"` : i[0] === 'group' && grpN ? ` title="${esc(t('идёт сборов: {n}', { n: grpN }))}"` : ''}>${esc(itemLabel(i))}</a>`;
+const reqTitle = () => [reqN?.pend ? t('на рассмотрении: {n}', { n: reqN.pend }) : '', reqN?.news ? t('новые решения по моим: {n}', { n: reqN.news }) : ''].filter(Boolean).join('; ');
 // вкладка группы ведёт в раздел, где был последний раз (в этой вкладке браузера); иначе — в первый
 function groupHref(g) {
   let h = ''; try { h = sessionStorage.getItem('wwdc.grp.' + g.k) || ''; } catch {}
@@ -656,8 +692,8 @@ function showHome() {
       <a class="tt" href="${esc(groupHref(g))}">${esc(groupLabel(g))}</a>
       <div class="ts">${navItems(g).map(i => itemLink(i)).join('')}</div>
     </div>`).join('');
-  $view.innerHTML = (isTempPassword() ? `<a class="cwarn tempwarn" href="#/me">Пароль временный — нажмите здесь и смените на свой.</a>` : '')
-    + `<div id="steps"></div><nav class="tiles" aria-label="Разделы">${tiles}</nav>`;
+  $view.innerHTML = (isTempPassword() ? `<a class="cwarn tempwarn" href="#/me">${t('Пароль временный — нажмите здесь и смените на свой.')}</a>` : '')
+    + `<div id="steps"></div><nav class="tiles" aria-label="${esc(t('Разделы'))}">${tiles}</nav>`;
   mountFirstSteps(document.getElementById('steps'));
 }
 

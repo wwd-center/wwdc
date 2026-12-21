@@ -7,6 +7,7 @@
 // Функции и коды — из базы (functions), остальное — текст здесь. Правило: текст говорит то, что делает
 // приложение сейчас; поменялось поведение — поправить раздел тут же.
 
+import { t } from './i18n.js';   // 0.46: «Первые шаги» — по-английски; «Помощь» — следующим шагом
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
 const ctx = { sb: null, user: () => null, me: null, db: () => null, fnOrder: [], onUser: () => {} };
@@ -28,16 +29,16 @@ const STEPS = [
 
 export function mountFirstSteps(el) {
   if (!el || meta().steps_hidden) return;
-  el.innerHTML = `<section class="steps" aria-label="Первые шаги">
-    <div class="sh"><b>Первые шаги</b><span class="muted">— если интересно</span>
-      <span class="sl"><a href="#/help">помощь</a><button type="button" class="link" id="st-hide">скрыть</button></span></div>
-    <ol>${STEPS.map(([h, t, d]) => `<li><a href="${h}">${esc(t)}</a><span class="sd">${esc(d)}</span></li>`).join('')}</ol>
+  el.innerHTML = `<section class="steps" aria-label="${esc(t('Первые шаги'))}">
+    <div class="sh"><b>${t('Первые шаги')}</b><span class="muted">${t('— если интересно')}</span>
+      <span class="sl"><a href="#/help">${t('помощь')}</a><button type="button" class="link" id="st-hide">${t('скрыть')}</button></span></div>
+    <ol>${STEPS.map(([h, n, d]) => `<li><a href="${h}">${esc(t(n))}</a><span class="sd">${esc(t(d))}</span></li>`).join('')}</ol>
     <div class="err" id="st-err"></div>
   </section>`;
   el.querySelector('#st-hide').onclick = async ev => {
     ev.target.disabled = true;
     try { await saveMeta({ steps_hidden: true }); el.innerHTML = ''; }
-    catch (e) { ev.target.disabled = false; el.querySelector('#st-err').textContent = 'Не скрылось: ' + (e.message || e); }
+    catch (e) { ev.target.disabled = false; el.querySelector('#st-err').textContent = t('Не скрылось: {e}', { e: e.message || e }); }
   };
 }
 

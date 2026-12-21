@@ -908,3 +908,10 @@ ul.buyfind li { display: flex; justify-content: space-between; gap: 12px; paddin
 .gpaid { font-size: 14px; margin-top: 6px; }
 .grouporder .bqty button { font-size: 18px; padding: 0 6px; }
 .grouppage .actions { margin: 10px 0 4px; }
+
+/* 0.46: язык — на входе ссылками, в «Профиле» переключателем */
+.login .langs { font-size: 13px; color: var(--muted); }
+.login .langs b { color: var(--fg); font-weight: 400; }
+.langpick { display: flex; gap: 22px; flex-wrap: wrap; margin: 6px 0 4px; }
+.langpick .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; margin: 0; color: var(--fg); font-size: 15px; }
+.langpick .check input { width: 18px; height: 18px; accent-color: #F2F2F2; }

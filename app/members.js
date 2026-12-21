@@ -9,7 +9,8 @@
 // друг / модератор; прямо в members, права владельца уже в базе), «новый пароль», «удалить» (аккаунт и всё
 // личное — каскадом; перед этим функция называет, что уйдёт). Невостребованные приглашения — «отменить».
 // #/me — у всех: кто я, «Сменить пароль».
-import { notify } from './notify.js';     // 0.36.1: пробное письмо владельцу
+import { notify } from './notify.js';
+import { t, lang, setLang, LANGS } from './i18n.js';   // 0.46: «Профиль» и язык; список участников — следующим шагом     // 0.36.1: пробное письмо владельцу
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FN = 'members-admin';
@@ -29,7 +30,7 @@ let dirty = () => false;
 const isDirty = () => { try { return dirty(); } catch { return false; } };
 export function membersCanLeave() {
   if (!isDirty()) return true;
-  if (!confirm('Форма не сохранена. Уйти?')) return false;
+  if (!confirm(t('Форма не сохранена. Уйти?'))) return false;
   dirty = () => false;
   return true;
 }
@@ -316,28 +317,49 @@ async function mountMail(el) {
   const { data, error } = await ctx.sb.from('member_settings').select('email_notify').eq('owner_id', ctx.me.user_id).maybeSingle();
   if (!el.isConnected) return;
   if (error || !data || !('email_notify' in data)) { el.innerHTML = ''; return; }
-  el.innerHTML = `<h2>Письма</h2>
-    <label class="check"><input type="checkbox" id="mb-mailon"${data.email_notify ? ' checked' : ''}> Получать письма WWDC <span class="muted">— на ${esc(ctx.user.email)}</span></label>
-    <div class="hint">${['владелец', 'модератор'].includes(ctx.me.role) ? 'Новые заявки; ' : ''}решения по вашим заявкам; новые участники группы.</div>
-    ${ctx.me.role === 'владелец' ? `<div class="actions"><button type="button" class="btn ghost small" id="mb-test">Пробное письмо себе</button></div>
-      <div class="hint">Проверка функции notify и её секретов (SMTP_USER, SMTP_PASS): письмо придёт на ${esc(ctx.user.email)}, может — в «Спам».</div>` : ''}
+  el.innerHTML = `<h2>${t('Письма')}</h2>
+    <label class="check"><input type="checkbox" id="mb-mailon"${data.email_notify ? ' checked' : ''}> ${t('Получать письма WWDC')} <span class="muted">${t('— на {email}', { email: esc(ctx.user.email) })}</span></label>
+    <div class="hint">${['владелец', 'модератор'].includes(ctx.me.role) ? t('Новые заявки; ') : ''}${t('решения по вашим заявкам; новые участники группы.')}</div>
+    ${ctx.me.role === 'владелец' ? `<div class="actions"><button type="button" class="btn ghost small" id="mb-test">${t('Пробное письмо себе')}</button></div>
+      <div class="hint">${t('Проверка функции notify и её секретов (SMTP_USER, SMTP_PASS): письмо придёт на {email}, может — в «Спам».', { email: esc(ctx.user.email) })}</div>` : ''}
     <div class="muted small" id="mb-mailmsg"></div>`;
   const tb = el.querySelector('#mb-test');
   if (tb) tb.onclick = async () => {
-    tb.disabled = true; tb.textContent = 'Отправляю…';
+    tb.disabled = true; tb.textContent = t('Отправляю…');
     const n = await notify(ctx.sb, 'test');
-    tb.disabled = false; tb.textContent = 'Пробное письмо себе';
+    tb.disabled = false; tb.textContent = t('Пробное письмо себе');
     el.querySelector('#mb-mailmsg').innerHTML = n.ok && n.sent
-      ? 'Письмо ушло — проверьте почту (и «Спам»).' : `<span class="cwarn">${esc(n.msg || 'Письмо не ушло.')}</span>`;
+      ? t('Письмо ушло — проверьте почту (и «Спам»).') : `<span class="cwarn">${esc(n.msg || t('Письмо не ушло.'))}</span>`;
   };
   const cb = el.querySelector('#mb-mailon'), msg = el.querySelector('#mb-mailmsg');
   cb.onchange = async () => {
     cb.disabled = true; msg.textContent = '';
     const { data: d, error: e } = await ctx.sb.from('member_settings').update({ email_notify: cb.checked }).eq('owner_id', ctx.me.user_id).select('email_notify');
     cb.disabled = false;
-    if (e || !d?.length) { cb.checked = !cb.checked; msg.textContent = 'Не сохранилось: ' + (e?.message || 'нет строки настроек'); return; }
-    msg.textContent = cb.checked ? 'Письма включены.' : 'Письма выключены.';
+    if (e || !d?.length) { cb.checked = !cb.checked; msg.textContent = t('Не сохранилось: {e}', { e: e?.message || t('нет строки настроек') }); return; }
+    msg.textContent = cb.checked ? t('Письма включены.') : t('Письма выключены.');
   };
+}
+
+// 0.46: язык интерфейса — member_settings.lang (36_lang.sql), следует за человеком на всех устройствах.
+// Нет столбца (36 не запущен) — язык всё равно меняется, но только на этом устройстве, и об этом сказано.
+// Перерисовку (шапка, эта страница) делает app.js — ctx.onLang. В заголовке — слово и на другом языке: потерявшийся найдёт.
+let langNote = '';
+function mountLang(el) {
+  el.innerHTML = `<h2>${t('Язык')} <span class="muted">· ${lang() === 'en' ? 'Язык' : 'Language'}</span></h2>
+    <div class="langpick">${LANGS.map(([k, n]) => `<label class="check"><input type="radio" name="mb-lang" value="${k}"${k === lang() ? ' checked' : ''}> ${n}</label>`).join('')}</div>
+    ${lang() === 'en' ? `<div class="hint">${t('Переведено пока не всё: где перевода нет — по-русски.')}</div>` : ''}
+    <div class="muted small" id="mb-langmsg">${langNote}</div>`;
+  langNote = '';
+  el.querySelectorAll('input[name=mb-lang]').forEach(r => r.onchange = async () => {
+    const l = r.value;
+    el.querySelectorAll('input').forEach(i => { i.disabled = true; });
+    const { data, error } = await ctx.sb.from('member_settings').update({ lang: l }).eq('owner_id', ctx.me.user_id).select('lang');
+    setLang(l);                                       // до перерисовки: подсказка ниже — уже на новом языке
+    if (error && /lang|column|schema cache|PGRST204/i.test(error.message + ' ' + (error.code || ''))) langNote = `<span class="cwarn">${t('Язык пока не сохраняется в базе — действует на этом устройстве. Владельцу — запустить 36_lang.sql.')}</span>`;
+    else if (error || !data?.length) langNote = `<span class="cwarn">${esc(t('Не сохранилось: {e}', { e: error?.message || t('нет строки настроек') }))}</span>`;
+    ctx.onLang ? ctx.onLang(l) : showProfile(document.getElementById('view'));
+  });
 }
 
 export function showProfile($view) {
@@ -345,71 +367,73 @@ export function showProfile($view) {
   const temp = isTempPassword();
   $view.innerHTML = `<div class="card mbpage">
     <h1>${esc(ctx.me.display_name)}</h1>
-    <p class="muted">${esc(ctx.me.role)} · ${esc(ctx.user.email)}</p>
-    ${temp ? '<div class="cwarn mbwarn">Пароль временный — его знает тот, кто вас заводил. Смените на свой.</div>' : ''}
+    <p class="muted">${esc(t(ctx.me.role))} · ${esc(ctx.user.email)}</p>
+    ${temp ? `<div class="cwarn mbwarn">${t('Пароль временный — его знает тот, кто вас заводил. Смените на свой.')}</div>` : ''}
     <form class="pedit" id="mb-nf" autocomplete="off">
-      <h2>Имя в группе</h2>
-      <label for="mb-n">Так вас видят остальные — в отзывах, опыте, ценах, заявках. Можно ник.</label>
+      <h2>${t('Имя в группе')}</h2>
+      <label for="mb-n">${t('Так вас видят остальные — в отзывах, опыте, ценах, заявках. Можно ник.')}</label>
       <input type="text" id="mb-n" maxlength="30" value="${esc(ctx.me.display_name)}">
-      <div class="actions"><button class="btn small" type="submit" id="mb-ns">Сохранить имя</button></div>
+      <div class="actions"><button class="btn small" type="submit" id="mb-ns">${t('Сохранить имя')}</button></div>
       <div class="err" id="mb-nerr"></div>
     </form>
     <form class="pedit" id="mb-pf" autocomplete="on">
-      <h2>Сменить пароль</h2>
+      <h2>${t('Сменить пароль')}</h2>
       <input type="text" name="username" autocomplete="username" value="${esc(ctx.user.email)}" hidden>
-      <label for="mb-p1">Новый пароль <span class="muted">— не короче 8 знаков</span></label>
+      <label for="mb-p1">${t('Новый пароль')} <span class="muted">${t('— не короче 8 знаков')}</span></label>
       <input type="password" id="mb-p1" autocomplete="new-password">
-      <label for="mb-p2">Ещё раз</label>
+      <label for="mb-p2">${t('Ещё раз')}</label>
       <input type="password" id="mb-p2" autocomplete="new-password">
-      <div class="actions"><button class="btn small" type="submit" id="mb-ps">Сменить пароль</button></div>
+      <div class="actions"><button class="btn small" type="submit" id="mb-ps">${t('Сменить пароль')}</button></div>
       <div class="err" id="mb-perr"></div>
     </form>
+    <div id="mb-lang" class="pedit"></div>
     <div id="mb-mail"></div>
-    <p class="muted small" style="margin-top:28px">Забыли пароль — на экране входа «Забыли пароль?» (придёт письмо) или попросите владельца задать временный.</p>
+    <p class="muted small" style="margin-top:28px">${t('Забыли пароль — на экране входа «Забыли пароль?» (придёт письмо) или попросите владельца задать временный.')}</p>
   </div>`;
   const $ = i => document.getElementById(i);
   const nameNow = () => $('mb-n').value.trim().replace(/\s+/g, ' ');
   dirty = () => !!$('mb-p1').value || nameNow() !== ctx.me.display_name;
+  mountLang($('mb-lang'));
   mountMail($('mb-mail'));
   // 0.38: своё имя (ник) — функция базы set_my_name (27_my_name.sql); правила имени держит база
   $('mb-nf').onsubmit = async ev => {
     ev.preventDefault();
     const n = nameNow(), $e = $('mb-nerr'), $b = $('mb-ns');
-    if (n === ctx.me.display_name) { $e.textContent = 'Имя то же самое.'; return; }
-    $b.disabled = true; $b.textContent = 'Сохраняю…'; $e.textContent = '';
+    if (n === ctx.me.display_name) { $e.textContent = t('Имя то же самое.'); return; }
+    $b.disabled = true; $b.textContent = t('Сохраняю…'); $e.textContent = '';
     const { data, error } = await ctx.sb.rpc('set_my_name', { p_name: n });
-    $b.disabled = false; $b.textContent = 'Сохранить имя';
+    $b.disabled = false; $b.textContent = t('Сохранить имя');
     if (error) {
       $e.textContent = /set_my_name|schema cache|PGRST202|does not exist/i.test(error.message + ' ' + (error.code || ''))
-        ? 'Своё имя пока не сохраняется: владельцу — запустить 27_my_name.sql.' : error.message;
+        ? t('Своё имя пока не сохраняется: владельцу — запустить 27_my_name.sql.') : error.message;
       return;
     }
     ctx.me.display_name = data || n;
     $('mb-n').value = ctx.me.display_name;
     $view.querySelector('h1').textContent = ctx.me.display_name;
     ctx.onName?.(ctx.me.display_name);
-    $e.innerHTML = '<span class="muted">Имя сохранено.</span>';
+    $e.innerHTML = `<span class="muted">${t('Имя сохранено.')}</span>`;
   };
   $('mb-pf').onsubmit = async ev => {
     ev.preventDefault();
     const p1 = $('mb-p1').value, p2 = $('mb-p2').value;
-    const e = p1.length < 8 ? 'Не короче 8 знаков.' : p1.length > 72 ? 'Не длиннее 72 знаков.'
-      : /\s/.test(p1) ? 'Без пробелов.' : p1 !== p2 ? 'Пароли не совпадают.' : '';
+    const e = p1.length < 8 ? t('Не короче 8 знаков.') : p1.length > 72 ? t('Не длиннее 72 знаков.')
+      : /\s/.test(p1) ? t('Без пробелов.') : p1 !== p2 ? t('Пароли не совпадают.') : '';
     if (e) { $('mb-perr').textContent = e; return; }
-    const $b = $('mb-ps'); $b.disabled = true; $b.textContent = 'Меняю…'; $('mb-perr').textContent = '';
+    const $b = $('mb-ps'); $b.disabled = true; $b.textContent = t('Меняю…'); $('mb-perr').textContent = '';
     const { data, error } = await ctx.sb.auth.updateUser({ password: p1, data: { temp_password: false, need_password: false } });
     if (error) {
-      $b.disabled = false; $b.textContent = 'Сменить пароль';
-      $('mb-perr').textContent = /different|same/i.test(error.message) ? 'Новый пароль совпадает со старым.'
-        : /weak|short|characters/i.test(error.message) ? 'Пароль слишком простой: ' + error.message
-        : /reauth/i.test(error.message) ? 'Supabase просит войти заново: выйдите, войдите и смените ещё раз.'
-        : 'Не сменился: ' + error.message;
+      $b.disabled = false; $b.textContent = t('Сменить пароль');
+      $('mb-perr').textContent = /different|same/i.test(error.message) ? t('Новый пароль совпадает со старым.')
+        : /weak|short|characters/i.test(error.message) ? t('Пароль слишком простой: {e}', { e: error.message })
+        : /reauth/i.test(error.message) ? t('Supabase просит войти заново: выйдите, войдите и смените ещё раз.')
+        : t('Не сменился: {e}', { e: error.message });
       return;
     }
     dirty = () => false;
     if (data?.user) ctx.user = data.user;
     ctx.onPassword(data?.user);
-    $view.querySelector('form').outerHTML = '<div class="okmsg">Пароль сменён. В следующий раз входите с новым.</div>';
+    $view.querySelector('#mb-pf').outerHTML = `<div class="okmsg">${t('Пароль сменён. В следующий раз входите с новым.')}</div>`;
     $view.querySelector('.mbwarn')?.remove();
   };
   window.scrollTo(0, 0);
