@@ -1,4 +1,4 @@
-// WWDC · «Докупить» и заказы (buy.js, 0.43): «Гараж › Докупить» (#/buy), заказ (#/buy/o/<id>). Нужен 33_orders.sql.
+// WWDC · «Докупить» и заказы (buy.js, 0.43; 0.45 — строки в общий заказ, баннер идущих сборов): «Гараж › Докупить» (#/buy), заказ (#/buy/o/<id>). Нужен 33_orders.sql.
 // Решено с пользователем 20.12 (21:40–22:05):
 //   * три слоя: ПОЛКА — что есть; «ДОКУПИТЬ» — что купить; ГАЛОЧКИ — что идёт в ближайший заказ;
 //   * список собирается сам (не копия — смотрит на полку): с полки «закончилось», «заканчивается»,
@@ -55,11 +55,12 @@ const ss = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(
 async function load() {
   const db = ctx.db();
   const soft = p => p.catch(() => null);
-  const [eqs, myEq, prices, sups, tb, orders, olines] = await Promise.all([
+  const [eqs, myEq, prices, sups, tb, orders, olines, gords, glines] = await Promise.all([
     ctx.all('equipment', 'id, name, kind, brand_id, url, archived_at'),
     ctx.all('my_equipment', '*', q => q.eq('owner_id', ctx.uid)),
     ctx.all('prices'), ctx.all('suppliers'),
-    soft(ctx.all('to_buy')), ctx.all('orders'), ctx.all('order_lines')
+    soft(ctx.all('to_buy')), ctx.all('orders'), ctx.all('order_lines'),
+    soft(ctx.all('group_orders')), soft(ctx.all('group_order_lines'))   // 0.45: общий заказ (нет 35 — без него)
   ]);
   const has33 = !!tb;
   const eqById = new Map(eqs.map(e => [e.id, e]));
@@ -76,6 +77,14 @@ async function load() {
   for (const l of olines) { const o = ordById.get(l.order_id); if (o) o.lines.push(l); }
   const openByKey = new Map();
   for (const o of ordById.values()) if (OPEN.includes(o.status)) for (const l of o.lines) openByKey.set(keyOf(l), o);
+  // 0.45: моя строка в общем заказе (сбор / заказан) — тоже «уже в заказе»; идущие сборы — для кнопки «в общий заказ»
+  const groups = (gords || []).map(g => ({ ...g, group: true, sup: supById.get(g.supplier_id) || null }));
+  const gById = new Map(groups.map(g => [g.id, g]));
+  for (const l of glines || []) {
+    const g = gById.get(l.order_id);
+    if (g && l.owner_id === ctx.uid && g.status !== 'получен' && !openByKey.has(keyOf(l))) openByKey.set(keyOf(l), g);
+  }
+  const openGroups = groups.filter(g => g.status === 'сбор').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   const item = k => k[0] === 'p' ? prodById.get(+k.slice(1)) : eqById.get(+k.slice(1));
   const itemHref = k => k[0] === 'p' ? '#/p/' + (item(k)?.code || '') : '#/eq/' + k.slice(1);
 
@@ -130,8 +139,10 @@ async function load() {
     L.site = br?.url || (L.kind === 'e' ? it.url : null) || null;
   }
   const list = [...lines.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-  return { has33, list, supById, ordById, eqById, myEqById, prodById, item, itemHref, keyOf };
+  return { has33, list, supById, ordById, eqById, myEqById, prodById, item, itemHref, keyOf, openGroups };
 }
+
+export { load as loadBuy };   // 0.45: «из моего Докупить» в общем заказе (group.js)
 
 // ---------------------------------------------------------------- раскладки
 // lines — отмеченные, не в открытом заказе, с ценой. Возвращает { shops: [{sup, rows:[{L, o}], sum}], total }
@@ -212,6 +223,7 @@ export async function showBuy($v) {
       ${flash ? `<div class="flash">${esc(flash)}</div>` : ''}
       ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
       <div class="muted shelfsum">${d.list.length ? `в заказ: ${go.length}${noPrice.length ? ` · без цены: ${noPrice.length}` : ''}${d.list.some(L => L.open) ? ` · уже в заказах: ${d.list.filter(L => L.open).length}` : ''}` : 'Пока покупать нечего.'}</div>
+      ${d.openGroups.length ? `<div class="gbanner">${d.openGroups.map(g => `<a href="#/group/${g.id}">Общий заказ: <b>${esc(g.organizer_id === ctx.uid ? 'вы собираете' : (ctx.db().who?.get(g.organizer_id) || '—') + ' собирает')}</b> в ${esc(g.sup?.name || 'магазине')}${g.until_date ? ' до ' + esc(ruDate(g.until_date)) : ''} →</a>`).join('')}</div>` : ''}
       <div class="hint muted">Список собирается с полки сам: «закончилось», «заканчивается», «хочу попробовать», инструменты «хочу». Раскладки считают только строки с галочкой.</div>
       ${d.has33 ? `<div class="buyadd"><input type="search" id="b-q" placeholder="Добавить руками: средство или инструмент" autocomplete="off"><ul class="buyfind" id="b-find"></ul></div>` : ''}
       <h2>Нужно · ${need.length}</h2>
@@ -246,7 +258,7 @@ export async function showBuy($v) {
     const why = L.reason === 'заканчивается' ? `заканчивается${L.shelfText ? ' · на полке ' + esc(L.shelfText) : ''}`
       : L.reason === 'хочу' ? 'хочу · инструмент' : L.reason ? esc(L.reason) : 'добавлено руками';
     const extra = [L.qty > 1 ? '× ' + L.qty : '', L.vol ? esc(volText(L.vol, L.unit)) : ''].filter(Boolean).join(' · ');
-    const price = L.open ? `<a class="link bpr" href="#/buy/o/${L.open.id}">в заказе · ${esc(L.open.sup?.name || 'магазин')} · ${esc(L.open.status)}</a>`
+    const price = L.open ? `<a class="link bpr" href="${L.open.group ? '#/group/' : '#/buy/o/'}${L.open.id}">${L.open.group ? 'в общем заказе' : 'в заказе'} · ${esc(L.open.sup?.name || 'магазин')} · ${esc(L.open.status)}</a>`
       : L.from ? `<span class="muted bpr">от ${esc(eur(L.from.cost))}</span>` : '<span class="bpr"><span class="tag wip">цены нет</span></span>';
     return `<li class="${L.open ? 'off' : ''}" data-k="${L.k}">
       <label class="bpick"><input type="checkbox" data-pick="${L.k}"${L.pick && !L.open ? ' checked' : ''}${L.open || !d.has33 ? ' disabled' : ''} aria-label="в заказ"></label>
@@ -254,7 +266,7 @@ export async function showBuy($v) {
       <span class="ss">${why}${extra ? ' · <b>' + extra + '</b>' : ''}</span>
       ${price}
       ${L.note ? `<span class="sn">${esc(L.note)}</span>` : ''}
-      ${d.has33 && !ed && !L.open ? `<span class="sb"><button type="button" class="link" data-ed="${L.k}">править</button>${L.manual ? `<button type="button" class="link" data-rm="${L.k}">убрать</button>` : ''}</span>` : ''}
+      ${d.has33 && !ed && !L.open ? `<span class="sb"><button type="button" class="link" data-ed="${L.k}">править</button>${L.manual ? `<button type="button" class="link" data-rm="${L.k}">убрать</button>` : ''}${d.openGroups.filter(g => L.offers.has(g.supplier_id)).map(g => `<button type="button" class="link" data-grp="${g.id}" data-gk="${L.k}" title="${esc(eur(L.offers.get(g.supplier_id).cost))}">в общий заказ · ${esc(g.sup?.name || 'магазин')}</button>`).join('')}</span>` : ''}
     </li>`;
   };
 
@@ -313,6 +325,16 @@ export async function showBuy($v) {
       refresh(err ? 'Не сохранилось: ' + err.message : '');
     });
     $v.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { ed = b.dataset.ed; draw(); $('b-qty')?.focus(); });
+    // 0.45: строку — в идущий общий заказ (цена этого магазина, снимок; такая уже есть — прибавится)
+    $v.querySelectorAll('[data-grp]').forEach(b => b.onclick = async () => {
+      const L = byK(b.dataset.gk), g = d.openGroups.find(x => x.id === +b.dataset.grp), r = L.offers.get(g.supplier_id).r;
+      lock();
+      const k = { product_id: L.kind === 'p' ? L.id : null, equipment_id: L.kind === 'e' ? L.id : null };
+      const { error } = await ctx.sb.from('group_order_lines').insert({ order_id: g.id, ...k, volume_ml: r.volume_ml,
+        unit: unitOf(L, r), qty: L.qty, price_eur: r.price_eur });
+      if (!error) flash = `«${L.name}» — в общем заказе (${g.sup?.name || 'магазин'}).`;
+      refresh(error ? (/duplicate|unique/i.test(error.message) ? 'Этот объём уже в общем заказе — поправьте «сколько» там.' : 'Не добавилось: ' + error.message) : '');
+    });
     $v.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
       const L = byK(b.dataset.rm);
       if (!confirm(L.reason ? `«${L.name}» добавлено руками. Убрать отметку «руками»? С полки строка останется («${L.reason}»).` : `Убрать «${L.name}» из «Докупить»?`)) return;
@@ -494,7 +516,7 @@ export async function showOrder($v, id) {
 
 // «снова есть»: средство — объём из заказа на полку (есть строка — прибавить / вернуть в наличие, нет — завести),
 // «заканчивается» у средства снимается; инструмент — «есть»
-async function restock(x) {
+export async function restock(x) {   // 0.45: и для общего заказа
   const { l, it } = x;
   if (x.k[0] === 'e') {
     const { data } = await ctx.sb.from('my_equipment').select('owner_id').eq('owner_id', ctx.uid).eq('equipment_id', it.id);

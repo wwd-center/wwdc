@@ -1,4 +1,4 @@
-// WWDC · «Практика» (practice.js, 0.44): «Знания › Практика» (#/practice) — записями, «типа блог».
+// WWDC · «Практика» (practice.js, 0.44; 0.45 — письмо о новом дополнении автору записи и дополнившим): «Знания › Практика» (#/practice) — записями, «типа блог».
 // Нужен 34_practice.sql (practice_posts, practice_links; функции save_practice, delete_practice).
 // Решено с пользователем 20.12:
 //   * пишут ВСЕ участники; запись — заголовок, текст, дата, автор;
@@ -15,6 +15,8 @@
 //   * автор убирает свою запись, только если под ней нет чужих дополнений (иначе — владелец или модератор);
 //   * текст — как написан: абзацы и «- » сохраняются, ссылки https://… кликабельны; разметки нет;
 //   * участника удалили — его записи остаются, подпись «участник удалён».
+
+import { notify } from './notify.js';   // 0.45: письмо о дополнении
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
@@ -196,10 +198,12 @@ export async function showPracticeCard($v, id) {
     const body = $add.value.trim(), $err = $('#pr-adderr'), $b = $('#pr-addb');
     if (!body) { $err.textContent = 'Нечего добавлять.'; return; }
     $b.disabled = true; $b.textContent = 'Сохраняю…'; $err.textContent = '';
-    const { error } = await ctx.sb.rpc('save_practice', { p: { parent_id: p.id, body } });
+    const { data, error } = await ctx.sb.rpc('save_practice', { p: { parent_id: p.id, body } });
     if (error) { $b.disabled = false; $b.textContent = 'Добавить'; $err.textContent = errText(error); return; }
     dirty = () => false;
-    flash = 'Дополнение добавлено.';
+    // 0.45: письмо автору записи и прочим дополнившим (не ушло — дополнение всё равно сохранено)
+    const n = data?.id ? await notify(ctx.sb, 'practice_reply', { id: data.id }) : null;
+    flash = 'Дополнение добавлено.' + (n ? (n.ok ? (n.sent ? ' ' + n.msg : '') : ' ' + n.msg) : '');
     showPracticeCard($v, id);
   };
 

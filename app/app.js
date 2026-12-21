@@ -32,6 +32,8 @@
 //       заказы по магазинам; на «Полке» — «−1» (нужен 33_orders.sql).
 // 0.44: «Практика» (practice.js, #/practice — «Знания › Практика»): записи, дополнения, метки, связи со средством /
 //       инструментом / процедурой и показ в их карточках; перенос документа «Практика WWDC» (нужен 34_practice.sql).
+// 0.45: общий заказ (group.js, #/group — «Клуб › Общий заказ»): сбор у одного, строки у всех, порог доставки,
+//       доставка поровну, письма «открыт сбор» / «получен»; в «Докупить» — «в общий заказ» (нужен 35_group_orders.sql).
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
 // Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
@@ -58,6 +60,7 @@ import { notify } from './notify.js';     // 0.36: письма (серверн�
 import { showHelp, mountFirstSteps, setHelpCtx } from './help.js';   // 0.38
 import { showBuy, showOrder, setBuyCtx, buyCanLeave } from './buy.js';   // 0.43
 import { showPracticeList, showPracticeCard, showPracticeEdit, setPracticeCtx, practiceCanLeave, mountPracticeRefs } from './practice.js';   // 0.44
+import { showGroupList, showGroupNew, showGroupCard, setGroupCtx, groupCanLeave, groupCount } from './group.js';   // 0.45
 import { showEqList, showEqCard, showEqEdit, showEqPropose, showEqIntake, mountEqShelf, setEqCtx, eqCanLeave } from './eq.js';   // 0.41
 
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
@@ -110,7 +113,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave() || !buyCanLeave() || !practiceCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave() || !buyCanLeave() || !practiceCanLeave() || !groupCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -205,12 +208,15 @@ async function enter() {
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setPracticeCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db,   // 0.44
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setGroupCtx({ sb: st.sb, all, uid: st.user.id, role: me.role, db: () => st.db, reloadShelf, onCount: setGroupBadge,   // 0.45
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setHelpCtx({ sb: st.sb, user: () => st.user, me, db: () => st.db, fnOrder: FN_ORDER,
     onUser: u => { st.user = u; setMembersCtx({ user: u }); } });
   reqReset(); setReqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, onCount: setReqBadge,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
   reqCount().then(setReqBadge).catch(() => {});
+  groupCount().then(setGroupBadge).catch(() => {});
   greet();
 }
 
@@ -358,7 +364,7 @@ async function showNewPassword(welcome = false) {
 async function logout() {
   await st.sb.auth.signOut();
   st.user = st.me = st.db = null;
-  carsReset(); schedReset(); itemsReset(); jobsReset(); printReset(); reqReset(); setReqBadge(null);
+  carsReset(); schedReset(); itemsReset(); jobsReset(); printReset(); reqReset(); grpN = null; setReqBadge(null);
   location.hash = '#/';
   showLogin();
 }
@@ -480,7 +486,7 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = /^\/practice(\/|$)/.test(h) ? 'practice' : /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const sect = /^\/group(\/|$)/.test(h) ? 'group' : /^\/practice(\/|$)/.test(h) ? 'practice' : /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
@@ -504,6 +510,11 @@ function route() {
   if (sect === 'buy') {                                             // 0.43: «Докупить» и заказы
     const bo = h.match(/^\/buy\/o\/(\d+)\/?$/);
     return bo ? showOrder($v, +bo[1]) : showBuy($v);
+  }
+  if (sect === 'group') {                                           // 0.45: общий заказ
+    if (/^\/group\/new\/?$/.test(h)) return showGroupNew($v);
+    const gc = h.match(/^\/group\/(\d+)\/?$/);
+    return gc ? showGroupCard($v, +gc[1]) : showGroupList($v);
   }
   if (sect === 'practice') {                                        // 0.44: «Практика»
     const pn = h.match(/^\/practice\/new(?:\/([per])(\d+))?\/?$/);
@@ -598,14 +609,15 @@ const NAV = [
   { k: 'base', t: 'База', items: [['catalog', '#/cat', 'Средства'], ['eq', '#/eq', 'Инструменты'], ['proc', '#/proc', 'Процедуры'], ['pick', '#/pick', 'Подбор']] },
   { k: 'kb', t: 'Знания', items: [['kb', '#/kb', 'Производители'], ['kb-shops', '#/kb/shops', 'Магазины'], ['kb-prices', '#/kb/prices', 'Цены'],
     ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['practice', '#/practice', 'Практика'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
-  { k: 'club', t: 'Клуб', items: [['req', '#/req', 'Заявки'], ['help', '#/help', 'Помощь'], ['members', '#/members', 'Участники', 'owner']] },
+  { k: 'club', t: 'Клуб', items: [['req', '#/req', 'Заявки'], ['group', '#/group', 'Общий заказ'], ['help', '#/help', 'Помощь'], ['members', '#/members', 'Участники', 'owner']] },
 ];
-let navRole = '', navKey = '', reqN = null;
+let navRole = '', navKey = '', reqN = null, grpN = null;   // grpN — сколько идёт сборов (0.45)
 const $groups = document.getElementById('groups'), $sects = document.getElementById('sects');
 const navItems = g => g.items.filter(i => i[3] !== 'owner' || navRole === 'владелец');
-const itemLabel = i => i[0] === 'req' && reqN?.n ? `${i[2]} · ${reqN.n}` : i[2];
-const groupLabel = g => g.k === 'club' && reqN?.n ? `${g.t} · ${reqN.n}` : g.t;
-const itemLink = (i, cls = '') => `<a href="${esc(i[1])}"${i[3] === 'ext' ? ' target="_blank" rel="noopener"' : ''}${cls ? ` class="${cls}"` : ''}${i[0] === 'req' && reqN?.n ? ` title="${esc(reqTitle())}"` : ''}>${esc(itemLabel(i))}</a>`;
+const itemLabel = i => i[0] === 'req' && reqN?.n ? `${i[2]} · ${reqN.n}` : i[0] === 'group' && grpN ? `${i[2]} · ${grpN}` : i[2];
+const clubN = () => (reqN?.n || 0) + (grpN || 0);
+const groupLabel = g => g.k === 'club' && clubN() ? `${g.t} · ${clubN()}` : g.t;
+const itemLink = (i, cls = '') => `<a href="${esc(i[1])}"${i[3] === 'ext' ? ' target="_blank" rel="noopener"' : ''}${cls ? ` class="${cls}"` : ''}${i[0] === 'req' && reqN?.n ? ` title="${esc(reqTitle())}"` : i[0] === 'group' && grpN ? ` title="идёт сборов: ${grpN}"` : ''}>${esc(itemLabel(i))}</a>`;
 const reqTitle = () => [reqN?.pend ? `на рассмотрении: ${reqN.pend}` : '', reqN?.news ? `новые решения по моим: ${reqN.news}` : ''].filter(Boolean).join('; ');
 // вкладка группы ведёт в раздел, где был последний раз (в этой вкладке браузера); иначе — в первый
 function groupHref(g) {
@@ -629,6 +641,13 @@ function setReqBadge(c) {
   reqN = c || null;
   markNav(navKey);
   if (!location.hash.replace(/^#/, '').replace(/^\/$/, '')) showHome();     // на «Главной» — обновить плитку
+}
+
+// 0.45: число у «Общего заказа» — сколько идёт сборов (null — 35 не запущен)
+function setGroupBadge(n) {
+  grpN = n || null;
+  markNav(navKey);
+  if (!location.hash.replace(/^#/, '').replace(/^\/$/, '')) showHome();
 }
 
 // «Главная» — 4 плитки: название ведёт в группу, ниже разделы мелкими ссылками (один тап). Сводки нет.
