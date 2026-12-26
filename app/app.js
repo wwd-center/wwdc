@@ -45,6 +45,8 @@
 //   «not translated» (короткая — «ru», простым текстом — «[ru]»), и на бумаге. Поиск — по обоим языкам. Без 38 — то же, ошибок нет.
 // 0.53: двуязычность, шаг 4, часть 2 — английские поля под русскими в формах редакторов (средство и ограничения, «Применение»,
 //   процедура и шаги, пункт перечня, инструмент); сохранение — save_texts_en (38), только изменённое. SQL не нужен.
+// 0.54: «Знания › Справочники» (refs.js, #/ref/<список>, #/ref/zones/<id>) — функции, зоны с материалами и деталями,
+//   материалы, действия, коды осмотра, способы мойки, этапы; у редакторов (нужен 45_refs.sql).
 // 0.46: двуязычность, шаг 1 — i18n.js (t(), словарь RU→EN), язык в «Профиле» (member_settings.lang, нужен 36_lang.sql);
 //       переведены вход, шапка, «Главная», «Профиль»; остальное — по-русски до следующих шагов.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
@@ -70,6 +72,7 @@ import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
 import { showMembers, showProfile, setMembersCtx, membersCanLeave, isTempPassword, needsPassword, LINK_TEXT } from './members.js';
 import { showMyRatios, mountMyList, setMyCtx, myCanLeave, applyMyRatios, applyGroupExp, expLine, myMark } from './myratio.js';
 import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
+import { showRefs, setRefCtx, refsCanLeave } from './refs.js';   // 0.54
 import { notify } from './notify.js';     // 0.36: письма (серверная функция notify)
 import { showHelp, mountFirstSteps, setHelpCtx } from './help.js';   // 0.38
 import { showBuy, showOrder, setBuyCtx, buyCanLeave } from './buy.js';   // 0.43
@@ -127,7 +130,7 @@ boot();
 let lastHash = location.hash, skipHash = false;
 function onHash() {
   if (skipHash) { skipHash = false; lastHash = location.hash; return; }
-  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave() || !buyCanLeave() || !practiceCanLeave() || !groupCanLeave()) { skipHash = true; location.hash = lastHash; return; }
+  if (!procCanLeave() || !carsCanLeave() || !schedCanLeave() || !itemsCanLeave() || !shelfCanLeave() || !jobsCanLeave() || !reqCanLeave() || !prodCanLeave() || !appsCanLeave() || !membersCanLeave() || !revCanLeave() || !myCanLeave() || !kbCanLeave() || !eqCanLeave() || !buyCanLeave() || !practiceCanLeave() || !groupCanLeave() || !refsCanLeave()) { skipHash = true; location.hash = lastHash; return; }
   lastHash = location.hash;
   route();
 }
@@ -219,6 +222,8 @@ async function enter() {
   setMyCtx({ sb: st.sb, uid: st.user.id, db: () => st.db, reload: reloadCatalog, flash: setProdFlash,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setKbCtx({ sb: st.sb, all, role: me.role, db: () => st.db, reloadCatalog,
+    go: h => { if (location.hash === h) route(); else location.hash = h; } });
+  setRefCtx({ sb: st.sb, all, role: me.role, reload: reloadRefs,   // 0.54
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setEqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, reload: reloadCatalog,   // 0.42: и список брендов
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
@@ -443,6 +448,13 @@ async function reloadCatalog() {
   } catch (e) { showError(e); }
 }
 
+// 0.54: после правки справочника — английские названия, каталог и кэши разделов, где стоят старые названия
+async function reloadRefs() {
+  await loadRef(st.sb);
+  await reloadCatalog();
+  carsReset(); schedReset(); itemsReset(); jobsReset(); printReset();
+}
+
 // ---------------------------------------------------------------- данные
 async function all(table, cols = '*', tweak = q => q) {
   const out = [];
@@ -535,7 +547,7 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = /^\/group(\/|$)/.test(h) ? 'group' : /^\/practice(\/|$)/.test(h) ? 'practice' : /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const sect = /^\/ref(\/|$)/.test(h) ? 'ref' : /^\/group(\/|$)/.test(h) ? 'group' : /^\/practice(\/|$)/.test(h) ? 'practice' : /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
@@ -553,6 +565,10 @@ function route() {
   if (sect === 'members') return showMembers($v);
   if (sect === 'help') return showHelp($v, (h.match(/^\/help\/([a-z]+)/) || [])[1] || '');
   if (sect === 'kb') return showKb($v, kbSub || '', kbCard ? { k: kbCard[1], id: +kbCard[2] } : null);
+  if (sect === 'ref') {                                             // 0.54: справочники
+    const rf = h.match(/^\/ref(?:\/([a-z_]+)(?:\/(\d+))?)?\/?$/) || [];
+    return showRefs($v, rf[1] || 'functions', rf[2] ? +rf[2] : null);
+  }
   if (sect === 'me') { showProfile($v); mountMyList($v.querySelector('.mbpage') || $v); return; }
   if (sect === 'wall') return showWall();
   if (sect === 'shelf') { showShelf($v); const $eq = document.createElement('div'); $eq.className = 'shelfpage eqshelf'; $v.append($eq); return mountEqShelf($eq); }
@@ -657,12 +673,12 @@ const NAV = [
     ['shelf', '#/shelf', 'Полка'], ['wall', '#/wall', 'Стена'], ['buy', '#/buy', 'Докупить']] },
   { k: 'base', t: 'База', items: [['catalog', '#/cat', 'Средства'], ['eq', '#/eq', 'Инструменты'], ['proc', '#/proc', 'Процедуры'], ['pick', '#/pick', 'Подбор']] },
   { k: 'kb', t: 'Знания', items: [['kb', '#/kb', 'Производители'], ['kb-shops', '#/kb/shops', 'Магазины'], ['kb-prices', '#/kb/prices', 'Цены'],
-    ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['practice', '#/practice', 'Практика'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
+    ['kb-channels', '#/kb/channels', 'Каналы и сайты'], ['practice', '#/practice', 'Практика'], ['ref', '#/ref', 'Справочники', 'editor'], ['calc', '../calc/', 'Калькулятор ↗', 'ext']] },
   { k: 'club', t: 'Клуб', items: [['req', '#/req', 'Заявки'], ['group', '#/group', 'Общий заказ'], ['help', '#/help', 'Помощь'], ['members', '#/members', 'Участники', 'owner']] },
 ];
 let navRole = '', navKey = '', reqN = null, grpN = null;   // grpN — сколько идёт сборов (0.45)
 const $groups = document.getElementById('groups'), $sects = document.getElementById('sects');
-const navItems = g => g.items.filter(i => i[3] !== 'owner' || navRole === 'владелец');
+const navItems = g => g.items.filter(i => i[3] === 'owner' ? navRole === 'владелец' : i[3] === 'editor' ? ['владелец', 'модератор'].includes(navRole) : true);
 const itemLabel = i => i[0] === 'req' && reqN?.n ? `${t(i[2])} · ${reqN.n}` : i[0] === 'group' && grpN ? `${t(i[2])} · ${grpN}` : t(i[2]);
 const clubN = () => (reqN?.n || 0) + (grpN || 0);
 const groupLabel = g => g.k === 'club' && clubN() ? `${t(g.t)} · ${clubN()}` : t(g.t);

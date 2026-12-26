@@ -930,3 +930,18 @@ ul.buyfind li { display: flex; justify-content: space-between; gap: 12px; paddin
 .pedit .enrow > textarea:focus, .pedit .enrow > input:focus { border-style: solid; }
 .rrow .enrow { margin-top: 0; }
 .rrow .two .enrow { margin-top: 6px; }
+
+/* 0.54 · справочники */
+.refs h1.ph { font-size: 26px; margin: 4px 0 14px; }
+.refs h1.ph .muted { font-size: 16px; font-weight: 400; }
+.ref-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 18px; }
+.ref-tabs a { border: 1px solid #555; border-radius: 6px; padding: 5px 10px; font-size: 14px; color: var(--muted); text-decoration: none; }
+.ref-tabs a.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.ref-noen { font-size: 12px; border: 1px dashed #555; border-radius: 4px; padding: 0 5px; }
+.ref-g { padding: 20px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+.ref-use { margin-top: 3px; }
+.ref-zed { margin-top: 12px; }
+.refs h2.ref-h { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 30px 0 8px; font-weight: 600; }
+.refs .covmats input:disabled { opacity: .45; }
+.refs .pedit input:disabled { opacity: .6; }
+.refs .flash { margin-bottom: 14px; }
