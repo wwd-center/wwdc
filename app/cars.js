@@ -27,6 +27,7 @@ export const BODY_TYPES = [
   ['пикап', ''],
   ['мотоцикл', 'только лист «кузов», салона нет'],
 ];
+const isMoto = c => c.body_type === 'мотоцикл';
 const FIRST_MATS = ['кожа', 'ткань', 'алькантара'];   // в AppSheet «Материалы салона» были только эти
 const CODE_RE = /^[\p{L}\p{N}][\p{L}\p{N}-]{0,11}$/u;   // идёт в имя PDF наряда: WWDC_2026-12-20_508.pdf
 
@@ -111,7 +112,7 @@ export function showCarCard($view, id, keepScroll) {
       [t('Код'), c.code],
       [t('Тип кузова'), t(c.body_type) + (bt?.[1] ? ` · ${t(bt[1])}` : '')],
       [t('Мин. уровень'), t(LEVELS[c.min_level])],
-      c.body_type === 'мотоцикл' ? null : [t('Материалы салона'), c.mats.length ? c.mats.map(m => rm(m.name)).join(', ') : '—'],
+      [t(isMoto(c) ? 'Материал сиденья' : 'Материалы салона'), c.mats.length ? c.mats.map(m => rm(m.name)).join(', ') : '—'],
       [t('В гараже с'), c.in_garage_since ? ruDate(c.in_garage_since) : '—'],
     ].filter(Boolean);
     $view.innerHTML = `
@@ -304,9 +305,9 @@ export function showCarEdit($view, id) {
         <div class="hint">${t('Наряд не ниже этого уровня, даже если по циклу неделя. «Раз в месяц» — каждый наряд полный.')}</div>
 
         <div id="c-matbox">
-          <h2>${t('Материалы салона')}</h2>
-          <div class="covmats" id="c-mats">${[...first, ...strayMats].map(box).join('') || `<span class="muted">${t('В базе нет поверхностей зоны «Салон».')}</span>`}</div>
-          ${more.length ? `<details class="more"${more.some(m => f.mats.includes(m.id)) ? ' open' : ''}><summary>${t('ещё материалы')}</summary>
+          <h2 id="c-math"></h2>
+          <div class="covmats" id="c-mats">${first.map(box).join('')}${strayMats.length ? `<span class="covmats" data-car>${strayMats.map(box).join('')}</span>` : ''}${first.length + strayMats.length ? '' : `<span class="muted">${t('В базе нет поверхностей зоны «Салон».')}</span>`}</div>
+          ${more.length ? `<details class="more" data-car${more.some(m => f.mats.includes(m.id)) ? ' open' : ''}><summary>${t('ещё материалы')}</summary>
             <div class="covmats">${more.map(box).join('')}</div></details>` : ''}
           <div class="hint">${t('По ним подбираются средства и правила: алькантара — без APC и MZR, кожа — лестница только до Pol Star. Пластик есть почти у всех — отмечать необязательно.')}</div>
         </div>
@@ -337,7 +338,14 @@ export function showCarEdit($view, id) {
     $('c-since').oninput = e => { f.in_garage_since = e.target.value; };
     $('c-note').oninput = e => { f.note = e.target.value; fit(e.target); };
     if ($('c-start')) $('c-start').oninput = e => { f.start = e.target.value; };
-    const moto = () => { $('c-matbox').hidden = f.body_type === 'мотоцикл'; };
+    // 0.55: у мотоцикла — «Материал сиденья»: те же кожа, ткань, алькантара; остальное про салон скрыто
+    const matHint = $('c-math').parentElement.querySelector('.hint').innerHTML;
+    const moto = () => {
+      const m = isMoto(f), box = $('c-matbox');
+      $('c-math').textContent = t(m ? 'Материал сиденья' : 'Материалы салона');
+      box.querySelectorAll('[data-car]').forEach(x => { x.hidden = m; });
+      box.querySelector('.hint').innerHTML = m ? t('По нему в наряде подбираются средства для сиденья. Кожзам — «кожа». Не отмечено — в наряде будут все три.') : matHint;
+    };
     $('c-body').onchange = e => { f.body_type = e.target.value; moto(); };
     moto();
     $('c-matbox').onchange = e => {
@@ -354,7 +362,8 @@ export function showCarEdit($view, id) {
       if (list.some(x => x.code.toLowerCase() === code.toLowerCase() && x.id !== c?.id)) { $err.textContent = t('Код «{c}» уже занят другой машиной.', { c: code }); return; }
       if (!isNew && !dirty()) { location.hash = back; return; }
       $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
-      const mats = f.body_type === 'мотоцикл' ? [] : f.mats;
+      const seat = new Set(first.map(m => m.id));
+      const mats = isMoto(f) ? f.mats.filter(m => seat.has(m)) : f.mats;   // салонное у мотоцикла снимается
       const row = { code, name, body_type: f.body_type, min_level: f.min_level,
         in_garage_since: f.in_garage_since || null, note: f.note.trim() || null };
       try {

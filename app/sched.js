@@ -11,6 +11,7 @@
 // 0.10.1: неделя цикла — по выходным (пт, сб, вс; решено 18.12): неделя вт–пн, отсчёт с пятницы по понедельник
 // относится к одним выходным, следующая неделя — следующие выходные, как бы ни сдвинулся день.
 // 0.11: «Общий перечень» (items.js) — правка общих пунктов владельцем и модераторами; ссылка внизу регламента.
+// 0.55: пункты не для этого типа кузова (schedule_items.for_vehicle) отсеивает my_schedule (46_for_vehicle.sql).
 import { t, rz, rp, ra, rs, rm, rw, ri, txh } from './i18n.js';   // 0.47; 0.51 — справочники
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -61,7 +62,7 @@ async function loadCommon() {
 async function loadMine(carId) {
   const sb = ctx.sb;
   const [cars, counters, settings, mine] = await Promise.all([
-    sb.from('cars').select('id, code, name, min_level').order('code'),
+    sb.from('cars').select('id, code, name, min_level, body_type').order('code'),
     sb.from('counters').select('car_id, date, reason').order('date', { ascending: false }).order('id', { ascending: false }),
     sb.from('member_settings').select('cycle_weeks, schedule_since').maybeSingle(),
     carId ? sb.from('my_schedule').select('*').eq('car_id', carId) : Promise.resolve({ data: [] }),
@@ -320,7 +321,7 @@ export async function showSchedEdit($view, carId, kindKey = '') {
       <h1 class="setitle">${t('Набор пунктов')} · ${esc(car.code)} <span class="muted">${esc(car.name)}</span></h1>
       <div class="hint">${t('Отметь, что входит в регламент этой машины, и с какого уровня: {m} — обязательно, {o} — по состоянию, загрязнению.', { m: MARK['о'], o: MARK['н'] })}
         ${t('Уровни накопительные: месяц включает 2 недели и неделю. {o} может стоять раньше {m} — что не понадобилось или не сделано по необходимости, дальше становится обязательным.', { m: MARK['о'], o: MARK['н'] })}
-        ${t('<b class="stdmark">Жирным с чертой</b> — эталон (общий стандарт); выбирать можно всё.')}${car.min_level > 1 ? ' ' + t('У машины регулярность «{lv}» — пункты более частых уровней войдут в её наряды.', { lv: t(LEVEL_NAME[car.min_level]) }) : ''}</div>
+        ${t('<b class="stdmark">Жирным с чертой</b> — эталон (общий стандарт); выбирать можно всё.')}${car.min_level > 1 ? ' ' + t('У машины регулярность «{lv}» — пункты более частых уровней войдут в её наряды.', { lv: t(LEVEL_NAME[car.min_level]) }) : ''}${car.body_type === 'мотоцикл' ? ' ' + t('Пункты «автомобиль» у мотоцикла не показаны.') : ''}</div>
       <div class="kinds" id="se-k"></div>
       <div class="codes" id="se-f"></div>
       <div id="se-list"></div>

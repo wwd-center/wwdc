@@ -139,6 +139,7 @@ function newItem(p) {
   const rows = [];
   const put = (k, v) => { if (v) rows.push(`<dt>${esc(t(k))}</dt><dd>${esc(v)}</dd>`); };
   put('Вид', p.kind && t(p.kind)); put('Этап', p.stage && rs(p.stage)); put('Уровни', lv); put('Только материал', p.only_name && rm(p.only_name));
+  put('Для кого', p.for_vehicle && t(p.for_vehicle));                 // 0.55; в заявках до 0.55 нет
   put('Функции', (p.functions || []).join(', ')); put('Способы мойки', (p.method_names || []).map(rw).join(', '));
   put('Коды осмотра', (p.codes || []).join(', ')); put('Примечание', p.note);
   return `<div class="rqprod"><b>${esc(l.zone + l.text)}</b><dl class="facts">${rows.join('')}</dl></div>`;

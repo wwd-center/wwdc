@@ -15,6 +15,8 @@
 //     с request_id — заявка сама «принято», у пункта — автор; автору — письмо.
 // 0.53 (двуязычность, шаг 4, часть 2): у редактора под примечанием — поле «EN» (38_texts_en.sql); сохраняется после
 //   save_schedule_item функцией save_texts_en. Правка только английского — save_schedule_item не зовётся.
+// 0.55 (46_for_vehicle.sql, 28.12): «Для кого» — все / автомобиль / мотоцикл: форма, заявка, фильтр и пометка в списке.
+//   Мотоцикл — по типу кузова машины; отбор делает база (my_schedule), здесь только правка.
 import { schedReset, label as itemLabel } from './sched.js';
 import { notify } from './notify.js';
 import { setReqFlash } from './req.js';
@@ -26,6 +28,8 @@ const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','
 const fnIdx = f => { const i = FN_ORDER.indexOf(f); return i < 0 ? 99 : i; };
 const KINDS = [['', 'регулярный', 'Регулярный'], ['spring', 'весна', 'Весна'], ['autumn', 'осень', 'Осень']];
 const MARK = { get m() { return `<i class="mk-m" title="${t('обязательно')}"></i>`; }, get o() { return `<i class="mk-o" title="${t('по необходимости')}"></i>`; } };
+const FOR = ['все', 'автомобиль', 'мотоцикл'];                     // schedule_items.for_vehicle
+const forOf = i => i.for_vehicle || 'все';
 const LV3 = [[0, '—'], [1, 'Нед'], [2, '2 нед'], [3, 'Мес']];
 const lvTxt = l => t({ 1: 'нед', 2: '2 нед', 3: 'мес' }[l]);
 
@@ -84,7 +88,7 @@ const levelsText = i => i.kind === 'регулярный'
 const labelHtml = i => { const lb = itemLabel(i); return `${lb.zone ? `<span class="z">${esc(lb.zone)}</span>` : ''}${esc(lb.text)}`; };
 
 // ---------------------------------------------------------------- список
-let q = '';
+let q = '', who4 = '';           // поиск; для кого ('' — не отбирать)
 export function showItems($view, kindKey = '') {
   withData($view, d => {
     const kind = KINDS.find(k => k[0] === kindKey) || KINDS[0];
@@ -96,23 +100,28 @@ export function showItems($view, kindKey = '') {
           <span class="links"><a class="link" href="#/items/new${kind[0] ? '/' + kind[0] : ''}">${t('новый пункт')}</a></span></div>
         <div class="kinds" style="margin-top:10px">${KINDS.map(k => `<a class="kind${k === kind ? ' on' : ''}" href="#/items${k[0] ? '/' + k[0] : ''}">${t(k[2])} · ${d.items.filter(i => i.kind === k[1]).length}</a>`).join('')}</div>
         <input type="search" id="iq" placeholder="${t('Код, зона, деталь, действие, функция')}" value="${esc(q)}" autocomplete="off" style="margin-top:10px">
+        <div class="codes" id="ifor"></div>
       </div>
       ${msg ? `<div class="flash">${msg}</div>` : ''}
       <div id="il"></div>
       <p class="muted small" style="margin-top:20px">${t('Новый пункт ни у кого сам не включается — у всех он появится в «можно добавить». Уровни по умолчанию — эталон для тех, кто добавит пункт; у кого пункт уже включён, прежние уровни сохранятся.')}</p>`;
     const $q = document.getElementById('iq');
     $q.oninput = () => { q = $q.value; draw(); };
+    document.getElementById('ifor').onclick = e => { const b = e.target.closest('button'); if (!b) return; who4 = b.dataset.v; draw(); };
     draw();
     function draw() {
       const words = norm(q).split(/\s+/).filter(Boolean);
-      const rows = d.items.filter(i => i.kind === kind[1] &&
+      const found = d.items.filter(i => i.kind === kind[1] &&
         words.every(w => norm([i.code, i.zone, i.part, i.action, i.only, i.note, i.note_en, ...i.fns, rz(i.zone), rp(i.part), ra(i.action), rm(i.only)].join(' ')).includes(w)));
+      document.getElementById('ifor').innerHTML = [['', 'все пункты'], ['все', 'для всех'], ['автомобиль', 'автомобиль'], ['мотоцикл', 'мотоцикл']].map(([v, lb]) =>
+        `<button type="button" class="code toggle${who4 === v ? ' on' : ''}" data-v="${v}">${t(lb)} · ${v ? found.filter(i => forOf(i) === v).length : found.length}</button>`).join('');
+      const rows = who4 ? found.filter(i => forOf(i) === who4) : found;
       const stages = new Map();
       for (const i of rows) { if (!stages.has(i.stage)) stages.set(i.stage, []); stages.get(i.stage).push(i); }
       document.getElementById('il').innerHTML = stages.size ? [...stages].map(([st, list]) => `
         <div class="stage">${esc(rs(st))}</div>
         <ul class="list ilist">${list.map(i => `<li><a href="#/items/${esc(i.code)}">
-          <div class="name"><span class="pcode">${esc(i.code)}</span>${labelHtml(i)}</div>
+          <div class="name"><span class="pcode">${esc(i.code)}</span>${labelHtml(i)}${forOf(i) === 'все' ? '' : `<span class="tag">${t(forOf(i))}</span>`}</div>
           <div class="meta">${levelsText(i)}${i.fns.length ? ' · ' + i.fns.map(f => `<span class="code">${esc(f)}</span>`).join(' ') : ''}${i.only ? ` · ${t('только {m}', { m: esc(rm(i.only)) })}` : ''}${i.note ? ` · ${txh(i, 'note', esc, true)}` : ''}</div>
         </a></li>`).join('')}</ul>`).join('') : `<p class="empty">${t('Ничего не нашлось.')}</p>`;
     }
@@ -159,7 +168,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       zone_id: it?.zone_id || '', part_id: it?.part_id || '', action: it?.action || '', only_material_id: it?.only_material_id || '',
       m: it?.mandatory_from || 0, o: it?.optional_from || 0, s: it ? !!it.seasonal_mandatory : true,
       fns: it ? [...it.fns] : [], methods: it ? [...it.methods] : [], codes: it ? [...it.codes] : [], note: it?.note || '',
-      note_en: it?.note_en || '',
+      note_en: it?.note_en || '', fv: it ? forOf(it) : 'все',
       body: propose && req ? req.body || '' : '',
     };
     if (pl) {                                                     // из заявки: то, что заполнил автор (чего уже нет в справочнике — пусто)
@@ -172,6 +181,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
         fns: (pl.functions || []).filter(c => d.funcs.some(x => x.code === c)),
         methods: (pl.methods || []).filter(w => has(d.wm, w)).map(Number),
         codes: (pl.codes || []).filter(c => d.insp.some(x => x.code === c)), note: pl.note || '',
+        fv: FOR.includes(pl.for_vehicle) ? pl.for_vehicle : 'все',
       });
     }
     let place0 = '';                                               // где пункт стоит сейчас (после drawPlace)
@@ -215,6 +225,9 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
         </div>
         <div class="hint">${t('Нового действия нет в списке — заведётся при сохранении. Деталей — только из справочника.')}</div>
 
+        <label>${t('Для кого')}</label><div id="i-for"></div>
+        <div class="hint" id="i-forh"></div>
+
         <h2>${propose ? `${t('Уровни')} <span class="muted" style="text-transform:none;letter-spacing:0">${t('— как вы бы делали; решает редактор')}</span>` : `${t('Уровни по умолчанию')} <span class="muted" style="text-transform:none;letter-spacing:0">${t('— эталон')}</span>`}</h2>
         <div id="i-lv"></div>
         <div class="hint" id="i-lvh"></div>
@@ -250,7 +263,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
     if (propose) { fit($('i-body')); $('i-body').oninput = e => { f.body = e.target.value; fit(e.target); }; }
 
     const stagesOf = k => [...new Set(d.items.filter(i => i.kind === k).map(i => i.stage))].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
-    const txt = i => { const lb = itemLabel(i); return (lb.zone ? lb.zone + ' · ' : '') + lb.text; };
+    const txt = i => { const lb = itemLabel(i); return lb.zone + lb.text; };   // zone уже с « · »
     const inStage = () => d.items.filter(i => i.kind === f.kind && i.stage === f.stage.trim() && i !== it)
       .sort((a, b) => a.sort - b.sort || a.code.localeCompare(b.code));
     // где пункт стоит сейчас: после соседа сверху (или в начале) — чтобы «не трогали» не двигало соседей
@@ -308,6 +321,15 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
         : isNew ? t('Предложение для тех, кто добавит пункт к себе. ◯ может стоять раньше ☐.') : t('<span class="stdmark">Жирным с чертой</span> — как сейчас.');
     }
 
+    function drawFor() {
+      const was = it ? forOf(it) : f.fv;
+      $('i-for').innerHTML = `<span class="seg">${FOR.map(v => `<button type="button" data-v="${v}" class="${f.fv === v ? 'on' : ''}${it && was === v ? ' std' : ''}">${t(v)}</button>`).join('')}</span>`;
+      $('i-forh').innerHTML = f.fv !== was
+        ? t('<b>Меняется, для кого пункт.</b> Регламенты поменяются сразу, наряды — со следующей сборки; уже собранные останутся как есть.')
+        : t('Мотоцикл — по типу кузова машины, остальные типы — автомобиль. Чужой пункт в регламенте и наряде не виден.');
+    }
+    $('i-for').onclick = e => { const b = e.target.closest('button'); if (!b) return; f.fv = b.dataset.v; drawFor(); };
+
     const kindBox = $('i-kind');
     if (kindBox) kindBox.onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
@@ -342,7 +364,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
     $('i-wm').onchange = e => { const w = +e.target.dataset.w; f.methods = e.target.checked ? [...f.methods, w] : f.methods.filter(x => x !== w); };
     $('i-ic').onchange = e => { const c = e.target.dataset.c; f.codes = e.target.checked ? [...f.codes, c] : f.codes.filter(x => x !== c); };
     if (it) f.after = placeNow();                                 // правка: «где стоит сейчас»
-    drawStage(); drawParts(); drawPrev(); drawLv();
+    drawStage(); drawParts(); drawPrev(); drawLv(); drawFor();
 
     $('if').onsubmit = async ev => {
       ev.preventDefault();
@@ -367,7 +389,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
       const keep = it && it.kind === f.kind && it.stage === f.stage.trim() && f.after === place0;
       const p = { kind: f.kind, stage: f.stage.trim(), sort: keep ? String(it.sort) : '', zone_id: f.zone_id || null, part_id: f.part_id || null,
         action: f.action.trim(), only_material_id: f.only_material_id || null, note: f.note,
-        functions: f.fns, methods: f.methods, codes: f.codes };
+        functions: f.fns, methods: f.methods, codes: f.codes, for_vehicle: f.fv };
       if (f.kind === 'регулярный') { p.mandatory_from = f.m; p.optional_from = f.o; } else p.seasonal_mandatory = f.s;
       if (!isNew) { p.id = it.id; p.updated_at = it.updated_at; }
       if (intake) p.request_id = req.id;
@@ -413,7 +435,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
         only_material_id: f.only_material_id || null, only_name: name(d.mats, f.only_material_id),
         m: f.kind === 'регулярный' ? f.m : 0, o: f.kind === 'регулярный' ? f.o : 0, s: f.kind === 'регулярный' ? null : f.s,
         functions: [...f.fns].sort((a, b) => fnIdx(a) - fnIdx(b)), methods: f.methods, method_names: f.methods.map(w => name(d.wm, w)),
-        codes: f.codes, note: f.note.trim() };
+        codes: f.codes, note: f.note.trim(), for_vehicle: f.fv };
       const label0 = $b.textContent;
       $b.disabled = true; $b.textContent = t('Отправляю…'); $err.textContent = '';
       const row = { kind: 'новый пункт', target_table: null, target_code: null, payload: pload, body: f.body.trim() };
