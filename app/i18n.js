@@ -1672,6 +1672,8 @@ const EN = {
   'Что': 'What',
   'Видят': 'Who sees',
   'Вносят и правят': 'Who adds and edits',
+  'видят:': 'who sees:',
+  'правят:': 'who edits:',
   '«Только сам» значит буквально: владелец чужих машин и нарядов тоже не видит. Держится в базе, а не в кнопках.': '“Only yourself” means literally that: the owner does not see other people’s cars and jobs either. It is enforced in the base, not in the buttons.',
   'Функция — что делаем, а не чем. В регламенте и наряде стоят функции; средство подбирается к функции по материалу. У строки «Применения» — функция, место (зона и материал), роль и пропорция.': 'A function is what we do, not what we do it with. The schedule and the job list functions; a product is matched to a function by material. An “Applications” row has a function, a place (zone and material), a role and a dilution.',
   '<b>Роль</b> строки: основной — чем обычно; допустимый — тоже можно. <b>Шаг</b> — порядок разных средств на одном месте: 1 — начать, 2 — если не справилось, 3 — крайний случай. <b>Острота</b> ●○○ ●●○ ●●● — насколько крепко развести одно средство (APC и CLN); разные средства по ней не сравниваются. У полиролей (POL) — класс словами производителя, Cut и Gloss с этикетки.': 'The row’s <b>role</b>: primary — what you normally use; acceptable — also fine. <b>Step</b> — the order of different products in one place: 1 — start here, 2 — if that was not enough, 3 — last resort. <b>Sharpness</b> ●○○ ●●○ ●●● — how strong to mix one product (APC and CLN); it does not compare different products. Polishes (POL) carry a class in the manufacturer’s words, plus Cut and Gloss from the label.',

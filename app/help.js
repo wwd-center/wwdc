@@ -104,7 +104,7 @@ function rolesHtml() {
   ];
   return `<p>${t('Вы — <b>{r}</b>. Ролей три: {all}.', { r: esc(ctx.me?.role ? t(ctx.me.role) : '—'), all: Object.values(ROLES).map(x => esc(t(x))).join('; ') })}</p>
     <table class="htab"><thead><tr><th>${t('Что')}</th><th>${t('Видят')}</th><th>${t('Вносят и правят')}</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${esc(t(r[0]))}</td><td>${esc(t(r[1]))}</td><td>${esc(t(r[2]))}</td></tr>`).join('')}</tbody></table>
+    ${rows.map(r => `<tr><td>${esc(t(r[0]))}</td><td data-l="${esc(t('видят:'))}">${esc(t(r[1]))}</td><td data-l="${esc(t('правят:'))}">${esc(t(r[2]))}</td></tr>`).join('')}</tbody></table>
     <p class="muted">${t('«Только сам» значит буквально: владелец чужих машин и нарядов тоже не видит. Держится в базе, а не в кнопках.')}</p>`;
 }
 

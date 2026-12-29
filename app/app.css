@@ -816,8 +816,7 @@ table.apps td.r .xp.mine { color: var(--fg); }
   .help .htab tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .help .htab td { border: 0; padding: 1px 0; }
   .help .htab td:first-child { font-weight: 600; }
-  .help .htab td:nth-child(2)::before { content: "видят: "; color: var(--muted); }
-  .help .htab td:nth-child(3)::before { content: "правят: "; color: var(--muted); }
+  .help .htab td[data-l]::before { content: attr(data-l) " "; color: var(--muted); }   /* 0.60.1: подпись — из help.js, с переводом */
 }
 
 /* 0.40 · «Знания»: карточки, значок сайта */
