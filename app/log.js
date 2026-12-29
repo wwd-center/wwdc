@@ -6,6 +6,7 @@
 //   * сохранения, где по существу ничего не изменилось, не показываются;
 //   * удалённая запись «Практики» — только факт: текст скрыт и у прежних её правок (в базе он редакторам доступен).
 // 0.59: история одного средства (#/log/p/<код>, ссылка внизу карточки) — паспорт, «Применение», ограничения; по id, не по названию; без цен.
+// 0.61: то же у процедуры, пункта регламента и инструмента — #/log/proc/<код>, #/log/item/<код>, #/log/eq/<id>; что входит — в SOLO.
 // Незнакомая таблица или столбец показываются под именем из базы — новое не потеряется, а подпись дописать в TB / F.
 
 import { t, tc, rz, rm, rp, ra, rs, rw, rf, rsurf } from './i18n.js';
@@ -135,6 +136,8 @@ function diff(tb, a, b) {
 
 // ---------------------------------------------------------------- строки одного сохранения → предметы
 const canon = r => { const o = { ...r }; for (const k of SKIP) if (k !== 'post_id' && k !== 'item_id') delete o[k]; return JSON.stringify(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1)); };
+// правка, где сменился только порядок
+const onlySort = r => r.op === 'UPDATE' && r.d?.length === 1 && r.d[0][0] === 'sort';
 const stepKey = r => r.table_name === 'procedure_steps' && `${(r.old_row || r.new_row)?.procedure_id}|${(r.old_row || r.new_row)?.step_no}`;
 function squash(rows) {
   rows = [...rows].sort((a, b) => a.id - b.id).map(r => ({ ...r }));
@@ -161,7 +164,6 @@ function squash(rows) {
   }
   let res = out.filter(r => !r.off).filter(r => r.op !== 'UPDATE' || (r.d = diff(r.table_name, r.old_row, r.new_row)).length);
   // сдвиг порядка у соседей при вставке пункта — не правка этих пунктов
-  const onlySort = r => r.op === 'UPDATE' && r.d.length === 1 && r.d[0][0] === 'sort';
   if (res.some(r => !onlySort(r))) res = res.filter(r => !onlySort(r));
   return res;
 }
@@ -182,11 +184,11 @@ function rootOf(r, procs) {
     default: return [tb, x[keyCol(tb)] ?? r.row_key];
   }
 }
-function build(rows) {
+function build(rows, solo) {
   const list = squash(rows), objs = new Map();
   const procs = new Set(rows.filter(r => r.table_name === 'procedures').map(r => String((r.new_row?.id != null ? r.new_row : r.old_row)?.id)));
   for (const r of list) {
-    const [tb, id] = rootOf(r, procs), k = `${tb}|${id}`;
+    const [tb, id] = solo ? [solo.tb, solo.id] : rootOf(r, procs), k = `${tb}|${id}`;
     let o = objs.get(k);
     if (!o) objs.set(k, o = { tb, id, sect: TB[tb]?.[0] || '', main: null, kids: [] });
     if (r.table_name === tb && tb !== 'prices') o.main = r; else o.kids.push(r);
@@ -339,16 +341,28 @@ function openEntry(el, e, solo) {
 // ---------------------------------------------------------------- чтение ленты порциями
 const flt = { who: '', sect: '', q: '' };       // живёт, пока открыта вкладка
 const tablesOf = s => Object.keys(TB).filter(k => TB[k][0] === s).concat(s === 'proc' ? ['equipment_procedures'] : s === 'eq' ? ['procedures'] : []);
-// всё о средстве id: его строка, «Применение», ограничения (в удалённых — по прежнему снимку)
-const ofProduct = id => { const eq = k => `or(new_row->>${k}.eq.${id},old_row->>${k}.eq.${id})`;
-  return `and(table_name.eq.products,${eq('id')}),and(table_name.in.(applications,restrictions),${eq('product_id')})`; };
-function reader(prod) {
+// история одного предмета: его таблица, чем он назван в адресе, вложенные таблицы и их столбец-ссылка, карточка, что входит, что сказать, если его нет.
+// equipment_procedures — и у процедуры, и у инструмента: относится к тому, чья история открыта.
+const SOLO = {
+  p: { tb: 'products', key: 'code', col: 'product_id', kids: ['applications', 'restrictions'], href: r => `#/p/${r.code}`, title: r => r.name,
+    about: 'Паспорт, «Применение» и ограничения этого средства. Цены — в общем журнале.', list: ['#/cat', '← Средства'], none: 'Средства с кодом «{c}» нет.' },
+  proc: { tb: 'procedures', key: 'code', col: 'procedure_id', kids: ['procedure_steps', 'procedure_coverage', 'equipment_procedures'], href: r => `#/proc/${r.code}`, title: r => procName(r.id),
+    about: 'Паспорт, шаги, привязка и инструменты этой процедуры.', list: ['#/proc', '← Процедуры'], none: 'Процедуры «{c}» нет.' },
+  item: { tb: 'schedule_items', key: 'code', col: 'item_id', kids: ['schedule_item_functions', 'schedule_item_methods', 'schedule_item_codes'], href: r => `#/items/${r.code}`, title: r => itemName(r),
+    about: 'Паспорт, функции, способы мойки и коды осмотра этого пункта.', list: ['#/items', '← Общий перечень'], none: 'Пункта «{c}» нет (удалён?).' },
+  eq: { tb: 'equipment', key: 'id', col: 'equipment_id', kids: ['equipment_products', 'equipment_procedures'], href: r => `#/eq/${r.id}`, title: r => r.name,
+    about: 'Паспорт, средства и процедуры этого инструмента. Цены — в общем журнале.', list: ['#/eq', '← Инструменты'], none: 'Такого инструмента нет.' },
+};
+// всё о предмете: его строка и вложенные (в удалённых — по прежнему снимку)
+const ofSolo = ({ tb, id, col, kids }) => { const eq = k => `or(new_row->>${k}.eq.${id},old_row->>${k}.eq.${id})`;
+  return `and(table_name.eq.${tb},${eq('id')}),and(table_name.in.(${kids}),${eq(col)})`; };
+function reader(solo) {
   let last = null, end = false, buf = [];
-  const f = prod ? { who: '', sect: '', q: '' } : { ...flt }, q = f.q.trim().toLowerCase();   // отборы общего журнала к средству не относятся
+  const f = solo ? { who: '', sect: '', q: '' } : { ...flt }, q = f.q.trim().toLowerCase();   // отборы общего журнала к одному предмету не относятся
   const page = async () => {
     let r = ctx.sb.from('audit_log').select('*').order('id', { ascending: false }).limit(PAGE);
     if (last != null) r = r.lt('id', last);
-    if (prod) r = r.or(ofProduct(+prod.id));
+    if (solo) r = r.or(ofSolo(solo));
     if (f.who) r = f.who === 'sql' ? r.is('changed_by', null) : r.eq('changed_by', f.who);
     if (f.sect) r = r.in('table_name', tablesOf(f.sect));
     const { data, error } = await r;
@@ -359,6 +373,8 @@ function reader(prod) {
   };
   const keyOf = r => `${r.changed_at}|${r.changed_by || ''}`;
   const queue = [];
+  // у предмета сменился только порядок: если в том же сохранении правили что-то ещё — его лишь подвинули (общий журнал такое тоже не показывает)
+  const shifted = async r => squash((await ctx.all('audit_log', '*', q => q.eq('changed_at', r.changed_at).order('id'))).filter(x => keyOf(x) === keyOf(r))).some(x => !onlySort(x));
   return {
     get done() { return end && !buf.length && !queue.length; },
     async next(n) {
@@ -368,13 +384,15 @@ function reader(prod) {
         // последнее сохранение порции могло прийти не целиком — ждёт следующей
         const tail = end ? null : keyOf(buf[buf.length - 1]), by = new Map(), rest = [];
         for (const r of buf) { const k = keyOf(r); if (k === tail) { rest.push(r); continue; } (by.get(k) || by.set(k, []).get(k)).push(r); }
-        buf = rest;
+        const fresh = [];
         for (const rows of by.values()) {
-          let objs = build(rows);
+          let objs = build(rows, solo);
+          if (solo && objs[0]?.main && !objs[0].kids.length && onlySort(objs[0].main) && await shifted(rows[0])) continue;
           if (f.sect) objs = objs.filter(o => o.sect === f.sect);
           if (q) objs = objs.filter(o => o.find.includes(q));
-          if (objs.length) queue.push({ at: rows[0].changed_at, by: rows[0].changed_by, objs });
+          if (objs.length) fresh.push({ at: rows[0].changed_at, by: rows[0].changed_by, objs });
         }
+        buf = rest; queue.push(...fresh);            // только целиком: при обрыве связи «Повторить» ничего не потеряет
       }
       return queue.splice(0, n);
     },
@@ -382,16 +400,23 @@ function reader(prod) {
 }
 
 // ---------------------------------------------------------------- экран
-export async function showLog($v, prod = null) {
+// one — { k: вид из SOLO, key: код или id из адреса }; без него — общий журнал
+export async function showLog($v, one = null) {
   if (!['владелец', 'модератор'].includes(ctx.role)) { $v.innerHTML = `<p class="muted pad">${t('Журнал видят владелец и модераторы.')}</p>`; return; }
   $v.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   const fail = e => `<div class="notice"><h2>${t('Журнал не загрузился')}</h2><p class="muted">${esc(e.message)}</p></div>`;
   try { await loadNames(); } catch (e) { $v.innerHTML = fail(e); return; }
+  let solo = null;
+  if (one) {
+    const S = SOLO[one.k], r = [...N[S.tb].values()].find(x => String(x[S.key]) === one.key);
+    if (!r) { $v.innerHTML = `<a class="back" href="${S.list[0]}">${t(S.list[1])}</a><p>${t(S.none, { c: esc(one.key) })}</p>`; return; }
+    solo = { ...S, id: r.id, row: r };
+  }
   const people = [...N.members.values()].sort((a, b) => a.display_name.localeCompare(b.display_name, 'ru'));
   if (flt.who && flt.who !== 'sql' && !N.members.has(flt.who)) flt.who = '';
   const opt = (v, n, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(n)}</option>`;
-  $v.innerHTML = `<div class="logpage">${prod ? `<a class="back" href="#/p/${esc(prod.code)}">← ${esc(prod.name)}</a><h1 class="ph">${t('История правок')}</h1>
-    <p class="muted small">${t('Паспорт, «Применение» и ограничения этого средства. Цены — в общем журнале.')} <a href="#/log">${t('весь журнал')}</a></p>` : `<h1 class="ph">${t('Журнал')}</h1>
+  $v.innerHTML = `<div class="logpage">${solo ? `<a class="back" href="${esc(solo.href(solo.row))}">← ${esc(solo.title(solo.row))}</a><h1 class="ph">${t('История правок')}</h1>
+    <p class="muted small">${t(solo.about)} <a href="#/log">${t('весь журнал')}</a></p>` : `<h1 class="ph">${t('Журнал')}</h1>
     <p class="muted small">${t('Кто и что менял в общем. Записывает база сама; править — в карточке.')}</p>
     <div class="pedit lg-f">
       <select id="lg-who" aria-label="${esc(t('Кто'))}">${opt('', t('все люди'), flt.who)}${people.map(m => opt(m.user_id, m.display_name, flt.who)).join('')}${opt('sql', t('через SQL'), flt.who)}</select>
@@ -407,20 +432,20 @@ export async function showLog($v, prod = null) {
     let got;
     try { got = await rd.next(SHOW); } catch (e) { if (me === run) { $e.textContent = t('Журнал не загрузился') + ': ' + e.message; $m.disabled = false; $m.textContent = t('Повторить'); $m.hidden = false; $l.querySelector('.lg-wait')?.remove(); } return; }
     if (me !== run || !$v.isConnected) return;
-    if (!list.length) $l.innerHTML = got.length ? '' : `<p class="muted pad">${t(!prod && (flt.who || flt.sect || flt.q.trim()) ? 'По этому отбору записей нет.' : 'Записей пока нет.')}</p>`;
+    if (!list.length) $l.innerHTML = got.length ? '' : `<p class="muted pad">${t(!solo && (flt.who || flt.sect || flt.q.trim()) ? 'По этому отбору записей нет.' : 'Записей пока нет.')}</p>`;
     for (const e of got) {
       const d = day(e.at);
       if (d !== lastDay) { lastDay = d; $l.insertAdjacentHTML('beforeend', `<h2 class="lg-day">${d}</h2><ul class="lg-l"></ul>`); }
       list.push(e);
-      $l.lastElementChild.insertAdjacentHTML('beforeend', entryHtml(e, list.length - 1, !!prod));
+      $l.lastElementChild.insertAdjacentHTML('beforeend', entryHtml(e, list.length - 1, !!solo));
       const el = $l.lastElementChild.lastElementChild.firstElementChild;
-      el.addEventListener('toggle', () => { if (el.open) openEntry(el, e, !!prod); });
+      el.addEventListener('toggle', () => { if (el.open) openEntry(el, e, !!solo); });
     }
     $m.disabled = false; $m.textContent = t('ещё'); $m.hidden = rd.done;
   }
-  const restart = () => { run++; rd = reader(prod); list = []; lastDay = ''; $m.hidden = true; $l.innerHTML = `<p class="muted pad lg-wait">${t('Загрузка…')}</p>`; return more(run); };
+  const restart = () => { run++; rd = reader(solo); list = []; lastDay = ''; $m.hidden = true; $l.innerHTML = `<p class="muted pad lg-wait">${t('Загрузка…')}</p>`; return more(run); };
   $m.onclick = () => more(run);
-  if (prod) { window.scrollTo(0, 0); return restart(); }
+  if (solo) { window.scrollTo(0, 0); return restart(); }
   $v.querySelector('#lg-who').onchange = ev => { flt.who = ev.target.value; restart(); };
   $v.querySelector('#lg-sect').onchange = ev => { flt.sect = ev.target.value; restart(); };
   let tm; $v.querySelector('#lg-q').oninput = ev => { flt.q = ev.target.value; clearTimeout(tm); tm = setTimeout(restart, 300); };

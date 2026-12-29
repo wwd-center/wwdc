@@ -49,6 +49,7 @@
 //   материалы, действия, коды осмотра, способы мойки, этапы; у редакторов (нужен 45_refs.sql).
 // 0.58: «Клуб › Журнал» (log.js, #/log) — кто и что менял в общем, у редакторов; читает audit_log, SQL не нужен.
 // 0.59: «История правок» внизу карточки средства (#/log/p/<код>) — тот же журнал по одному средству; у редакторов.
+// 0.61: «История правок» — и у процедуры, пункта регламента и инструмента: #/log/proc/<код>, #/log/item/<код>, #/log/eq/<id>.
 // 0.46: двуязычность, шаг 1 — i18n.js (t(), словарь RU→EN), язык в «Профиле» (member_settings.lang, нужен 36_lang.sql);
 //       переведены вход, шапка, «Главная», «Профиль»; остальное — по-русски до следующих шагов.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
@@ -551,14 +552,14 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const logOf = (h.match(/^\/log\/p\/([a-z0-9-]+)\/?$/) || [])[1];      // 0.59: история одного средства
+  const logOf = h.match(/^\/log\/(p|proc|item|eq)\/([A-Za-z0-9-]+)\/?$/);   // 0.59: история одного средства; 0.61: и процедуры, пункта, инструмента
   const sect = logOf || /^\/log\/?$/.test(h) ? 'log' : /^\/ref(\/|$)/.test(h) ? 'ref' : /^\/group(\/|$)/.test(h) ? 'group' : /^\/practice(\/|$)/.test(h) ? 'practice' : /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
   const kbCard = h.match(/^\/kb\/([bsc])\/(\d+)\/?$/);                 // 0.40: карточка производителя / магазина / канала
   const kbSub = kbCard ? { b: '', s: 'shops', c: 'channels' }[kbCard[1]] : (h.match(/^\/kb\/(shops|channels|prices)/) || [])[1];
-  markNav(logOf ? 'catalog' : sect === 'kb' && kbSub ? 'kb-' + kbSub : sect);
+  markNav(logOf ? { p: 'catalog', proc: 'proc', item: 'sched', eq: 'eq' }[logOf[1]] : sect === 'kb' && kbSub ? 'kb-' + kbSub : sect);
   leaveWall();
   window.wwdcPrintName = null;
   document.body.classList.remove('jpmode');
@@ -570,8 +571,7 @@ function route() {
   if (sect === 'members') return showMembers($v);
   if (sect === 'help') return showHelp($v, (h.match(/^\/help\/([a-z]+)/) || [])[1] || '');
   if (sect === 'kb') return showKb($v, kbSub || '', kbCard ? { k: kbCard[1], id: +kbCard[2] } : null);
-  if (logOf && !st.db.byCode.has(logOf)) { $v.innerHTML = `<a class="back" href="#/cat">${t('← Средства')}</a><p>${t('Средства с кодом «{c}» нет.', { c: esc(logOf) })}</p>`; return; }
-  if (sect === 'log') return showLog($v, logOf ? st.db.byCode.get(logOf) : null);   // 0.58: журнал; 0.59: и по средству
+  if (sect === 'log') return showLog($v, logOf && { k: logOf[1], key: /^(proc|item)$/.test(logOf[1]) ? logOf[2].toUpperCase() : logOf[2] });   // 0.58: журнал; 0.59, 0.61: и по одному предмету
   if (sect === 'ref') {                                             // 0.54: справочники
     const rf = h.match(/^\/ref(?:\/([a-z_]+)(?:\/(\d+))?)?\/?$/) || [];
     return showRefs($v, rf[1] || 'functions', rf[2] ? +rf[2] : null);

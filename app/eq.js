@@ -192,6 +192,7 @@ export async function showEqCard($v, id) {
       ${e.procs.length ? `<h2>${t('В процедурах')}</h2><ul class="eq">${e.procs.map(p => `<li><a href="#/proc/${esc(p.code)}">${esc(p.code)}</a> ${txh(p, 'name', esc, true)}</li>`).join('')}</ul>` : ''}
       <div id="eq-pract"></div>
       <h2>${t('Где купить')} <a class="h2link" href="#/kb/prices">${t('все цены')}</a></h2><div id="eq-prices"></div>
+      ${isEditor() ? `<p class="small" style="margin-top:28px"><a class="muted" id="eq-hist" href="#/log/eq/${e.id}">${t('История правок')}</a></p>` : ''}
     </article>`;
   flash = '';
   mountMine($v.querySelector('#eq-my'), e, d.has30, () => showEqCard($v, id));

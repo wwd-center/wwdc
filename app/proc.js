@@ -251,7 +251,8 @@ export function showProcCard($view, db, code) {
     <nav class="pnav no-print">
       ${prev ? `<a href="#/proc/${prev.code}">← ${esc(prev.code)} ${esc(txs(prev, 'name'))}</a>` : '<span></span>'}
       ${next ? `<a href="#/proc/${next.code}">${esc(next.code)} ${esc(txs(next, 'name'))} →</a>` : '<span></span>'}
-    </nav>`;
+    </nav>
+    ${ed ? `<p class="small no-print" style="margin-top:28px"><a class="muted" id="pr-hist" href="#/log/proc/${esc(p.code)}">${t('История правок')}</a></p>` : ''}`;
   window.wwdcPrintName = window.wwdcPrintFile?.(p.code, p.changed_on);   // WWDC_<ред.>_P21
   mountPracticeRefs(document.getElementById('pr-pract'), 'procedure_id', p.id);   // 0.44
   const $err = document.getElementById('perr');

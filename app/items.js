@@ -255,6 +255,7 @@ export function showItemEdit($view, code, kindKey = '', retried = false, opt = {
           ${!isNew && isOwner() ? `<button class="btn ghost right danger" type="button" id="i-del">${t('Удалить')}</button>` : ''}
         </div>
         <div class="err" id="i-err"></div>
+        ${it ? `<p class="small" style="margin-top:28px"><a class="muted" id="i-hist" href="#/log/item/${esc(it.code)}">${t('История правок')}</a></p>` : ''}
       </form>`;
 
     const $ = id => document.getElementById(id);
