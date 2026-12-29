@@ -309,7 +309,7 @@ export function showCarEdit($view, id) {
           <div class="covmats" id="c-mats">${first.map(box).join('')}${strayMats.length ? `<span class="covmats" data-car>${strayMats.map(box).join('')}</span>` : ''}${first.length + strayMats.length ? '' : `<span class="muted">${t('В базе нет поверхностей зоны «Салон».')}</span>`}</div>
           ${more.length ? `<details class="more" data-car${more.some(m => f.mats.includes(m.id)) ? ' open' : ''}><summary>${t('ещё материалы')}</summary>
             <div class="covmats">${more.map(box).join('')}</div></details>` : ''}
-          <div class="hint">${t('По ним подбираются средства и правила: алькантара — без APC и MZR, кожа — лестница только до Pol Star. Пластик есть почти у всех — отмечать необязательно.')}</div>
+          <div class="hint">${t('По ним подбираются средства и правила: алькантара — без APC и MZR, кожа — сначала Pol Star или средства для кожи. Пластик есть почти у всех — отмечать необязательно.')}</div>
         </div>
 
         <div class="two">

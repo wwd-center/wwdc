@@ -5,8 +5,9 @@
 //   * в форме строки сгруппированы, как на карточке: одна «строка» = функция, роль, пропорция, «начинать с»,
 //     комментарий — и галочки материалов зоны; в базе это по строке на материал (A…);
 //   * на одном месте (функция × поверхность) — одна строка: основной или допустимый (0.21: «замены» нет);
-//   * острота (0.21, 19_strength.sql): 1 мягко, 2 сильнее, 3 жёстко — крайний случай; сравнивает средства
-//     внутри места; пусто — не оценено (как 1). Лестница — сортировка строк места по остроте;
+//   * черёд (0.56; до того «острота», столбец strength): 1 — начать, 2 — если не справилось, 3 — крайний случай;
+//     порядок средств внутри места, пусто — не задан (как 1). Острота — пропорции одного средства (strength.js);
+//   * POL (0.56): класс, Cut, Gloss — у средства, save_pol ДО save_applications (47_pol_class.sql);
 //   * материал, перенесённый из одной строки в другую, сохраняет свою запись (код A…, «свои пропорции»);
 //   * строку, на которой у кого-то «своя пропорция», база убрать не даст (поправить — можно);
 //   * источник и «проверено» — служебное; если у материалов строки они разные и их не трогали — не трогаются;
@@ -28,7 +29,7 @@
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const ruDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 const FN_ORDER = ['RW','WW','DA','QDE','QDI','GL','CL','APC','PW','DEC','PREP','CLN','DRS','PROT','POL','MF','ODR'];
-import { STR_MARK, STR_NAME } from './strength.js';
+import { STR_NAME, ORDER_FNS, SHARP_MARK, sharpSteps, sharpHtml, noClass } from './strength.js';   // 0.56: острота — пропорции, черёд — порядок средств
 import { t, rz, rm, rf, rsurf, enRow, enNo, enItem, enOrphan, saveTextsEn, enDone, enFail } from './i18n.js';   // 0.48; 0.51 — справочники; 0.53 — английские поля
 const ROLES = ['основной', 'допустимый'];
 const ROLE_ORDER = { 'основной': 0, 'допустимый': 1 };
@@ -117,11 +118,17 @@ export function showAppsEdit($view, code) {
   }
   const ord = (a, b) => zoneRank(a.zid) - zoneRank(b.zid) || ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || fnIdx(a.fn) - fnIdx(b.fn);
   groups.sort(ord);
-  const f = { groups, substantive: false };
+  const hasPol = 'pol_class' in p;                            // 0.56: 47_pol_class.sql
+  const n1 = v => v == null ? '' : String(v).replace('.', ',');
+  const f = { groups, substantive: false, pol: { c: p.pol_class || '', cut: n1(p.pol_cut), gloss: n1(p.pol_gloss) } };
+  const isPol = () => f.groups.some(g => g.fn === 'POL');
+  const polSnap = () => JSON.stringify([f.pol.c, f.pol.cut, f.pol.gloss].map(x => x.trim()));
+  const polStart = polSnap();
+  const polDirty = () => hasPol && isPol() && polSnap() !== polStart;
   const snapG = g => ({ ...g, k: 0, t: 0, chk: 0, chkAll: 0, srcText: 0, src: g.src === MIXED ? '~' : g.src, sn: g.sn === MIXED ? '~' : g.sn, surf: [...g.surf.keys()].sort() });
   const snap = () => JSON.stringify(f.groups.map(snapG).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
   const start = snap();
-  dirty = () => snap() !== start;
+  dirty = () => snap() !== start || polDirty();
   // 0.53: английские поля — если в базе есть 38 (столбцы _en)
   const hasEn = 'description_en' in p;
   const snapMain = () => JSON.stringify(f.groups.map(g => ({ ...snapG(g), noteEn: 0, startEn: 0, commentEn: 0 })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
@@ -147,17 +154,28 @@ export function showAppsEdit($view, code) {
     <a class="back" href="${back}">← ${esc(p.name)}</a>
     <form class="pedit appsedit" id="af" autocomplete="off">
       <div class="pcodebig">${esc(p.name)} <span class="muted">${t('· Применение')}</span></div>
-      <div class="hint">${t('Строка — функция, роль и пропорция; галочки — материалы зоны, где так. Разные пропорции на разных материалах — разные строки («копия»).\n        На одном месте (функция × материал зоны) — одна строка. Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.\n        Острота — сравнение с другими средствами на этом месте: {m1} мягко, {m2} сильнее, {m3} жёстко — крайний случай («сначала смотри составы без ограничений»); пусто — не оценено. По ней строится лестница в чек-листе.', { m1: STR_MARK[1], m2: STR_MARK[2], m3: STR_MARK[3] })}</div>
+      <div class="hint">${t('Строка — функция, роль и пропорция; галочки — материалы зоны, где так. Разные пропорции на разных материалах — разные строки («копия»).\n        На одном месте (функция × материал зоны) — одна строка. Пропорции — от слабой к крепкой: 1:30 … 1:5; 0 — без разбавления.\n        Острота {m1} {m2} {m3} считается сама по пропорциям APC и CLN: от «начинать с» до самой крепкой.\n        Черёд — порядок разных средств на одном месте: 1 — начать, 2 — если не справилось, 3 — крайний случай; пусто — не задан.', { m1: SHARP_MARK[0], m2: SHARP_MARK[1], m3: SHARP_MARK[2] })}</div>
       ${hasEn ? '' : enNo()}
-      ${no19 ? `<div class="cwarn">${t('В базе ещё нет остроты — сначала запустить 19_strength.sql, потом править.')}</div>` : ''}
+      ${no19 ? `<div class="cwarn">${t('В базе ещё нет черёда — сначала запустить 19_strength.sql, потом править.')}</div>` : ''}
       <div id="a-req"></div>
       <details class="tmpl" id="a-tmpl"${p.apps.length ? '' : ' open'}>
         <summary>${t('Взять строки у похожего средства')}</summary>
-        <div class="hint">${t('Функция → средство → «взять»: его строки этой функции встанут в форму — зоны, материалы, роль, пропорция. Острота, «начинать с», комментарий, источник не берутся. Пропорции проверить по своей бутылке.')}</div>
+        <div class="hint">${t('Функция → средство → «взять»: его строки этой функции встанут в форму — зоны, материалы, роль, пропорция. Черёд, «начинать с», комментарий, источник не берутся. Пропорции проверить по своей бутылке.')}</div>
         <div class="codes" id="t-fns"></div>
         <ul class="list tlist" id="t-list"></ul>
         <div class="flash" id="t-done" hidden></div>
       </details>
+      <div class="polbox" id="a-pol" hidden>
+        <div class="zone">${t('POL — место в полировке')}</div>
+        ${hasPol ? `<div class="pol3">
+          <label>${t('Класс — словами производителя')}<input type="text" id="pol-c" list="pol-list" maxlength="80" value="${esc(f.pol.c)}" placeholder="finishing polish, medium cut…"></label>
+          <label>Cut<input type="text" id="pol-cut" inputmode="decimal" maxlength="5" value="${esc(f.pol.cut)}"></label>
+          <label>Gloss<input type="text" id="pol-gloss" inputmode="decimal" maxlength="5" value="${esc(f.pol.gloss)}"></label>
+        </div>
+        <datalist id="pol-list">${[...new Set(db.list.map(x => x.pol_class).filter(x => x && !noClass(x)))].sort((a, b) => a.localeCompare(b)).map(x => `<option value="${esc(x)}"></option>`).join('')}</datalist>
+        <div class="hint">${t('Одно на средство, с этикетки. Класса у производителя нет — поставьте «-». Cut и Gloss — если указаны; шкалы у брендов разные, между собой не сравниваются.')}</div>`
+        : `<div class="cwarn">${t('В базе ещё нет класса полироли — запустить 47_pol_class.sql.')}</div>`}
+      </div>
       <div class="asum muted" id="a-sum"></div>
       <div id="a-zones"></div>
       <div class="aadd">
@@ -198,6 +216,13 @@ export function showAppsEdit($view, code) {
     return out;
   };
 
+  // 0.56: ступени остроты — живьём; «не крепче 1:N» — самое строгое из отмеченных материалов
+  const sharpG = g => {
+    const [w, s] = nums(g), sids = [...g.surf.keys()], mids = new Set(sids.map(id => surfById.get(id)?.material?.id));
+    const lim = p.restr.filter(r => r.kind === 'осторожно' && r.max_strength
+      && (r.surface_id ? sids.includes(r.surface_id) : mids.has(r.material_id))).map(r => r.max_strength);
+    return sharpHtml(sharpSteps({ fn: g.fn, rtu: g.rtu, w, s, start: g.start }, lim.length ? Math.max(...lim) : null));
+  };
   function groupHtml(g, dup) {
     const ss = zoneSurfs(g.zid);
     const warn = restrHit(g);
@@ -208,12 +233,13 @@ export function showAppsEdit($view, code) {
         <span class="seg">${ROLES.map(r => `<button type="button" data-role="${r}" class="${g.role === r ? 'on' : ''}">${t(r)}</button>`).join('')}</span>
         <span class="abtn"><button type="button" class="acopy" title="${esc(t('копия — для другой пропорции на других материалах'))}">${t('копия')}</button><button type="button" class="rdel" title="${esc(t('убрать строку'))}" aria-label="${esc(t('убрать строку'))}">✕</button></span>
       </div>
-      <div class="astr"><span class="muted">${t('острота')}</span> <span class="seg">${['', '1', '2', '3'].map(v => `<button type="button" data-str="${v}" class="${g.str === v ? 'on' : ''}" title="${esc(v ? t(STR_NAME[v]) : t('не оценено (как мягко)'))}">${v ? STR_MARK[v] : '—'}</button>`).join('')}</span></div>
+      ${ORDER_FNS.includes(g.fn) || g.str ? `<div class="astr"><span class="muted">${t('черёд')}</span> <span class="seg">${['', '1', '2', '3'].map(v => `<button type="button" data-str="${v}" class="${g.str === v ? 'on' : ''}" title="${esc(v ? t(STR_NAME[v]) : t('не задан (как первый)'))}">${v || '—'}</button>`).join('')}</span>${g.str ? ` <span class="muted">${esc(t(STR_NAME[g.str]))}</span>` : ''}</div>` : ''}
       <div class="covmats">${ss.map(s => `<label class="check"><input type="checkbox" data-s="${s.id}"${g.surf.has(s.id) ? ' checked' : ''}> ${esc(rm(s.material.name))}${s.archived ? ` <span class="muted">${t('(в архиве)')}</span>` : ''}</label>`).join('')}</div>
       <div class="aratio">
         <span class="seg"><button type="button" data-rtu="0" class="${g.rtu ? '' : 'on'}">${t('разбавляется')}</button><button type="button" data-rtu="1" class="${g.rtu ? 'on' : ''}">RTU</button></span>
         ${g.rtu ? '' : `<span class="anum">1:<input type="text" data-f="w" inputmode="numeric" value="${esc(g.w)}" placeholder="30" aria-label="${esc(t('самая слабая 1:N'))}"> … 1:<input type="text" data-f="s" inputmode="numeric" value="${esc(g.s)}" placeholder="5" aria-label="${esc(t('самая крепкая 1:N'))}"></span>`}
         <span class="aprev" data-prev>${esc(ratioPreview(g))}</span>
+        <span data-sharp>${sharpG(g)}</span>
       </div>
       <input type="text" data-f="note" value="${esc(g.note)}" placeholder="${esc(t('пропорция словами — если в числа не укладывается (1:20 → 1:15 → 1:10 → 1:5); на карточке — вместо чисел'))}">
       ${hasEn ? enRow('data-f="noteEn"', g.noteEn, { area: false }) : ''}
@@ -253,6 +279,7 @@ export function showAppsEdit($view, code) {
     summary();
   }
   function summary() {
+    $('a-pol').hidden = !isPol();
     const rows = f.groups.reduce((n, g) => n + g.surf.size, 0);
     $('a-sum').textContent = t('Строк в форме: {g} · мест (функция × материал): {r} · было {b}', { g: f.groups.length, r: rows, b: p.apps.length });
   }
@@ -302,11 +329,12 @@ export function showAppsEdit($view, code) {
     const sid = e.target.dataset.s;
     if (sid) { e.target.checked ? g.surf.set(+sid, null) : g.surf.delete(+sid); draw(); return; }
     const k = e.target.dataset.f;
-    if (k === 'fn') { g.fn = e.target.value; f.groups.sort(ord); draw(); return; }
+    if (k === 'fn') { g.fn = e.target.value; if (!ORDER_FNS.includes(g.fn)) g.str = ''; f.groups.sort(ord); draw(); return; }
   };
   $('a-zones').oninput = e => {
     const g = G(e.target); const k = e.target.dataset.f; if (!g || !k) return;
     if (['w', 's', 'note', 'start', 'comment', 'src', 'noteEn', 'startEn', 'commentEn'].includes(k)) g[k] = e.target.value;
+    if (k === 'w' || k === 's' || k === 'start') e.target.closest('.arow').querySelector('[data-sharp]').innerHTML = sharpG(g);
     if (k === 'w' || k === 's' || k === 'note') {
       e.target.closest('.arow').querySelector('[data-prev]').textContent = ratioPreview(g);
       clearTimeout(g.t); g.t = setTimeout(() => redrawRow(g), 600);   // предупреждения «не крепче» — после паузы
@@ -316,6 +344,7 @@ export function showAppsEdit($view, code) {
     const z = +e.target.value; e.target.value = ''; if (!z) return;
     const g = newGroup(z); f.groups.push(g); f.groups.sort(ord); draw(); focusRow(g);
   };
+  if (hasPol) for (const [id, k] of [['pol-c', 'c'], ['pol-cut', 'cut'], ['pol-gloss', 'gloss']]) $(id).oninput = e => { f.pol[k] = e.target.value; };
   $('a-subst').onchange = e => { f.substantive = e.target.checked; };
   function focusRow(g) {
     const el = $('a-zones').querySelector(`.arow[data-k="${g.k}"]`);
@@ -407,7 +436,7 @@ export function showAppsEdit($view, code) {
       }
       f.groups.sort(ord); draw();
       tk.disabled = true;
-      tk.insertAdjacentHTML('afterend', `<span class="muted small"> ${t('взято строк: {n}', { n })}${skipped ? t('; пропущено мест: {k} (уже есть в форме)', { k: skipped }) : ''}${t('. Роль и остроту поставьте сами.')}</span>`);
+      tk.insertAdjacentHTML('afterend', `<span class="muted small"> ${t('взято строк: {n}', { n })}${skipped ? t('; пропущено мест: {k} (уже есть в форме)', { k: skipped }) : ''}${t('. Роль и черёд поставьте сами.')}</span>`);
     };
   })();
   function reqAppText(x) {
@@ -428,13 +457,33 @@ export function showAppsEdit($view, code) {
       if (!g.rtu && w == null && s == null) { err = t('{w}: нужна пропорция — или RTU.', { w: where }); break; }
     }
     if (!err && dupes().size) err = t('Одно и то же место в двух строках — см. красное.');
-    if (!err && no19) err = t('В базе ещё нет остроты — запустить 19_strength.sql.');
+    if (!err && no19) err = t('В базе ещё нет черёда — запустить 19_strength.sql.');
     if (!err && hasEn) for (const g of gs) {
       if (enOrphan(g.note, g.noteEn) || enOrphan(g.start, g.startEn) || enOrphan(g.comment, g.commentEn)) {
         err = t('{w}: английский текст без русского — впишите русский или сотрите английский.', { w: `${g.fn} · ${rz(zoneName(g.zid))}` }); break; }
     }
+    const pol = hasPol && gs.some(g => g.fn === 'POL');
+    if (!err && pol && !f.pol.c.trim()) { err = t('POL: нужен класс словами производителя (нет — «-»).'); $('pol-c').focus(); }
+    if (!err && pol) for (const [n, v] of [['Cut', f.pol.cut], ['Gloss', f.pol.gloss]])
+      if (v.trim() && !(/^\d{1,3}([.,]\d)?$/.test(v.trim()) && +v.trim().replace(',', '.') <= 100)) { err = t('{n} — число с этикетки, от 0 до 100, или пусто.', { n }); break; }
     if (err) { $err.textContent = err; return; }
     if (!dirty()) { location.hash = back; return; }
+    const polCh = pol && polDirty();
+    if (polCh) {                                                // 0.56: класс — ДО строк: без него база строку POL не примет
+      $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
+      let { error } = await ctx.sb.rpc('save_pol', { p: { product_id: p.id, pol_class: f.pol.c.trim(), pol_cut: f.pol.cut.trim(), pol_gloss: f.pol.gloss.trim() } });
+      if (!error && f.substantive && snapMain() === startMain) {   // строки не тронуты — «ред.» ставим сами
+        const d = new Date(), z = n => String(n).padStart(2, '0');
+        ({ error } = await ctx.sb.from('products').update({ changed_on: `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}` }).eq('id', p.id));
+      }
+      if (error) { $b.disabled = false; $b.textContent = t('Сохранить'); $err.textContent = error.message; return; }
+      if (snap() === start) {
+        dirty = () => false;
+        await ctx.reload();
+        ctx.flash(t('«Применение» сохранено') + '.');
+        ctx.go(back); return;
+      }
+    }
     if (hasEn && snapMain() === startMain) {                    // правка только английского — save_applications не зовётся
       $b.disabled = true; $b.textContent = t('Сохраняю…'); $err.textContent = '';
       const r = await saveEn(gs);
@@ -473,7 +522,7 @@ export function showAppsEdit($view, code) {
       $b.disabled = false; $b.textContent = t('Сохранить');
       $err.textContent = /save_applications|function .* does not exist|schema cache/i.test(error.message)
         ? t('В базе нет функции сохранения — запустить 17_applications_edit.sql.')
-        : /strength|«вместо» бывает|у «замены»/i.test(error.message) ? t('В базе ещё нет остроты — запустить 19_strength.sql.') : error.message;
+        : /strength|«вместо» бывает|у «замены»/i.test(error.message) ? t('В базе ещё нет черёда — запустить 19_strength.sql.') : error.message;
       return;
     }
     const en = hasEn ? await saveEn(gs) : { ok: true, n: 0 };   // сбой английского — основное уже легло: сказать

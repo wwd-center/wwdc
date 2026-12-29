@@ -65,7 +65,7 @@ import { showJobPrint, showVif, setPrintCtx, printReset } from './jobprint.js';
 import { showReqList, showReqCard, showReqEdit, setReqCtx, reqReset, reqCanLeave, reqCount } from './req.js';
 import { showProdEdit, setProdCtx, prodCanLeave, prodFlash, setProdFlash, cardActions, bindCardActions, phText } from './prod.js';
 import { showAppsEdit, setAppsCtx, appsCanLeave } from './apps.js';
-import { strHtml } from './strength.js';
+import { strHtml, sharpOf, sharpHtml, polText } from './strength.js';   // 0.56
 import { productTodo, todoHtml, todoLine, fieldState, naOf, isRtu } from './gaps.js';
 import { showPick } from './pick.js';
 import { mountReviews, setRevCtx, revCanLeave } from './rev.js';
@@ -499,7 +499,7 @@ async function loadCatalog() {
   applyReviews([...prod.values()], reviews, who);
   for (const p of prod.values()) {
     p.codes = [...new Set(p.apps.map(a => a.function_code))].sort(byFn);
-    const words = [p.name, p.maker, p.code, ...p.codes,
+    const words = [p.name, p.maker, p.code, p.pol_class, ...p.codes,
       ...p.apps.flatMap(a => [a.surface?.zone?.name, a.surface?.material?.name]),
       ...p.apps.flatMap(a => [...refAlt(a.surface?.zone?.name), ...refAlt(a.surface?.material?.name)])];   // 0.51: и по-английски
     p.hay = norm(words.filter(Boolean).join(' '));
@@ -810,9 +810,10 @@ function showCard(code) {
   for (const a of p.apps) {
     const z = a.surface?.zone; const zk = z ? z.id : 0;
     if (!zones.has(zk)) zones.set(zk, { name: z?.name || '—', id: zk, rows: new Map() });
-    const key = [a.function_code, a.role, a.strength ?? '', ratioText(a), a.base ? ratioText(a.base) : '', a.start_hint, a.comment, a.start_hint_en, a.comment_en, myMark(a), expLine(a)].join('|');
+    const sharp = sharpOf(p, a);                      // 0.56
+    const key = [a.function_code, a.role, a.strength ?? '', sharp.join(), ratioText(a), a.base ? ratioText(a.base) : '', a.start_hint, a.comment, a.start_hint_en, a.comment_en, myMark(a), expLine(a)].join('|');
     const rows = zones.get(zk).rows;
-    if (!rows.has(key)) rows.set(key, { ...a, mats: [] });
+    if (!rows.has(key)) rows.set(key, { ...a, sharp, mats: [] });
     const m = a.surface?.material?.name; if (m && !rows.get(key).mats.includes(m)) rows.get(key).mats.push(m);
   }
   const zoneHtml = [...zones.values()].sort((a, b) => a.id - b.id).map(z => {
@@ -825,7 +826,7 @@ function showCard(code) {
         <td><span class="code">${esc(a.function_code)}</span></td>
         <td>${esc(a.mats.map(rm).join(', '))}</td>
         <td>${esc(t(a.role))}${a.strength ? ' ' + strHtml(a.strength) : ''}</td>
-        <td class="r">${a.base ? `<span class="my">${t('моя {r}', { r: esc(ratioText(a)) })}</span><span class="base">${t('база {r}', { r: esc(ratioText(a.base)) })}</span>` : esc(ratioText(a))}${myMark(a) ? `<span class="xp mine">${esc(myMark(a))}</span>` : ''}${expLine(a) ? `<span class="xp no-print">${esc(expLine(a))}</span>` : ''}${a.start_hint ? `<span class="sub">${t('начинать с {s}', { s: txh(a, 'start_hint', esc, true) })}</span>` : ''}${a.comment ? `<span class="sub">${txh(a, 'comment', esc, true)}</span>` : ''}</td>
+        <td class="r">${a.base ? `<span class="my">${t('моя {r}', { r: esc(ratioText(a)) })}</span><span class="base">${t('база {r}', { r: esc(ratioText(a.base)) })}</span>` : esc(ratioText(a))}${sharpHtml(a.sharp)}${myMark(a) ? `<span class="xp mine">${esc(myMark(a))}</span>` : ''}${expLine(a) ? `<span class="xp no-print">${esc(expLine(a))}</span>` : ''}${a.start_hint ? `<span class="sub">${t('начинать с {s}', { s: txh(a, 'start_hint', esc, true) })}</span>` : ''}${a.comment ? `<span class="sub">${txh(a, 'comment', esc, true)}</span>` : ''}</td>
         <td class="c-start">${txh(a, 'start_hint', esc, true)}</td>
         <td class="c-comment">${txh(a, 'comment', esc, true)}</td></tr>`).join('')}
       </tbody></table>`;
@@ -838,6 +839,7 @@ function showCard(code) {
     [t('Форма'), t(p.form)],
     [t('Пропорция производителя'), p.maker_ratio || (isRtu(p) ? '' : stateText('maker_ratio')), !p.maker_ratio],   // у RTU пустая — не показываем
     ['pH', phText(p) || stateText('ph'), !phText(p)],
+    [t('Класс полироли'), p.codes.includes('POL') ? polText(p) : ''],   // 0.56
     [t('Код'), p.code],
   ].filter(([, v]) => v);
   const textSec = (k, h) => p[k]?.trim() ? `<h2>${t(h)}</h2><div class="text">${txh(p, k)}</div>`

@@ -1,16 +1,16 @@
-// WWDC · «Подбор» (pick.js, 0.22): место (зона × материал, функция — по желанию) → средства по остроте.
+// WWDC · «Подбор» (pick.js, 0.22): место (зона × материал, функция — по желанию) → средства по черёду (0.56; до того «острота»).
 // Решено 19.12 (пользователь): замен и лестниц нет — «что чем заменить» видно здесь. Отдельная вкладка (#/pick).
 // На месте по каждой функции:
 //   1) с полок — моей и группы («показывать группе», в наличии, кол-во > 0): мягкие и сильнее
-//      (острота 1–2; не оценённые — как 1, без знака), внутри — острота, роль, моё раньше, название;
-//   2) черта «крайний случай» — то же с остротой 3;
+//      (черёд 1–2; не заданный — как 1, без знака), внутри — черёд, роль, моё раньше, название;
+//   2) черта «крайний случай» — то же с черёдом 3;
 //   3) «в базе, ни у кого нет» — свёрнуто, по тем же правилам.
 // «Осторожно» средства на этом материале / месте — строкой у средства; «нельзя» — ниже на розовом:
 // все средства с полок (моей и группы) с запретом на этот материал («везде») или на эту поверхность —
 // функция не важна (MultiX на коже: CLN там нет, а запрет знать надо); выбрана функция — только с ней. Запреты словами (без материала и поверхности) не сопоставляются.
 // Выбор живёт в адресе: #/pick/<зона>/<материал>/<функция>; без адреса — последний выбор (sessionStorage).
 
-import { strOf, strHtml, STR_MARK, STR_NAME } from './strength.js';
+import { strOf, strHtml, STR_NAME, SHARP_MARK, sharpOf, sharpHtml, polText } from './strength.js';
 import { expLine, myMark } from './myratio.js';   // 0.35: опыт группы под средством
 import { t, vol, rz, rm, rf, txh, txp } from './i18n.js';   // 0.48; 0.51 — справочники
 
@@ -137,7 +137,11 @@ export function showPick($v, db, path) {
 function resultHtml(res, db, zName, mName) {
   const place = `${esc(zName)}: ${esc(mName)}`;
   if (!res.surf) return `<p class="muted">${t('Такой поверхности нет.')}</p>`;
-  const legend = `<p class="hint pk-leg">${t('Острота на этом месте:')} ${[1, 2, 3].map(s => `${STR_MARK[s]} ${t(STR_NAME[s]).split(' — ')[0]}`).join(' · ')}${t('; без знака — не оценено (как мягко). Сначала полки — моя и группы, жёсткое — под чертой.')}</p>`;
+  const all = res.fns.flatMap(f => [...f.shelf, ...f.hard, ...f.base]);
+  const legend = [
+    all.some(r => r.a.strength) ? `${t('Черёд — с чего начать на этом месте:')} ${[1, 2, 3].map(s => `${s} — ${t(STR_NAME[s])}`).join(' · ')}${t('; без знака — не задан (как первый).')}` : '',
+    all.some(r => sharpOf(r.p, r.a).length) ? t('{m} — острота: насколько крепко развести это средство; разные средства по ней не сравниваются.', { m: SHARP_MARK.join(' ') }) : ''
+  ].filter(Boolean).map(x => `<p class="hint pk-leg">${x}</p>`).join('');
   const fnsHtml = res.fns.map(f => {
     const name = rf(f.code, db.fn.get(f.code)?.name || '');
     const list = rs => `<ul class="pk-list">${rs.map(rowHtml).join('')}</ul>`;
@@ -167,6 +171,7 @@ function rowHtml(r) {
   return `<li class="pk-row s${r.str}">
     <div class="pk-top"><a href="#/p/${esc(p.code)}" class="pk-n">${esc(p.name)}</a>${a.strength ? ' ' + strHtml(a.strength) : ''}${a.role === 'допустимый' ? ` <span class="muted">· ${t('допустимый')}</span>` : ''}</div>
     <div class="pk-meta">${rt ? `<b>${a.base ? t('моя {r}', { r: esc(rt) }) : esc(rt)}</b>` : ''}${a.base ? ` <span class="muted">· ${t('база {r}', { r: esc(ratioText(a.base) || '—') })}</span>` : ''}${a.start_hint ? ` <span class="muted">· ${t('начинать с {s}', { s: txh(a, 'start_hint', esc, true) })}</span>` : ''}${where ? ` ${where}` : ''}</div>
+    ${sharpHtml(sharpOf(p, a))}${a.function_code === 'POL' && polText(p) ? `<div class="muted pk-c">${esc(polText(p))}</div>` : ''}
     ${care.length ? `<div class="careful">${t('Осторожно:')} ${esc(care.join('; '))}</div>` : ''}
     ${myMark(a) || expLine(a) ? `<div class="muted pk-c pk-exp">${esc([myMark(a), expLine(a)].filter(Boolean).join(' · '))}</div>` : ''}
     ${a.comment ? `<div class="muted pk-c">${txh(a, 'comment', esc, true)}</div>` : ''}

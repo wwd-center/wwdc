@@ -164,7 +164,7 @@ export async function showJobPrint($view, id) {
         </div>
         <div class="jp-leg">${MARK['обязательно']} ${t('обязательно')} ${nM} · ${MARK['по необходимости']} ${t('по необходимости')} ${items.length - nM} ${t('(← коды с листа осмотра)')}
           · ${t('отметки: ✓ сделано · — не нужно · → перенос · ✗ не сделано')}
-          <span class="jp-legt"><br>${t('Средства — с полки на {d}; пропорции от слабой к крепкой; › — дальше сильнее; «крайний случай» — сначала всё, что выше; (доп.) — допустимый, не основной.', { d: today() })}</span></div>
+          <span class="jp-legt"><br>${t('Средства — с полки на {d}; пропорции от слабой к крепкой; › — следующий черёд; «крайний случай» — сначала всё, что выше; (доп.) — допустимый, не основной.', { d: today() })}</span></div>
         ${[...stages].map(([st, list]) => `<div class="jp-st">${esc(rs(st))}</div>
           <table class="jp-t"><tbody>${list.map(row).join('')}</tbody></table>`).join('')}
         ${used.length ? `<div class="jp-codes"><b>${t('Коды:')}</b> ${used.map(k => `${esc(k)} — ${esc(ri(k, I.get(k) || ''))}`).join(' · ')}</div>` : ''}

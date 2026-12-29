@@ -422,7 +422,7 @@ function entryForm($slot, kind, row, after) {
 
 function linkForm($slot, field, id, after) {
   $slot.innerHTML = `<form class="pedit cform kb-form" autocomplete="off">
-    <label for="l-body">${t('Что интересного')} <span class="muted">${t('— можно абзацем; одна запись — одна вещь')}</span></label><textarea id="l-body" rows="2" maxlength="2000" placeholder="${t('ролик про RW, разбор лестницы очистки…')}"></textarea>
+    <label for="l-body">${t('Что интересного')} <span class="muted">${t('— можно абзацем; одна запись — одна вещь')}</span></label><textarea id="l-body" rows="2" maxlength="2000" placeholder="${t('ролик про RW, разбор очистки салона…')}"></textarea>
     <label for="l-url">${t('Ссылка')} <span class="muted">${t('— одна на запись; ещё ссылка — ещё запись')}</span></label><input type="text" id="l-url" maxlength="500" placeholder="youtu.be/…">
     <div class="actions"><button class="btn small" type="submit">${t('Добавить')}</button><button class="btn ghost small" type="button" id="l-cancel">${t('Отмена')}</button></div>
     <div class="err" id="l-err"></div>
