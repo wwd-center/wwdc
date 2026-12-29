@@ -48,10 +48,11 @@
 // 0.54: «Знания › Справочники» (refs.js, #/ref/<список>, #/ref/zones/<id>) — функции, зоны с материалами и деталями,
 //   материалы, действия, коды осмотра, способы мойки, этапы; у редакторов (нужен 45_refs.sql).
 // 0.58: «Клуб › Журнал» (log.js, #/log) — кто и что менял в общем, у редакторов; читает audit_log, SQL не нужен.
+// 0.59: «История правок» внизу карточки средства (#/log/p/<код>) — тот же журнал по одному средству; у редакторов.
 // 0.46: двуязычность, шаг 1 — i18n.js (t(), словарь RU→EN), язык в «Профиле» (member_settings.lang, нужен 36_lang.sql);
 //       переведены вход, шапка, «Главная», «Профиль»; остальное — по-русски до следующих шагов.
 // 0.14: наряды — отметки пунктов, «остальные — сделано», «Завершить», «Вернуть в работу» (нужен 13_jobs_close.sql).
-// Данные — Supabase (схема — документ «Схема SQL WWDC»); кто что видит, решает RLS в базе.
+// Данные — Supabase (схема — документы «Схема SQL — NN_….sql», начинать с «Карта SQL WWDC»); кто что видит, решает RLS в базе.
 import { createClient } from './vendor/supabase.js';
 import { t, lang, setLang, vol, loadRef, rz, rm, rf, rsurf, refAlt, txh, txp } from './i18n.js';   // 0.46; 0.51 — справочники; 0.52 — тексты базы
 import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js';
@@ -550,13 +551,14 @@ function route() {
   if (!st.db) return;
   const h = location.hash.replace(/^#/, '') || '/';
   const m = h.match(/^\/p\/([a-z0-9-]+)/);
-  const sect = /^\/log\/?$/.test(h) ? 'log' : /^\/ref(\/|$)/.test(h) ? 'ref' : /^\/group(\/|$)/.test(h) ? 'group' : /^\/practice(\/|$)/.test(h) ? 'practice' : /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
+  const logOf = (h.match(/^\/log\/p\/([a-z0-9-]+)\/?$/) || [])[1];      // 0.59: история одного средства
+  const sect = logOf || /^\/log\/?$/.test(h) ? 'log' : /^\/ref(\/|$)/.test(h) ? 'ref' : /^\/group(\/|$)/.test(h) ? 'group' : /^\/practice(\/|$)/.test(h) ? 'practice' : /^\/buy(\/|$)/.test(h) ? 'buy' : /^\/eq(\/|$)/.test(h) ? 'eq' : h.startsWith('/help') ? 'help' : h.startsWith('/kb') ? 'kb' : h.startsWith('/members') ? 'members' : /^\/me\/?$/.test(h) ? 'me' : h.startsWith('/wall') ? 'wall' : h.startsWith('/proc') ? 'proc' : h.startsWith('/cars') ? 'cars'
     : h.startsWith('/shelf') ? 'shelf' : h.startsWith('/pick') ? 'pick' : h.startsWith('/jobs') ? 'jobs' : h.startsWith('/req') ? 'req'
     : h.startsWith('/sched') || h.startsWith('/items') ? 'sched'
     : h.startsWith('/cat') || m ? 'catalog' : 'home';
   const kbCard = h.match(/^\/kb\/([bsc])\/(\d+)\/?$/);                 // 0.40: карточка производителя / магазина / канала
   const kbSub = kbCard ? { b: '', s: 'shops', c: 'channels' }[kbCard[1]] : (h.match(/^\/kb\/(shops|channels|prices)/) || [])[1];
-  markNav(sect === 'kb' && kbSub ? 'kb-' + kbSub : sect);
+  markNav(logOf ? 'catalog' : sect === 'kb' && kbSub ? 'kb-' + kbSub : sect);
   leaveWall();
   window.wwdcPrintName = null;
   document.body.classList.remove('jpmode');
@@ -568,7 +570,8 @@ function route() {
   if (sect === 'members') return showMembers($v);
   if (sect === 'help') return showHelp($v, (h.match(/^\/help\/([a-z]+)/) || [])[1] || '');
   if (sect === 'kb') return showKb($v, kbSub || '', kbCard ? { k: kbCard[1], id: +kbCard[2] } : null);
-  if (sect === 'log') return showLog($v);                           // 0.58: журнал
+  if (logOf && !st.db.byCode.has(logOf)) { $v.innerHTML = `<a class="back" href="#/cat">${t('← Средства')}</a><p>${t('Средства с кодом «{c}» нет.', { c: esc(logOf) })}</p>`; return; }
+  if (sect === 'log') return showLog($v, logOf ? st.db.byCode.get(logOf) : null);   // 0.58: журнал; 0.59: и по средству
   if (sect === 'ref') {                                             // 0.54: справочники
     const rf = h.match(/^\/ref(?:\/([a-z_]+)(?:\/(\d+))?)?\/?$/) || [];
     return showRefs($v, rf[1] || 'functions', rf[2] ? +rf[2] : null);
@@ -886,6 +889,7 @@ function showCard(code) {
         <h2>${t('Где купить')} <a class="h2link" href="#/kb/prices">${t('все цены')}</a></h2><div id="pricebox"></div>
         <h2>${t('Моя полка')} <a class="h2link" href="#/shelf">${t('вся полка')}</a></h2><div id="shelfbox"></div>${groupHtml}
         <h2>${t('Отзывы')}</h2><div id="revbox"></div>
+        ${['владелец', 'модератор'].includes(st.me?.role) ? `<p class="small" style="margin-top:28px"><a class="muted" id="p-hist" href="#/log/p/${esc(p.code)}">${t('История правок')}</a></p>` : ''}
       </div>
       <div class="printfoot">WWDC · ${esc(p.name)} · ${p.changed_on ? t('ред. {d}', { d: ruDate(p.changed_on) }) : t('напечатано {d}', { d: ruDate(new Date()) })}</div>
     </article>`;

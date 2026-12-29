@@ -5,6 +5,7 @@
 //   * правки без автора — «через SQL»; массовая — одна свёрнутая запись;
 //   * сохранения, где по существу ничего не изменилось, не показываются;
 //   * удалённая запись «Практики» — только факт: текст скрыт и у прежних её правок (в базе он редакторам доступен).
+// 0.59: история одного средства (#/log/p/<код>, ссылка внизу карточки) — паспорт, «Применение», ограничения; по id, не по названию; без цен.
 // Незнакомая таблица или столбец показываются под именем из базы — новое не потеряется, а подпись дописать в TB / F.
 
 import { t, tc, rz, rm, rp, ra, rs, rw, rf, rsurf } from './i18n.js';
@@ -312,21 +313,21 @@ function objBody(o) {
   return out.join('');
 }
 const linkHtml = o => o.href ? `<p class="lg-go"><a href="${esc(o.href)}">${t('Открыть: {a}', { a: esc(o.title) })}</a></p>` : '';
-const headHtml = o => `<span class="lg-w">${tc(o.verb, 'журнал')}</span> <span class="muted">· ${esc(word(o.tb))} ·</span> <b>${esc(o.title)}</b>${brief(o) ? ` <span class="muted lg-b">${esc(brief(o))}</span>` : ''}`;
-function entryHtml(e, i) {
+const headHtml = (o, solo) => `<span class="lg-w">${tc(o.verb, 'журнал')}</span>${solo ? '' : ` <span class="muted">· ${esc(word(o.tb))} ·</span> <b>${esc(o.title)}</b>`}${brief(o) ? ` <span class="muted lg-b">${esc(brief(o))}</span>` : ''}`;
+function entryHtml(e, i, solo) {
   const many = e.objs.length > MANY;
   let what;
   if (many) {
     const c = new Map(); for (const o of e.objs) c.set(o.tb, (c.get(o.tb) || 0) + 1);
     what = `<div><span class="lg-w">${t('массовая правка')}</span> <span class="muted">${[...c].map(([tb, n]) => `${esc(word(tb))}: ${n}`).join(' · ')} · ${t('строк {n}', { n: e.objs.reduce((a, o) => a + o.kids.length + (o.main ? 1 : 0), 0) })}</span></div>`;
-  } else what = e.objs.map(o => `<div>${headHtml(o)}</div>`).join('');
+  } else what = e.objs.map(o => `<div>${headHtml(o, solo)}</div>`).join('');
   return `<li><details class="lg-e" data-i="${i}"><summary><span class="lg-h">${hm(e.at)}</span><span class="lg-who">${esc(who(e.by))}</span><div class="lg-what">${what}</div></summary><div class="lg-x"></div></details></li>`;
 }
-function openEntry(el, e) {
+function openEntry(el, e, solo) {
   const $x = el.querySelector('.lg-x');
   if ($x.dataset.on) return;
   $x.dataset.on = 1;
-  if (e.objs.length <= MANY) { $x.innerHTML = e.objs.map(o => `${e.objs.length > 1 ? `<h3>${esc(o.title)}</h3>` : ''}${objBody(o)}${linkHtml(o)}`).join(''); return; }
+  if (e.objs.length <= MANY) { $x.innerHTML = e.objs.map(o => `${e.objs.length > 1 ? `<h3>${esc(o.title)}</h3>` : ''}${objBody(o)}${solo ? '' : linkHtml(o)}`).join(''); return; }
   $x.innerHTML = e.objs.map((o, j) => `<details class="lg-o" data-j="${j}"><summary>${headHtml(o)}</summary><div></div></details>`).join('');
   $x.querySelectorAll('.lg-o').forEach(d => d.addEventListener('toggle', ev => {
     ev.stopPropagation();
@@ -338,12 +339,16 @@ function openEntry(el, e) {
 // ---------------------------------------------------------------- чтение ленты порциями
 const flt = { who: '', sect: '', q: '' };       // живёт, пока открыта вкладка
 const tablesOf = s => Object.keys(TB).filter(k => TB[k][0] === s).concat(s === 'proc' ? ['equipment_procedures'] : s === 'eq' ? ['procedures'] : []);
-function reader() {
+// всё о средстве id: его строка, «Применение», ограничения (в удалённых — по прежнему снимку)
+const ofProduct = id => { const eq = k => `or(new_row->>${k}.eq.${id},old_row->>${k}.eq.${id})`;
+  return `and(table_name.eq.products,${eq('id')}),and(table_name.in.(applications,restrictions),${eq('product_id')})`; };
+function reader(prod) {
   let last = null, end = false, buf = [];
-  const q = flt.q.trim().toLowerCase(), f = { ...flt };
+  const f = prod ? { who: '', sect: '', q: '' } : { ...flt }, q = f.q.trim().toLowerCase();   // отборы общего журнала к средству не относятся
   const page = async () => {
     let r = ctx.sb.from('audit_log').select('*').order('id', { ascending: false }).limit(PAGE);
     if (last != null) r = r.lt('id', last);
+    if (prod) r = r.or(ofProduct(+prod.id));
     if (f.who) r = f.who === 'sql' ? r.is('changed_by', null) : r.eq('changed_by', f.who);
     if (f.sect) r = r.in('table_name', tablesOf(f.sect));
     const { data, error } = await r;
@@ -377,7 +382,7 @@ function reader() {
 }
 
 // ---------------------------------------------------------------- экран
-export async function showLog($v) {
+export async function showLog($v, prod = null) {
   if (!['владелец', 'модератор'].includes(ctx.role)) { $v.innerHTML = `<p class="muted pad">${t('Журнал видят владелец и модераторы.')}</p>`; return; }
   $v.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
   const fail = e => `<div class="notice"><h2>${t('Журнал не загрузился')}</h2><p class="muted">${esc(e.message)}</p></div>`;
@@ -385,13 +390,14 @@ export async function showLog($v) {
   const people = [...N.members.values()].sort((a, b) => a.display_name.localeCompare(b.display_name, 'ru'));
   if (flt.who && flt.who !== 'sql' && !N.members.has(flt.who)) flt.who = '';
   const opt = (v, n, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(n)}</option>`;
-  $v.innerHTML = `<div class="logpage"><h1 class="ph">${t('Журнал')}</h1>
+  $v.innerHTML = `<div class="logpage">${prod ? `<a class="back" href="#/p/${esc(prod.code)}">← ${esc(prod.name)}</a><h1 class="ph">${t('История правок')}</h1>
+    <p class="muted small">${t('Паспорт, «Применение» и ограничения этого средства. Цены — в общем журнале.')} <a href="#/log">${t('весь журнал')}</a></p>` : `<h1 class="ph">${t('Журнал')}</h1>
     <p class="muted small">${t('Кто и что менял в общем. Записывает база сама; править — в карточке.')}</p>
     <div class="pedit lg-f">
       <select id="lg-who" aria-label="${esc(t('Кто'))}">${opt('', t('все люди'), flt.who)}${people.map(m => opt(m.user_id, m.display_name, flt.who)).join('')}${opt('sql', t('через SQL'), flt.who)}</select>
       <select id="lg-sect" aria-label="${esc(t('Раздел'))}">${opt('', t('все разделы'), flt.sect)}${SECTS.map(([k, n]) => opt(k, t(n), flt.sect)).join('')}</select>
       <input type="search" id="lg-q" placeholder="${esc(t('название или код'))}" aria-label="${esc(t('Поиск по названию'))}" value="${esc(flt.q)}">
-    </div>
+    </div>`}
     <div id="lg-list"></div><div class="lg-more"><button type="button" class="btn ghost small" id="lg-more" hidden>${t('ещё')}</button></div>
     <div class="err" id="lg-err" role="alert"></div></div>`;
   const $l = $v.querySelector('#lg-list'), $m = $v.querySelector('#lg-more'), $e = $v.querySelector('#lg-err');
@@ -401,19 +407,20 @@ export async function showLog($v) {
     let got;
     try { got = await rd.next(SHOW); } catch (e) { if (me === run) { $e.textContent = t('Журнал не загрузился') + ': ' + e.message; $m.disabled = false; $m.textContent = t('Повторить'); $m.hidden = false; $l.querySelector('.lg-wait')?.remove(); } return; }
     if (me !== run || !$v.isConnected) return;
-    if (!list.length) $l.innerHTML = got.length ? '' : `<p class="muted pad">${t(flt.who || flt.sect || flt.q.trim() ? 'По этому отбору записей нет.' : 'Записей пока нет.')}</p>`;
+    if (!list.length) $l.innerHTML = got.length ? '' : `<p class="muted pad">${t(!prod && (flt.who || flt.sect || flt.q.trim()) ? 'По этому отбору записей нет.' : 'Записей пока нет.')}</p>`;
     for (const e of got) {
       const d = day(e.at);
       if (d !== lastDay) { lastDay = d; $l.insertAdjacentHTML('beforeend', `<h2 class="lg-day">${d}</h2><ul class="lg-l"></ul>`); }
       list.push(e);
-      $l.lastElementChild.insertAdjacentHTML('beforeend', entryHtml(e, list.length - 1));
+      $l.lastElementChild.insertAdjacentHTML('beforeend', entryHtml(e, list.length - 1, !!prod));
       const el = $l.lastElementChild.lastElementChild.firstElementChild;
-      el.addEventListener('toggle', () => { if (el.open) openEntry(el, e); });
+      el.addEventListener('toggle', () => { if (el.open) openEntry(el, e, !!prod); });
     }
     $m.disabled = false; $m.textContent = t('ещё'); $m.hidden = rd.done;
   }
-  const restart = () => { run++; rd = reader(); list = []; lastDay = ''; $m.hidden = true; $l.innerHTML = `<p class="muted pad lg-wait">${t('Загрузка…')}</p>`; return more(run); };
+  const restart = () => { run++; rd = reader(prod); list = []; lastDay = ''; $m.hidden = true; $l.innerHTML = `<p class="muted pad lg-wait">${t('Загрузка…')}</p>`; return more(run); };
   $m.onclick = () => more(run);
+  if (prod) { window.scrollTo(0, 0); return restart(); }
   $v.querySelector('#lg-who').onchange = ev => { flt.who = ev.target.value; restart(); };
   $v.querySelector('#lg-sect').onchange = ev => { flt.sect = ev.target.value; restart(); };
   let tm; $v.querySelector('#lg-q').oninput = ev => { flt.q = ev.target.value; clearTimeout(tm); tm = setTimeout(restart, 300); };
