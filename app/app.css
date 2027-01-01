@@ -800,6 +800,12 @@ table.apps td.r .xp.mine { color: var(--fg); }
 .steps li > a { font-weight: 600; }
 .steps .sd { display: block; color: var(--muted); font-size: 14px; line-height: 1.4; }
 .steps .err:empty { display: none; }
+.news ul, .help #h-newslist ul { margin: 8px 0 6px; padding-left: 20px; }   /* 0.63: «Что нового» */
+.news li, .help #h-newslist li { margin: 0 0 7px; line-height: 1.45; overflow-wrap: anywhere; }
+.news p { margin: 0 0 8px; font-size: 14px; }
+.help #h-newslist h3 { margin: 16px 0 0; font-size: 15px; }
+.verline { margin: 4px 0 0; text-align: center; font-size: 13px; }
+.verline a { color: var(--muted); }
 .help section { scroll-margin-top: calc(var(--hdr, 49px) + 8px); }
 .help section p { margin: 0 0 10px; line-height: 1.5; }
 .help .htoc { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 14px 0 4px; font-size: 15px; }

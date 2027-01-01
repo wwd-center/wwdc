@@ -13,6 +13,7 @@
 // 0.62 (30.12, «да» пользователя): первый раздел «Что это такое» (#/help/about) — всем ролям, для приглашённых.
 //   Появится печать этикеток или английский калькулятор — поправить строки здесь.
 
+import { mountNewsList } from './news.js';   // 0.63: раздел «Что нового»
 import { t, rf, txh } from './i18n.js';   // 0.46: «Первые шаги»; 0.51: названия функций — из базы (rf)
 // 0.46: «Первые шаги»; 0.50: «Помощь» целиком (тексты — шаг 2 «Клуб»)
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -22,7 +23,7 @@ export function setHelpCtx(c) { Object.assign(ctx, c); }
 
 const meta = () => ctx.user()?.user_metadata || {};
 
-async function saveMeta(data) {
+export async function saveMeta(data) {
   const { data: d, error } = await ctx.sb.auth.updateUser({ data });
   if (error) throw error;
   if (d?.user) ctx.onUser(d.user);
@@ -72,6 +73,7 @@ const SECTIONS = [
   ['roles', 'Кто что видит'],
   ['codes', 'Функции и коды'],
   ['edit', 'Редакторам', 'editor'],
+  ['news', 'Что нового'],                            // 0.63: последним — список растёт
 ];
 const isOwner = () => ctx.me?.role === 'владелец';
 const isEditor = () => isOwner() || ctx.me?.role === 'модератор';
@@ -225,7 +227,9 @@ const textHtml = k => TEXT[k].map(x => `<p>${t(x)}</p>`).join('\n    ');
 
 const editHtml = () => `<p class="muted">${t('Этот раздел видят владелец и модераторы.')}</p>
     ${textHtml('edit')}${isOwner() ? `\n    <p>${t(OWNER_TEXT)}</p>` : ''}`;
-const HTML = { about: aboutHtml, roles: rolesHtml, codes: codesHtml, edit: editHtml };
+const newsHtml = () => `<p class="muted">${t('Что появилось в приложении и в общей базе: средства, процедуры, пункты регламента, инструменты. Правки сюда не попадают.')}</p>
+    <div id="h-newslist"></div>`;
+const HTML = { about: aboutHtml, roles: rolesHtml, codes: codesHtml, edit: editHtml, news: newsHtml };
 
 export function showHelp($v, part = '') {
   const m = meta(), list = SECTIONS.filter(([, , who]) => who !== 'editor' || isEditor());
@@ -243,7 +247,11 @@ export function showHelp($v, part = '') {
     catch (e) { $b.disabled = false; $b.parentElement.append(' ' + t('Не вышло: {e}', { e: e.message || e })); }
   };
   const $s = part && $v.querySelector('#h-' + part);
+  const toPart = () => window.scrollTo(0, $s.getBoundingClientRect().top + window.scrollY - (document.getElementById('top')?.offsetHeight || 0) - 8);
+  const at = location.hash;
+  // 0.63: список грузится, раздел последний — докрутить, когда страница выросла
+  mountNewsList($v.querySelector('#h-newslist')).then(() => { if (part === 'news' && location.hash === at && $s.isConnected) toPart(); }).catch(() => {});
   // под липкую шапку: её высота уже новая (вторая строка «Клуба»), а --hdr обновится позже
-  if ($s) requestAnimationFrame(() => window.scrollTo(0, $s.getBoundingClientRect().top + window.scrollY - (document.getElementById('top')?.offsetHeight || 0) - 8));
+  if ($s) requestAnimationFrame(toPart);
   else window.scrollTo(0, 0);
 }

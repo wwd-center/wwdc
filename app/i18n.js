@@ -1704,6 +1704,15 @@ const EN = {
   'Вносит и правит <b>любой</b> участник; убирают владелец и модераторы. У строки — магазин, цена, объём, наличие и дата, когда проверено; рядом — кто сохранял последним.': '<b>Any</b> member adds and edits; the owner and moderators remove. A row has the shop, price, volume, availability and the date checked; next to it — who saved it last.',
   'Цена устаревает — поправьте и поставьте сегодняшнюю дату. Цены нет — ничему не мешает.': 'A price goes stale — correct it and set today’s date. No price — no harm done.',
   'Как устроено приложение — коротко. Чего здесь нет, спросите в «Заявках» (вид «другое»).': 'How the app works — briefly. Whatever is missing here, ask in “Requests” (kind “other”).',
+  // 0.63 — «Что нового» (тексты выпусков — в news.js, по ключу языка)
+  'Что нового': 'What’s new',
+  'что нового': 'what’s new',
+  'подробнее': 'details',
+  'Программа {v}': 'App {v}',
+  'Новый пункт регламента': 'New schedule item',
+  'Показать ещё': 'Show more',
+  'Новости базы сейчас не загрузились — ниже то, что есть.': 'News from the base did not load just now — below is what there is.',
+  'Что появилось в приложении и в общей базе: средства, процедуры, пункты регламента, инструменты. Правки сюда не попадают.': 'What has appeared in the app and in the shared base: products, procedures, schedule items, tools. Edits are not listed here.',
   // 0.62 — «Что это такое»
   'Что это такое': 'What this is',
   'Что умеет': 'What it does',

@@ -78,7 +78,8 @@ import { showKb, mountPrices, setKbCtx, kbCanLeave } from './kb.js';
 import { showRefs, setRefCtx, refsCanLeave } from './refs.js';   // 0.54
 import { showLog, setLogCtx } from './log.js';   // 0.58
 import { notify } from './notify.js';     // 0.36: письма (серверная функция notify)
-import { showHelp, mountFirstSteps, setHelpCtx } from './help.js';   // 0.38
+import { showHelp, mountFirstSteps, setHelpCtx, saveMeta } from './help.js';   // 0.38
+import { mountNews, versionLine, setNewsCtx } from './news.js';   // 0.63: «Что нового»
 import { showBuy, showOrder, setBuyCtx, buyCanLeave } from './buy.js';   // 0.43
 import { showPracticeList, showPracticeCard, showPracticeEdit, setPracticeCtx, practiceCanLeave, mountPracticeRefs } from './practice.js';   // 0.44
 import { showGroupList, showGroupNew, showGroupCard, setGroupCtx, groupCanLeave, groupCount } from './group.js';   // 0.45
@@ -179,7 +180,7 @@ async function boot() {
 
 async function enter() {
   $view.innerHTML = `<p class="muted pad">${t('Загрузка…')}</p>`;
-  const { data: me, error } = await st.sb.from('members').select('user_id, role, display_name').eq('user_id', st.user.id).maybeSingle();
+  const { data: me, error } = await st.sb.from('members').select('user_id, role, display_name, joined_at').eq('user_id', st.user.id).maybeSingle();
   if (error) return showError(error);
   if (!me) {
     $top.hidden = true;
@@ -240,6 +241,7 @@ async function enter() {
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   setHelpCtx({ sb: st.sb, user: () => st.user, me, db: () => st.db, fnOrder: FN_ORDER,
     onUser: u => { st.user = u; setMembersCtx({ user: u }); } });
+  setNewsCtx({ sb: st.sb, me, user: () => st.user, who: () => st.db?.who, saveMeta, version: APP_VERSION });   // 0.63
   reqReset(); setReqCtx({ sb: st.sb, all, role: me.role, uid: st.user.id, db: () => st.db, onCount: setReqBadge,
     go: h => { if (location.hash === h) route(); else location.hash = h; } });
   route();
@@ -729,8 +731,9 @@ function showHome() {
       <div class="ts">${navItems(g).map(i => itemLink(i)).join('')}</div>
     </div>`).join('');
   $view.innerHTML = (isTempPassword() ? `<a class="cwarn tempwarn" href="#/me">${t('Пароль временный — нажмите здесь и смените на свой.')}</a>` : '')
-    + `<div id="steps"></div><nav class="tiles" aria-label="${esc(t('Разделы'))}">${tiles}</nav>`;
+    + `<div id="steps"></div><div id="news"></div><nav class="tiles" aria-label="${esc(t('Разделы'))}">${tiles}</nav>${versionLine()}`;
   mountFirstSteps(document.getElementById('steps'));
+  mountNews(document.getElementById('news'));         // 0.63
 }
 
 // ---------------------------------------------------------------- список
